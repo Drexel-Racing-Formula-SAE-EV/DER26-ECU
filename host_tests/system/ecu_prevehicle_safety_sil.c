@@ -284,7 +284,7 @@ static void test_tick_wrap_staleness(void)
     ingest_power_bundle(&a, 0u, base + 10u, true);
     ingest_power_bundle(&a, 1u, base + 20u, true);
 
-    /* Wrap by 250 ms: compact data remains within its 500 ms bound. */
+    /* Wrap by 250 ms: compact data remains within its 300 ms bound. */
     ams_update_stale(&a, (uint32_t)(base + 250u));
     CHECK(!a.compact_status_stale);
 

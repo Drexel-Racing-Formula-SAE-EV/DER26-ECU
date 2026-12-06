@@ -69,6 +69,10 @@ if macro(power, "DER26_POWER_STRATEGY_ID") != 0x689:
     raise SystemExit("FAIL strategy ID must be 0x689")
 if macro(power, "DER26_POWER_BINDINGS_ID") != 0x68A:
     raise SystemExit("FAIL bindings ID must be 0x68A")
+if macro(ams, "AMS_COMPACT_STATUS_TIMEOUT_MS") > 300:
+    raise SystemExit("FAIL ECU 0x680 heartbeat timeout exceeds the 300-ms AMS contract")
+if "> AMS_COMPACT_STATUS_TIMEOUT_MS" not in read("Core/Src/ext_drivers/ams.c"):
+    raise SystemExit("FAIL ECU compact staleness does not use AMS_COMPACT_STATUS_TIMEOUT_MS")
 if macro(ams, "AMS_ECU_CURRENT_DIAG_CANBUS_ID") != 0x68B:
     raise SystemExit("FAIL current diagnostic/advisory ID must be 0x68B")
 

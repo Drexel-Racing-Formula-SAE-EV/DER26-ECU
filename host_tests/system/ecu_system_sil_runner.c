@@ -219,9 +219,10 @@ static void test_ams_protocol_and_sequence_guards(void)
     EXPECT_FALSE(ams.compact_sequence_fault);
     EXPECT_TRUE(ams_allows_torque(&ams));
 
-    ams_update_stale(&ams, 1550u);
+    /* AMS_ECU_CAN_CONTRACT: 300-ms 0x680 heartbeat deadline. */
+    ams_update_stale(&ams, 1350u);
     EXPECT_FALSE(ams.stale);
-    ams_update_stale(&ams, 1551u);
+    ams_update_stale(&ams, 1351u);
     EXPECT_TRUE(ams.stale);
     EXPECT_FALSE(ams_allows_torque(&ams));
 }

@@ -91,6 +91,12 @@ static inline uint8_t ams_logger_seq5_from_tag(uint8_t tag)
 
 #define AMS_FRAME_DLC 8u
 #define AMS_STALE_TIMEOUT_MS 500u
+/* AMS_ECU_CAN_CONTRACT: torque/inverter authority must be removed no later
+ * than 300 ms after the last fresh, sequence-advancing 0x680. The same bound
+ * applies to the torque-gating 0x681/0x682 summaries sent in that bundle.
+ * A repeated 0x680 sequence does not refresh this timer. AMS bus-off policy
+ * (500 ms hard-fail) is ordered after this deadline, so it must stay < 500. */
+#define AMS_COMPACT_STATUS_TIMEOUT_MS 300u
 
 /* Physical-plausibility envelope for summaries used by the ECU torque gate.
  * These are data-integrity bounds, not the AMS's operational trip limits. */

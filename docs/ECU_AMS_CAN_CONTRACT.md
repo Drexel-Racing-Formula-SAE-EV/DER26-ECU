@@ -36,6 +36,12 @@ The ECU validates format/DLC/RTR, protocol version, sequence progression,
 physical plausibility, measurement validity, and freshness. Required compact
 data stale or malformed => battery-dependent torque authority is false.
 
+Freshness deadline: `AMS_COMPACT_STATUS_TIMEOUT_MS` = **300 ms** for `0x680`,
+`0x681` and `0x682`, per the AMS contract. Only a sequence-advancing `0x680`
+refreshes the heartbeat; a repeated sequence blocks torque immediately and does
+not extend the deadline. `0x683` and legacy telemetry keep the 500-ms
+`AMS_STALE_TIMEOUT_MS`. This must stay below the AMS 500-ms bus-off hard-fail.
+
 ## Dynamic power authority protocol v2
 
 | ID | Requirement | Meaning |
