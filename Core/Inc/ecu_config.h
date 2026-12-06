@@ -72,7 +72,8 @@
  * mode, and rolling-counter checking enabled. The fixed 333 Hz 0x0B0 high-
  * speed stream and other unused 100 Hz broadcasts must remain disabled unless
  * the whole-vehicle DER26-CAN-V4 arbitration/load test explicitly budgets them.
- * Vehicle target is 500 kbps; the safety/authority architecture must remain
+ * Vehicle target is 1 Mbit/s (the CM200 must be configured to match); the
+ * safety/authority architecture must remain
  * correct at 250 kbps with detail telemetry allowed to degrade/supersede. */
 #ifndef ECU_CM200_CAN_CONTRACT_VALIDATED
 #define ECU_CM200_CAN_CONTRACT_VALIDATED 0

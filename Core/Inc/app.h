@@ -30,17 +30,21 @@
 
 #define DER26_CAN_CONTRACT_NAME "DER26-CAN-V4"
 
-/* DER26-CAN-V4 nominal vehicle bitrate. The asynchronous AMS scheduler is
- * required to remain correct at 250 kbps; 500 kbps is vehicle headroom. */
+/* DER26-CAN-V4 nominal vehicle bitrate. 1 Mbit/s is the DER26 vehicle
+ * configuration and must match the AMS vehicle project. The asynchronous AMS
+ * scheduler is required to remain correct at 250 kbps; 500 kbps is retained
+ * as a bench/A-B option. CAN1 is clocked from the 54-MHz HSE/PLL APB1 path. */
 #ifndef DER26_CAN_BITRATE_KBPS
-#define DER26_CAN_BITRATE_KBPS 500u
+#define DER26_CAN_BITRATE_KBPS 1000u
 #endif
-#if DER26_CAN_BITRATE_KBPS == 500u
+#if DER26_CAN_BITRATE_KBPS == 1000u
+#define DER26_CAN_PRESCALER 3u
+#elif DER26_CAN_BITRATE_KBPS == 500u
 #define DER26_CAN_PRESCALER 6u
 #elif DER26_CAN_BITRATE_KBPS == 250u
 #define DER26_CAN_PRESCALER 12u
 #else
-#error "DER26 CAN supports only validated 250 or 500 kbps timing"
+#error "DER26 CAN supports only 250, 500, or 1000 kbps timing"
 #endif
 #define DER26_CAN_SJW CAN_SJW_2TQ
 #define DER26_CAN_BS1 CAN_BS1_15TQ

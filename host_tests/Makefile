@@ -156,7 +156,7 @@ help:
 	@echo "  make data-logger-contract-gate Verify logger ISR/filesystem/safety contracts"
 	@echo "  make data-logger-build-gate Syntax-compile the production logger with host stubs"
 	@echo "  make can-v4-contract-gate Verify DER26-CAN-V4 IDs/filter/commit/feedback contracts"
-	@echo "  make can-clock-contract-gate Verify 500k/250k HSE-derived CAN timing"
+	@echo "  make can-clock-contract-gate Verify 1M/500k/250k HSE-derived CAN timing"
 	@echo "  make ci         Run unit, regression, power protocol, SIL, gates, and analyzer targets"
 	@echo "  make clean      Remove build outputs"
 

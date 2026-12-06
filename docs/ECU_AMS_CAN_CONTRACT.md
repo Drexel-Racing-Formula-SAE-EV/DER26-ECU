@@ -11,12 +11,15 @@ authority.
 ## Bus contract
 
 - Classical CAN 2.0.
-- Vehicle target: **500 kbit/s**.
+- Vehicle target: **1 Mbit/s** (matches the AMS vehicle project, which
+  rejects any other bitrate at compile time). The CM200 must be configured
+  for the same bitrate.
+- 500 kbit/s is retained as a bench/A-B option.
 - Safety-correct validation/fallback mode: 250 kbit/s; detail service may
   degrade while protected deadlines must remain correct.
 - STM32F767 CAN clock: 54 MHz from HSE/PLL.
-- 18 TQ/bit, BS1=15, BS2=2, SJW=2.
-- Prescaler 6 @500k, 12 @250k.
+- 18 TQ/bit, BS1=15, BS2=2, SJW=2 (sample point 88.9%).
+- Prescaler 3 @1M, 6 @500k, 12 @250k.
 - Standard 11-bit IDs for DER compact/detail traffic; third-party extended IDs
   retain their documented format.
 
@@ -167,6 +170,6 @@ congestion, diagnostic temporal density degrades before safety/control behavior.
 
 Host/SIL checks V4 ID/clock contracts, filters, decoding, gap accounting,
 CM200 bounded-commit behavior and logging. Final vehicle qualification still
-requires target build/flash, physical 500-kbit/s testing, exact charger/CM200
+requires target build/flash, physical 1-Mbit/s testing, exact charger/CM200
 configuration, CANalyzer load/response-time measurement, full expected-node
 traffic and fault injection.

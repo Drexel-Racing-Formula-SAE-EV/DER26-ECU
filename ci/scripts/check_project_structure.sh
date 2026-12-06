@@ -102,6 +102,6 @@ python3 -c 'import xml.etree.ElementTree as E; E.parse(".cproject")'
 [[ "$(grep -c 'name="BENCH Validation Debug"' .cproject)" -ge 1 ]] || { echo "Missing BENCH Validation Debug CubeIDE configuration"; exit 1; }
 [[ "$(grep -c 'name="BENCH Validation Release"' .cproject)" -ge 1 ]] || { echo "Missing BENCH Validation Release CubeIDE configuration"; exit 1; }
 [[ "$(grep -c 'value="ECU_BUILD_PROFILE=0"' .cproject)" -eq 2 ]] || { echo "Both ECU CubeIDE configurations must select BENCH"; exit 1; }
-[[ "$(grep -c 'value="DER26_CAN_BITRATE_KBPS=500"' .cproject)" -eq 2 ]] || { echo "Both ECU CubeIDE configurations must select 500 kbit/s"; exit 1; }
+[[ "$(grep -c 'value="DER26_CAN_BITRATE_KBPS=1000"' .cproject)" -eq 2 ]] || { echo "Both ECU CubeIDE configurations must select 1 Mbit/s"; exit 1; }
 
 echo "Project structure check passed."

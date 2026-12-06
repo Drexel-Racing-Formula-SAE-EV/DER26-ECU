@@ -119,7 +119,7 @@ if "rx_header.RTR == CAN_RTR_DATA" not in isr or "rx_remote_count++" not in isr:
 
 # CM200 final commit wait must be finite at both supported bitrates.
 if "CANBUS_CM200_COMMIT_WAIT_MS 2u" not in can_h or "CANBUS_CM200_COMMIT_WAIT_MS 4u" not in can_h:
-    raise SystemExit("FAIL bounded 500k/250k CM200 commit waits are missing")
+    raise SystemExit("FAIL bounded 1M/500k/250k CM200 commit waits are missing")
 if "canbus_wait_tx_ready(canbus, CANBUS_CM200_COMMIT_WAIT_MS)" not in can_task:
     raise SystemExit("FAIL CM200 task does not use bounded final-commit mailbox wait")
 if "cm200_command_torque_0p1nm = 0" not in can_task:
