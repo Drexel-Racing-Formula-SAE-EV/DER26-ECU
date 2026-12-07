@@ -111,6 +111,10 @@ void app_create()
 	app.canbus_rx_fault = false;
 	app.canbus_tx_fault = false;
 	app.canbus_hw_fault = false;
+	app.can_rx_fault_tick = 0u;
+	app.can_rx_fault_accept_mark = 0u;
+	app.can_rx_recovery_count = 0u;
+	app.can_rx1_overrun_count = 0u;
 	app.ams_fault = true;
 	app.cm200_fault = true;
 	app.cm200_ready = false;
@@ -203,6 +207,8 @@ void app_create()
 			     CAN_IT_TX_MAILBOX_EMPTY |
 			     CAN_IT_RX_FIFO0_MSG_PENDING |
 			     CAN_IT_RX_FIFO0_OVERRUN |
+			     CAN_IT_RX_FIFO1_MSG_PENDING |
+			     CAN_IT_RX_FIFO1_OVERRUN |
 			     CAN_IT_ERROR_WARNING |
 			     CAN_IT_ERROR_PASSIVE |
 			     CAN_IT_BUSOFF |

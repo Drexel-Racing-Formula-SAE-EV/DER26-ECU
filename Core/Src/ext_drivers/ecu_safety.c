@@ -426,3 +426,15 @@ bool ecu_heartbeat_expired(uint32_t last_tick, uint32_t now_tick, uint32_t max_a
 {
     return ((uint32_t)(now_tick - last_tick) > max_age_ms);
 }
+
+bool ecu_can_rx_fault_may_clear(bool fault_active,
+                                uint32_t fault_tick,
+                                uint32_t now_tick,
+                                uint32_t hold_ms,
+                                uint32_t accepted_at_fault,
+                                uint32_t accepted_now)
+{
+    return fault_active &&
+           ((uint32_t)(now_tick - fault_tick) >= hold_ms) &&
+           (accepted_now != accepted_at_fault);
+}

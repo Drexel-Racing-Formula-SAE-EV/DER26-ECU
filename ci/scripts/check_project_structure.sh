@@ -78,10 +78,10 @@ if ! grep -q "HAL_CAN_ActivateNotification(app.board.canbus.hcan" Core/Src/app.c
   exit 1
 fi
 
-# The ECU subscribes to bxCAN TX/RX0/SCE notification classes. Keep the NVIC,
+# The ECU subscribes to bxCAN TX/RX0/RX1/SCE notification classes. Keep the NVIC,
 # vector handlers, and CubeMX project in sync so bus-off/error handling cannot
 # become dependent on unrelated RX traffic.
-for irq in CAN1_TX CAN1_RX0 CAN1_SCE; do
+for irq in CAN1_TX CAN1_RX0 CAN1_RX1 CAN1_SCE; do
   grep -q "HAL_NVIC_EnableIRQ(${irq}_IRQn)" Core/Src/stm32f7xx_hal_msp.c || { echo "Missing ${irq} NVIC enable"; exit 1; }
   grep -q "HAL_NVIC_DisableIRQ(${irq}_IRQn)" Core/Src/stm32f7xx_hal_msp.c || { echo "Missing ${irq} NVIC disable"; exit 1; }
   grep -q "void ${irq}_IRQHandler(void)" Core/Src/stm32f7xx_it.c || { echo "Missing ${irq} IRQ handler"; exit 1; }
@@ -89,9 +89,10 @@ done
 
 grep -q 'NVIC.CAN1_TX_IRQn=true' DER26-ECU.ioc || { echo "CubeMX must enable CAN1_TX_IRQn"; exit 1; }
 grep -q 'NVIC.CAN1_RX0_IRQn=true' DER26-ECU.ioc || { echo "CubeMX must enable CAN1_RX0_IRQn"; exit 1; }
+grep -q 'NVIC.CAN1_RX1_IRQn=true' DER26-ECU.ioc || { echo "CubeMX must enable CAN1_RX1_IRQn"; exit 1; }
 grep -q 'NVIC.CAN1_SCE_IRQn=true' DER26-ECU.ioc || { echo "CubeMX must enable CAN1_SCE_IRQn"; exit 1; }
 
-for notification in CAN_IT_TX_MAILBOX_EMPTY CAN_IT_RX_FIFO0_MSG_PENDING CAN_IT_RX_FIFO0_OVERRUN CAN_IT_ERROR_WARNING CAN_IT_ERROR_PASSIVE CAN_IT_BUSOFF CAN_IT_LAST_ERROR_CODE CAN_IT_ERROR; do
+for notification in CAN_IT_TX_MAILBOX_EMPTY CAN_IT_RX_FIFO0_MSG_PENDING CAN_IT_RX_FIFO0_OVERRUN CAN_IT_RX_FIFO1_MSG_PENDING CAN_IT_RX_FIFO1_OVERRUN CAN_IT_ERROR_WARNING CAN_IT_ERROR_PASSIVE CAN_IT_BUSOFF CAN_IT_LAST_ERROR_CODE CAN_IT_ERROR; do
   grep -q "$notification" Core/Src/app.c || { echo "Missing CAN notification: $notification"; exit 1; }
 done
 

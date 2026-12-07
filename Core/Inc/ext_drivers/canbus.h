@@ -30,6 +30,14 @@
 #define CANBUS_AMS_FEEDBACK_PERIOD_MS 500u
 #define CANBUS_TX_QUEUE_LENGTH 1u
 #define CANBUS_RX_ISR_BUDGET   8u
+/* FIFO1 carries only the passive AMS detail range. Drain at most this many
+ * frames per entry: FIFO1 stays pending while non-empty, and on tail-chain the
+ * NVIC prefers the lower-numbered RX0 vector at equal priority, so protected
+ * FIFO0 traffic waits behind at most this many detail parses. */
+#define CANBUS_RX1_ISR_BUDGET  2u
+/* Hold after a FIFO0 overrun/receive fault before torque may be re-enabled:
+ * longer than one 100-ms AMS protected bundle period. */
+#define CANBUS_RX_FAULT_HOLD_MS 200u
 #define CANBUS_CM200_TX_COMPLETE_TIMEOUT_MS 4u
 #define CANBUS_TX_ABORT_RECONCILE_MS 2u
 
@@ -82,6 +90,10 @@ typedef struct {
      * enqueued because the physical outcome / CM200 rolling counter is
      * unknowable to the caller.  Cleared only by device reinitialization. */
     volatile bool tx_outcome_uncertain_latched;
+    /* Frames parsed successfully from FIFO0 (protected AMS + CM200 only). */
+    volatile uint32_t rx0_accepted_count;
+    /* FIFO1 (passive AMS detail range) frames drained. */
+    volatile uint32_t rx1_frame_count;
     bool filters_configured;
     bool started;
 } canbus_t;

@@ -27,14 +27,19 @@ _Static_assert(CANBUS_CAN1_FILTER_BANK_FIRST < CANBUS_CAN1_FILTER_BANK_SPLIT,
 _Static_assert(CANBUS_AMS_RANGE_FILTER_BANK < CANBUS_CAN1_FILTER_BANK_SPLIT,
                "ECU CAN1 filters must fit in banks 0..13");
 #define CANBUS_STD_ID_FILTER_VALUE(id) ((uint32_t)((id) << 5u))
+/* 16-bit mask: STID bits under 0x780u plus RTR (0x10) and IDE (0x08). */
+#define CANBUS_AMS_RANGE_MASK16 \
+    (CANBUS_STD_ID_FILTER_VALUE(0x780u) | 0x0010u | 0x0008u)
 
 static HAL_StatusTypeDef canbus_configure_rx_filters(CAN_HandleTypeDef *hcan)
 {
     static const uint16_t allowed_ids[CANBUS_FILTER_BANK_COUNT * CANBUS_IDS_PER_16BIT_LIST_BANK] = {
-        /* DER26-CAN-V4 retires legacy 0x069 bulk telemetry. Keep every
-         * explicit list slot safe by using valid protected/detail IDs only. */
+        /* DER26-CAN-V4 retires legacy 0x069 bulk telemetry. These exact-ID
+         * banks feed FIFO0 and must hold only protected AMS (0x680..0x68B)
+         * and CM200 IDs; passive detail (e.g. estimator 0x6B2) belongs to
+         * the FIFO1 range filter below. */
         AMS_ECU_STATUS_CANBUS_ID,
-        AMS_ESTIMATOR_CANBUS_ID,
+        AMS_ECU_ELECTRICAL_CANBUS_ID,
         AMS_ECU_STATUS_CANBUS_ID,
         AMS_ECU_ELECTRICAL_CANBUS_ID,
         AMS_ECU_THERMAL_CANBUS_ID,
@@ -95,18 +100,28 @@ static HAL_StatusTypeDef canbus_configure_rx_filters(CAN_HandleTypeDef *hcan)
     }
 
     /* One range filter captures every passive AMS logger frame without
-     * consuming dozens of exact-ID slots. Standard data frames 0x680-0x6FF
-     * match; extended and remote frames are rejected by the low-word mask. */
+     * consuming dozens of exact-ID slots, and routes it to FIFO1 so detail
+     * traffic can never overrun the protected FIFO0.
+     *
+     * It MUST be 16-bit scale. bxCAN filter priority (RM0410): 32-bit beats
+     * 16-bit; at equal scale ID-list beats ID-mask; then lower bank number.
+     * The protected IDs 0x680..0x68B also match this range, so only a 16-bit
+     * mask filter guarantees the 16-bit exact-list banks above win and those
+     * frames stay in FIFO0.
+     *
+     * 16-bit layout: STID[10:0]=bits 15:5, RTR=bit 4, IDE=bit 3. Both halves
+     * carry the same pair: standard data frames 0x680-0x6FF match; extended
+     * and remote frames are rejected by the RTR/IDE mask bits. */
     {
         CAN_FilterTypeDef filter = {0};
         filter.FilterBank = CANBUS_AMS_RANGE_FILTER_BANK;
         filter.FilterMode = CAN_FILTERMODE_IDMASK;
-        filter.FilterScale = CAN_FILTERSCALE_32BIT;
+        filter.FilterScale = CAN_FILTERSCALE_16BIT;
         filter.FilterIdHigh = CANBUS_STD_ID_FILTER_VALUE(0x680u);
-        filter.FilterIdLow = 0u;
-        filter.FilterMaskIdHigh = CANBUS_STD_ID_FILTER_VALUE(0x780u);
-        filter.FilterMaskIdLow = 0x0006u; /* IDE=standard, RTR=data */
-        filter.FilterFIFOAssignment = CAN_RX_FIFO0;
+        filter.FilterIdLow = CANBUS_STD_ID_FILTER_VALUE(0x680u);
+        filter.FilterMaskIdHigh = CANBUS_AMS_RANGE_MASK16;
+        filter.FilterMaskIdLow = CANBUS_AMS_RANGE_MASK16;
+        filter.FilterFIFOAssignment = CAN_RX_FIFO1;
         filter.FilterActivation = ENABLE;
         filter.SlaveStartFilterBank = CANBUS_CAN1_FILTER_BANK_SPLIT;
         if(HAL_CAN_ConfigFilter(hcan, &filter) != HAL_OK)
@@ -148,6 +163,8 @@ void canbus_device_init(canbus_t *dev, CAN_HandleTypeDef *hcan, CAN_TxHeaderType
     dev->tx_complete_timeout_count = 0u;
     dev->tx_unexpected_callback_count = 0u;
     dev->tx_outcome_uncertain_latched = false;
+    dev->rx0_accepted_count = 0u;
+    dev->rx1_frame_count = 0u;
     dev->filters_configured = false;
     dev->started = false;
     dev->tx_queue = xQueueCreateStatic(CANBUS_TX_QUEUE_LENGTH,

@@ -124,5 +124,16 @@ bool ecu_cm200_supervisor_update(ecu_cm200_supervisor_t *supervisor,
                                  bool immediate_fault,
                                  uint32_t now_ms);
 bool ecu_heartbeat_expired(uint32_t last_tick, uint32_t now_tick, uint32_t max_age_ms);
+/* CAN RX0 (protected traffic) fault recovery rule. A FIFO0 overrun or
+ * receive failure inhibits torque/RTD; it may clear only after hold_ms with
+ * no newer fault AND at least one protected frame accepted since the fault.
+ * Protocol-level checks (AMS sequence/CRC/freshness, CM200 staleness) still
+ * independently gate any data lost in the overrun. */
+bool ecu_can_rx_fault_may_clear(bool fault_active,
+                                uint32_t fault_tick,
+                                uint32_t now_tick,
+                                uint32_t hold_ms,
+                                uint32_t accepted_at_fault,
+                                uint32_t accepted_now);
 
 #endif /* __ECU_SAFETY_H_ */

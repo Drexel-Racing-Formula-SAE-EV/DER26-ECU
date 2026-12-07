@@ -146,6 +146,13 @@ typedef struct {
 	volatile uint32_t can_rx_isr_max_cycles;
 	volatile uint32_t can_rx_isr_budget_exhaust_count;
 	volatile uint32_t can_recovery_count;
+	/* RX0 fault recovery bookkeeping (written by CAN ISRs, cleared by the
+	 * CAN task under a critical section). */
+	volatile uint32_t can_rx_fault_tick;
+	volatile uint32_t can_rx_fault_accept_mark;
+	volatile uint32_t can_rx_recovery_count;
+	/* Passive AMS detail FIFO1 overruns: logged only, never a torque fault. */
+	volatile uint32_t can_rx1_overrun_count;
 	uint32_t reset_cause;
 	volatile uint8_t cm200_rolling_counter;
 	volatile int16_t cm200_target_torque_0p1nm;

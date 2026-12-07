@@ -137,15 +137,31 @@ balancing, charger, or battery-authority decisions from the feedback frame.
 
 ## ECU CAN RX behavior
 
-The ECU owns CAN1 filter banks `0..13`; CAN2 begins at bank 14. Exact CM200
-filters are installed first and a standard-data mask accepts `0x680..0x6FF` for
-AMS V4 traffic. Remote frames are rejected in software even when a hardware
-filter should already exclude them. RX ISR remains bounded: copy/header checks
-and raw enqueue only; protocol decode and state publication remain task-context
-work.
+The ECU owns CAN1 filter banks `0..13`; CAN2 begins at bank 14.
 
-The FIFO is intentionally latest-biased rather than locked. Any hardware FIFO
-overrun or software/raw-logger drop is separately counted so post-run analysis
+- **FIFO0 (protected):** banks 0-6 are 16-bit exact-ID lists holding only the
+  protected AMS IDs `0x680..0x68B` and the CM200 broadcasts.
+- **FIFO1 (passive detail):** bank 7 is a 16-bit mask accepting standard data
+  frames `0x680..0x6FF`. It must stay 16-bit: bxCAN gives 32-bit filters
+  priority over 16-bit ones, and at equal scale ID-list beats ID-mask, so this
+  is what keeps `0x680..0x68B` in FIFO0 even though they match the range.
+
+Remote frames are rejected in software even when a hardware filter should
+already exclude them. Both RX ISRs parse in interrupt context (the AMS/CM200
+parsers are bounded and allocation-free) and feed the raw SD logger ring.
+FIFO0 drains up to 8 frames per entry; FIFO1 drains only 2, so a burst of
+detail traffic delays protected frames by at most two detail parses (the RX1
+vector re-enters while non-empty, and the lower-numbered RX0 vector wins
+tail-chaining at equal priority).
+
+The FIFOs are intentionally latest-biased rather than locked. A FIFO0 overrun
+or receive failure sets `canbus_rx_fault`, which inhibits torque and RTD. It
+clears automatically once 200 ms (`CANBUS_RX_FAULT_HOLD_MS`) pass with no newer
+fault **and** at least one protected frame has been accepted since; lost data
+is still caught independently by the AMS sequence/CRC/freshness checks and
+CM200 staleness. FIFO1 overruns are counted only and never affect torque. RX
+overruns alone no longer set `canbus_hw_fault`. All overruns, recoveries and
+raw-logger drops are counted separately (`can` CLI command) so post-run analysis
 can distinguish transport loss from application/source supersession.
 
 ## Arbitration invariant

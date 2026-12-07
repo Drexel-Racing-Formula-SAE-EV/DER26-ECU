@@ -113,7 +113,10 @@ for required_text in [
     "CANBUS_CAN1_FILTER_BANK_SPLIT 14u",
     "CANBUS_AMS_RANGE_FILTER_BANK  CANBUS_FILTER_BANK_COUNT",
     "filter.SlaveStartFilterBank = CANBUS_CAN1_FILTER_BANK_SPLIT",
-    "filter.FilterMaskIdLow = 0x0006u",
+    "filter.FilterScale = CAN_FILTERSCALE_16BIT;\n        filter.FilterIdHigh = CANBUS_STD_ID_FILTER_VALUE(0x680u);",
+    "filter.FilterMaskIdLow = CANBUS_AMS_RANGE_MASK16",
+    "filter.FilterFIFOAssignment = CAN_RX_FIFO1",
+    "(CANBUS_STD_ID_FILTER_VALUE(0x780u) | 0x0010u | 0x0008u)",
 ]:
     if required_text not in can_c:
         raise SystemExit(f"FAIL CAN1 filter/RTR contract missing: {required_text}")
