@@ -219,9 +219,10 @@ static void test_ams_protocol_and_sequence_guards(void)
     EXPECT_FALSE(ams.compact_sequence_fault);
     EXPECT_TRUE(ams_allows_torque(&ams));
 
-    ams_update_stale(&ams, 1550u);
+    /* AMS_ECU_CAN_CONTRACT: 300-ms 0x680 heartbeat deadline. */
+    ams_update_stale(&ams, 1350u);
     EXPECT_FALSE(ams.stale);
-    ams_update_stale(&ams, 1551u);
+    ams_update_stale(&ams, 1351u);
     EXPECT_TRUE(ams.stale);
     EXPECT_FALSE(ams_allows_torque(&ams));
 }
@@ -575,6 +576,23 @@ static void test_heartbeat_timeout_and_wraparound(void)
     EXPECT_TRUE(ecu_heartbeat_expired(0xFFFFFF00u, 0x00000010u, 250u));
 }
 
+static void test_can_rx_fault_recovery_rule(void)
+{
+    /* No fault: nothing to clear. */
+    EXPECT_FALSE(ecu_can_rx_fault_may_clear(false, 0u, 1000u, 200u, 5u, 9u));
+    /* Hold not yet elapsed, even with fresh protected frames. */
+    EXPECT_FALSE(ecu_can_rx_fault_may_clear(true, 1000u, 1199u, 200u, 5u, 9u));
+    /* Hold elapsed but no protected frame accepted since the fault. */
+    EXPECT_FALSE(ecu_can_rx_fault_may_clear(true, 1000u, 5000u, 200u, 5u, 5u));
+    /* Hold elapsed and reception resumed: clear. */
+    EXPECT_TRUE(ecu_can_rx_fault_may_clear(true, 1000u, 1200u, 200u, 5u, 6u));
+    /* Tick and accepted-counter wraparound. */
+    EXPECT_TRUE(ecu_can_rx_fault_may_clear(true, 0xFFFFFFF0u, 0x000000C0u,
+                                           200u, 0xFFFFFFFFu, 0u));
+    EXPECT_FALSE(ecu_can_rx_fault_may_clear(true, 0xFFFFFFF0u, 0x000000A0u,
+                                            200u, 0xFFFFFFFFu, 0u));
+}
+
 static void test_torque_gate_fault_matrix(void)
 {
     ecu_torque_inputs_t in = torque_good_inputs();
@@ -636,6 +654,7 @@ int main(void)
     run_test("torque slew limiter", test_torque_slew_limiter_and_immediate_disable_path);
     run_test("BSPD semantics and discrete recovery filter", test_bspd_semantics_and_discrete_recovery_filter);
     run_test("heartbeat timeout and wraparound", test_heartbeat_timeout_and_wraparound);
+    run_test("CAN RX fault recovery rule", test_can_rx_fault_recovery_rule);
     run_test("torque gate fault matrix", test_torque_gate_fault_matrix);
 
     if(failures != 0)

@@ -47,6 +47,7 @@ typedef uint32_t HAL_TIM_ActiveChannel;
 #define CAN_FILTERSCALE_16BIT 0u
 #define CAN_FILTERSCALE_32BIT 1u
 #define CAN_RX_FIFO0 0u
+#define CAN_RX_FIFO1 1u
 
 /* Match STM32F7 HAL CAN error bit assignments used by production canbus.c.
  * Keeping the host stub numerically aligned catches accidental mask/ownership

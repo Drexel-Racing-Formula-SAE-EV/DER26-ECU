@@ -335,20 +335,33 @@ static void test_canbus_contract(void)
         EXPECT_TRUE(f->FilterIdHigh != 0u);
         if(i < 7u)
         {
+            /* Protected exact-ID list: FIFO0, 0x680..0x68B or CM200 only. */
             EXPECT_EQ_U32(f->FilterMode, CAN_FILTERMODE_IDLIST);
             EXPECT_EQ_U32(f->FilterScale, CAN_FILTERSCALE_16BIT);
+            EXPECT_EQ_U32(f->FilterFIFOAssignment, CAN_RX_FIFO0);
             EXPECT_TRUE(f->FilterIdLow != 0u);
             EXPECT_TRUE(f->FilterMaskIdHigh != 0u);
             EXPECT_TRUE(f->FilterMaskIdLow != 0u);
+            const uint32_t slots[4] = {f->FilterIdHigh, f->FilterIdLow,
+                                       f->FilterMaskIdHigh, f->FilterMaskIdLow};
+            for(size_t s = 0u; s < 4u; s++)
+            {
+                const uint32_t id = slots[s] >> 5u;
+                EXPECT_TRUE(((id >= 0x680u) && (id <= 0x68Bu)) ||
+                            ((id >= 0x0A0u) && (id <= 0x0B1u)));
+            }
         }
         else
         {
+            /* Passive AMS detail range: 16-bit mask so the exact list wins
+             * priority for 0x680..0x68B; routed to FIFO1. */
             EXPECT_EQ_U32(f->FilterMode, CAN_FILTERMODE_IDMASK);
-            EXPECT_EQ_U32(f->FilterScale, CAN_FILTERSCALE_32BIT);
+            EXPECT_EQ_U32(f->FilterScale, CAN_FILTERSCALE_16BIT);
+            EXPECT_EQ_U32(f->FilterFIFOAssignment, CAN_RX_FIFO1);
             EXPECT_EQ_U32(f->FilterIdHigh, (0x680u << 5u));
-            EXPECT_EQ_U32(f->FilterIdLow, 0u);
-            EXPECT_EQ_U32(f->FilterMaskIdHigh, (0x780u << 5u));
-            EXPECT_EQ_U32(f->FilterMaskIdLow, 0x0006u);
+            EXPECT_EQ_U32(f->FilterIdLow, (0x680u << 5u));
+            EXPECT_EQ_U32(f->FilterMaskIdHigh, ((0x780u << 5u) | 0x18u));
+            EXPECT_EQ_U32(f->FilterMaskIdLow, ((0x780u << 5u) | 0x18u));
         }
         EXPECT_EQ_U32(f->FilterBank, i);
     }

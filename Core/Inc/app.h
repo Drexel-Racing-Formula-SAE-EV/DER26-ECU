@@ -30,17 +30,21 @@
 
 #define DER26_CAN_CONTRACT_NAME "DER26-CAN-V4"
 
-/* DER26-CAN-V4 nominal vehicle bitrate. The asynchronous AMS scheduler is
- * required to remain correct at 250 kbps; 500 kbps is vehicle headroom. */
+/* DER26-CAN-V4 nominal vehicle bitrate. 1 Mbit/s is the DER26 vehicle
+ * configuration and must match the AMS vehicle project. The asynchronous AMS
+ * scheduler is required to remain correct at 250 kbps; 500 kbps is retained
+ * as a bench/A-B option. CAN1 is clocked from the 54-MHz HSE/PLL APB1 path. */
 #ifndef DER26_CAN_BITRATE_KBPS
-#define DER26_CAN_BITRATE_KBPS 500u
+#define DER26_CAN_BITRATE_KBPS 1000u
 #endif
-#if DER26_CAN_BITRATE_KBPS == 500u
+#if DER26_CAN_BITRATE_KBPS == 1000u
+#define DER26_CAN_PRESCALER 3u
+#elif DER26_CAN_BITRATE_KBPS == 500u
 #define DER26_CAN_PRESCALER 6u
 #elif DER26_CAN_BITRATE_KBPS == 250u
 #define DER26_CAN_PRESCALER 12u
 #else
-#error "DER26 CAN supports only validated 250 or 500 kbps timing"
+#error "DER26 CAN supports only 250, 500, or 1000 kbps timing"
 #endif
 #define DER26_CAN_SJW CAN_SJW_2TQ
 #define DER26_CAN_BS1 CAN_BS1_15TQ
@@ -142,6 +146,13 @@ typedef struct {
 	volatile uint32_t can_rx_isr_max_cycles;
 	volatile uint32_t can_rx_isr_budget_exhaust_count;
 	volatile uint32_t can_recovery_count;
+	/* RX0 fault recovery bookkeeping (written by CAN ISRs, cleared by the
+	 * CAN task under a critical section). */
+	volatile uint32_t can_rx_fault_tick;
+	volatile uint32_t can_rx_fault_accept_mark;
+	volatile uint32_t can_rx_recovery_count;
+	/* Passive AMS detail FIFO1 overruns: logged only, never a torque fault. */
+	volatile uint32_t can_rx1_overrun_count;
 	uint32_t reset_cause;
 	volatile uint8_t cm200_rolling_counter;
 	volatile int16_t cm200_target_torque_0p1nm;

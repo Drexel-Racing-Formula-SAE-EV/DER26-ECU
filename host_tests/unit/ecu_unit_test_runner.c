@@ -712,9 +712,11 @@ static void test_compact_status_drives_stale_and_sequence_checks(void)
     feed_good_compact_summaries(&ams, 1000u);
     EXPECT_TRUE(ams_allows_torque(&ams));
 
-    ams_update_stale(&ams, 1500u);
+    /* AMS_ECU_CAN_CONTRACT: 300-ms 0x680 heartbeat deadline. */
+    ams_update_stale(&ams, 1300u);
     EXPECT_FALSE(ams.stale);
-    ams_update_stale(&ams, 1501u);
+    EXPECT_TRUE(ams_allows_torque(&ams));
+    ams_update_stale(&ams, 1301u);
     EXPECT_TRUE(ams.stale);
     EXPECT_FALSE(ams_allows_torque(&ams));
 
@@ -733,6 +735,15 @@ static void test_compact_status_drives_stale_and_sequence_checks(void)
     EXPECT_TRUE(ams.compact_sequence_repeated);
     EXPECT_FALSE(ams_allows_torque(&ams));
     EXPECT_EQ_U32(ams.compact_sequence_error_count, 1u);
+
+    /* A repeated sequence must not refresh the heartbeat timer: it still
+     * expires 300 ms after the last advancing frame (1601 ms). */
+    EXPECT_EQ_U32(ams.last_status_rx_tick, 1601u);
+    ams_update_stale(&ams, 1901u);
+    EXPECT_FALSE(ams.compact_status_stale);
+    ams_update_stale(&ams, 1902u);
+    EXPECT_TRUE(ams.compact_status_stale);
+    EXPECT_FALSE(ams_allows_torque(&ams));
 }
 
 static void test_compact_summary_freshness_thermal_and_sanity_gates(void)

@@ -402,6 +402,14 @@ int get_can_status(int argc, char *argv[])
 	         (unsigned)data->cm200_rolling_counter);
 	cli_printline(cli, outline);
 	snprintf(outline, CLI_LINESZ,
+	         "CAN rx0_ok:%lu rx_fault:%u rx_recoveries:%lu rx1:%lu rx1_overruns:%lu",
+	         (unsigned long)data->board.canbus.rx0_accepted_count,
+	         (unsigned)data->canbus_rx_fault,
+	         (unsigned long)data->can_rx_recovery_count,
+	         (unsigned long)data->board.canbus.rx1_frame_count,
+	         (unsigned long)data->can_rx1_overrun_count);
+	cli_printline(cli, outline);
+	snprintf(outline, CLI_LINESZ,
 	         "CAN rx_ok:%lu ignored:%lu malformed:%lu remote:%lu",
 	         (unsigned long)data->board.canbus.rx_accepted_count,
 	         (unsigned long)data->board.canbus.rx_ignored_count,
@@ -829,8 +837,6 @@ int get_faults(int argc, char *argv[])
 	snprintf(outline, CLI_LINESZ, "  dash:    %d", data->dashboard_fault);
 	cli_printline(cli, outline);
 	snprintf(outline, CLI_LINESZ, "  mq:      %d", data->mq_fault);
-	cli_printline(cli, outline);
-	snprintf(outline, CLI_LINESZ, "  log:      %d", data->log_fault);
 	cli_printline(cli, outline);
 	return 0;
 }

@@ -532,8 +532,13 @@ static bool ams_parse_compact_status_frame(ams_t *dev, const uint8_t *data, uint
 
     dev->compact_status_valid = true;
     dev->compact_status_rx_count++;
-    dev->last_status_rx_tick = now_ms;
-    dev->compact_status_stale = false;
+    /* Only a sequence-advancing 0x680 is a fresh heartbeat; a repeated copy
+     * must not extend the 300-ms authority deadline. */
+    if(!dev->compact_sequence_repeated)
+    {
+        dev->last_status_rx_tick = now_ms;
+        dev->compact_status_stale = false;
+    }
     mark_rx(dev, now_ms);
     refresh_compact_stale_flag(dev);
     return true;
@@ -960,11 +965,11 @@ void ams_update_stale(ams_t *dev, uint32_t now_ms)
 
     if(dev->compact_status_valid)
     {
-        dev->compact_status_stale = ((uint32_t)(now_ms - dev->last_status_rx_tick) > AMS_STALE_TIMEOUT_MS);
+        dev->compact_status_stale = ((uint32_t)(now_ms - dev->last_status_rx_tick) > AMS_COMPACT_STATUS_TIMEOUT_MS);
         dev->compact_electrical_stale = (!dev->compact_electrical_valid ||
-            ((uint32_t)(now_ms - dev->last_electrical_rx_tick) > AMS_STALE_TIMEOUT_MS));
+            ((uint32_t)(now_ms - dev->last_electrical_rx_tick) > AMS_COMPACT_STATUS_TIMEOUT_MS));
         dev->compact_thermal_stale = (!dev->compact_thermal_valid ||
-            ((uint32_t)(now_ms - dev->last_thermal_rx_tick) > AMS_STALE_TIMEOUT_MS));
+            ((uint32_t)(now_ms - dev->last_thermal_rx_tick) > AMS_COMPACT_STATUS_TIMEOUT_MS));
         dev->compact_health_stale = (!dev->compact_health_valid ||
             ((uint32_t)(now_ms - dev->last_health_rx_tick) > AMS_STALE_TIMEOUT_MS));
         refresh_compact_stale_flag(dev);

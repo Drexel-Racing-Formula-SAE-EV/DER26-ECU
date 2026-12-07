@@ -69,6 +69,10 @@ if macro(power, "DER26_POWER_STRATEGY_ID") != 0x689:
     raise SystemExit("FAIL strategy ID must be 0x689")
 if macro(power, "DER26_POWER_BINDINGS_ID") != 0x68A:
     raise SystemExit("FAIL bindings ID must be 0x68A")
+if macro(ams, "AMS_COMPACT_STATUS_TIMEOUT_MS") > 300:
+    raise SystemExit("FAIL ECU 0x680 heartbeat timeout exceeds the 300-ms AMS contract")
+if "> AMS_COMPACT_STATUS_TIMEOUT_MS" not in read("Core/Src/ext_drivers/ams.c"):
+    raise SystemExit("FAIL ECU compact staleness does not use AMS_COMPACT_STATUS_TIMEOUT_MS")
 if macro(ams, "AMS_ECU_CURRENT_DIAG_CANBUS_ID") != 0x68B:
     raise SystemExit("FAIL current diagnostic/advisory ID must be 0x68B")
 
@@ -109,7 +113,10 @@ for required_text in [
     "CANBUS_CAN1_FILTER_BANK_SPLIT 14u",
     "CANBUS_AMS_RANGE_FILTER_BANK  CANBUS_FILTER_BANK_COUNT",
     "filter.SlaveStartFilterBank = CANBUS_CAN1_FILTER_BANK_SPLIT",
-    "filter.FilterMaskIdLow = 0x0006u",
+    "filter.FilterScale = CAN_FILTERSCALE_16BIT;\n        filter.FilterIdHigh = CANBUS_STD_ID_FILTER_VALUE(0x680u);",
+    "filter.FilterMaskIdLow = CANBUS_AMS_RANGE_MASK16",
+    "filter.FilterFIFOAssignment = CAN_RX_FIFO1",
+    "(CANBUS_STD_ID_FILTER_VALUE(0x780u) | 0x0010u | 0x0008u)",
 ]:
     if required_text not in can_c:
         raise SystemExit(f"FAIL CAN1 filter/RTR contract missing: {required_text}")
@@ -119,7 +126,7 @@ if "rx_header.RTR == CAN_RTR_DATA" not in isr or "rx_remote_count++" not in isr:
 
 # CM200 final commit wait must be finite at both supported bitrates.
 if "CANBUS_CM200_COMMIT_WAIT_MS 2u" not in can_h or "CANBUS_CM200_COMMIT_WAIT_MS 4u" not in can_h:
-    raise SystemExit("FAIL bounded 500k/250k CM200 commit waits are missing")
+    raise SystemExit("FAIL bounded 1M/500k/250k CM200 commit waits are missing")
 if "canbus_wait_tx_ready(canbus, CANBUS_CM200_COMMIT_WAIT_MS)" not in can_task:
     raise SystemExit("FAIL CM200 task does not use bounded final-commit mailbox wait")
 if "cm200_command_torque_0p1nm = 0" not in can_task:

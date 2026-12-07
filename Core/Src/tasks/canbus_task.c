@@ -365,6 +365,28 @@ void canbus_task_fn(void *arg)
     for(;;)
     {
         data->can_heartbeat_tick = osKernelGetTickCount();
+
+        /* A FIFO0 overrun/receive fault inhibits torque and RTD. Clear it
+         * once the hold has elapsed with no newer fault and protected frames
+         * are being accepted again. Checked every cycle, independent of TX
+         * health. The ISR re-arms tick and mark on any new fault; the
+         * critical section keeps that from racing this clear. */
+        taskENTER_CRITICAL();
+        if(ecu_can_rx_fault_may_clear(data->canbus_rx_fault,
+                                      data->can_rx_fault_tick,
+                                      HAL_GetTick(),
+                                      CANBUS_RX_FAULT_HOLD_MS,
+                                      data->can_rx_fault_accept_mark,
+                                      canbus->rx0_accepted_count))
+        {
+            data->canbus_rx_fault = false;
+            if(data->can_rx_recovery_count != UINT32_MAX)
+            {
+                data->can_rx_recovery_count++;
+            }
+        }
+        taskEXIT_CRITICAL();
+
         if(canbus->tx_queue == NULL)
         {
             data->canbus_tx_fault = true;
