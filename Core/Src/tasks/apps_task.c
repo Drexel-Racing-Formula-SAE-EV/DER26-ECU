@@ -173,9 +173,15 @@ void apps_task_fn(void *arg)
 
             taskENTER_CRITICAL();
             const uint32_t snapshot_ms = HAL_GetTick();
-            const int16_t capability_limited_0p1nm =
+            int16_t capability_limited_0p1nm =
                 cm200_clamp_motoring_torque(&data->board.cm200,
                                             target_torque_0p1nm);
+#if ECU_WHEELS_UP_60S
+            if(capability_limited_0p1nm > ECU_WHEELS_UP_MOTORING_CEILING_0P1NM)
+            {
+                capability_limited_0p1nm = ECU_WHEELS_UP_MOTORING_CEILING_0P1NM;
+            }
+#endif
             authority = data->board.ams.power_authority;
             authority_valid = data->board.ams.power_authority_valid;
             speed_rpm = data->board.cm200.motor_speed_rpm;

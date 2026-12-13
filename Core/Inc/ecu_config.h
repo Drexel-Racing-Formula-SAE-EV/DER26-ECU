@@ -37,6 +37,7 @@
 #if ECU_WHEELS_UP_60S != 1 || ECU_BUILD_PROFILE != ECU_BUILD_PROFILE_VEHICLE || ECU_AMS_SEGMENT_COUNT != 4u
 #error "Physical wheels-up requires the four-segment vehicle profile"
 #endif
+#define ECU_WHEELS_UP_MOTORING_CEILING_0P1NM 1500
 #elif ECU_AMS_SEGMENT_COUNT == 4u && ECU_BUILD_PROFILE != ECU_BUILD_PROFILE_BENCH
 #error "The four-segment AMS configuration requires the inhibited ECU bench profile"
 #endif

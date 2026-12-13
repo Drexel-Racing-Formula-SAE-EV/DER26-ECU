@@ -475,11 +475,19 @@ void canbus_task_fn(void *arg)
             const bool authority_valid = ams_get_immediate_power_authority(
                 &data->board.ams, commit_now_ms, &authority);
 
+            int16_t positive_cap_0p1nm =
+                data->board.cm200.motor_torque_available_0p1nm;
+#if ECU_WHEELS_UP_60S
+            /* Recheck the ceiling on the queued command at the mailbox. */
+            if(positive_cap_0p1nm > ECU_WHEELS_UP_MOTORING_CEILING_0P1NM)
+            {
+                positive_cap_0p1nm = ECU_WHEELS_UP_MOTORING_CEILING_0P1NM;
+            }
+#endif
             const ecu_torque_commit_verification_t verification = {
                 .dcl_a = authority.discharge.current_limit_a,
                 .ccl_a = authority.charge_regen.current_limit_a,
-                .cm200_positive_cap_nm =
-                    (float)data->board.cm200.motor_torque_available_0p1nm * 0.1f,
+                .cm200_positive_cap_nm = (float)positive_cap_0p1nm * 0.1f,
                 .cm200_negative_cap_nm =
                     (float)data->board.cm200.regen_torque_available_0p1nm * 0.1f,
                 .speed_generation = data->board.cm200
