@@ -228,7 +228,45 @@
 
 #if ((ECU_BUILD_PROFILE == ECU_BUILD_PROFILE_VEHICLE) && \
      !(ECU_FULL_RELEASE_EVIDENCE))
-#error "Vehicle profile requires complete ECU pin/input/current/cooling/RTOS/WCET/CAN/watchdog release evidence"
+#if !ECU_PINMAP_VALIDATED
+#error "Vehicle release evidence missing for target pin mapping (ECU_PINMAP_VALIDATED)"
+#endif
+#if !ECU_APPS_CALIBRATION_VALIDATED
+#error "Vehicle release evidence missing for pedal calibration (ECU_APPS_CALIBRATION_VALIDATED)"
+#endif
+#if !ECU_BSE_CALIBRATION_VALIDATED
+#error "Vehicle release evidence missing for brake sensor calibration (ECU_BSE_CALIBRATION_VALIDATED)"
+#endif
+#if !ECU_DISCRETE_INPUTS_VALIDATED
+#error "Vehicle release evidence missing for discrete inputs and fault response (ECU_DISCRETE_INPUTS_VALIDATED)"
+#endif
+#if !ECU_AMS_PROTOCOL_VALIDATED
+#error "Vehicle release evidence missing for AMS protocol on the target pair (ECU_AMS_PROTOCOL_VALIDATED)"
+#endif
+#if !ECU_CURRENT_MODEL_VALIDATED
+#error "Vehicle release evidence missing for pack current model (ECU_CURRENT_MODEL_VALIDATED)"
+#endif
+#if !ECU_CURRENT_RESIDUAL_VALIDATED
+#error "Vehicle release evidence missing for current residual monitoring (ECU_CURRENT_RESIDUAL_VALIDATED)"
+#endif
+#if !ECU_COOLING_VALIDATED
+#error "Vehicle release evidence missing for assembled cooling loop (ECU_COOLING_VALIDATED)"
+#endif
+#if !ECU_RTOS_MEMORY_VALIDATED
+#error "Vehicle release evidence missing for RTOS memory usage (ECU_RTOS_MEMORY_VALIDATED)"
+#endif
+#if !ECU_WCET_VALIDATED
+#error "Vehicle release evidence missing for worst-case execution time (ECU_WCET_VALIDATED)"
+#endif
+#if !ECU_CAN_LOAD_VALIDATED
+#error "Vehicle release evidence missing for CAN load on the target bus (ECU_CAN_LOAD_VALIDATED)"
+#endif
+#if !ECU_WATCHDOG_VALIDATED
+#error "Vehicle release evidence missing for watchdog reset and recovery (ECU_WATCHDOG_VALIDATED)"
+#endif
+#if !ECU_SAFE_OUTPUTS_VALIDATED
+#error "Vehicle release evidence missing for physical safe outputs (ECU_SAFE_OUTPUTS_VALIDATED)"
+#endif
 #endif
 
 #if ((ECU_BUILD_PROFILE == ECU_BUILD_PROFILE_VEHICLE) && \
