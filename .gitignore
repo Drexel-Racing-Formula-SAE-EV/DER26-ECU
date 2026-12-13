@@ -9,6 +9,7 @@ Debug/
 Release/
 build/
 build-ecu-bench-60s/
+/build-ecu-wheels-up-60s/
 ci_artifacts/
 *.elf
 *.bin

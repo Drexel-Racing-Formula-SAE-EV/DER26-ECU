@@ -113,6 +113,9 @@ static inline uint8_t ams_logger_seq5_from_tag(uint8_t tag)
 #define AMS_TEMP_VALID_MAX_0P1C      1500
 #define AMS_TOTAL_CELL_COUNT          (NSEGS * NVOLTS)
 #define AMS_TOTAL_TEMP_COUNT          (NSEGS * NTEMPS)
+#if ECU_WHEELS_UP_60S && (AMS_TOTAL_CELL_COUNT != 60 || AMS_TOTAL_TEMP_COUNT != 96)
+#error "Wheels-up requires the 60-cell, 96-temperature AMS contract"
+#endif
 
 #define AMS_THERMAL_OVERTEMP_FAULT_BIT       4u
 #define AMS_THERMAL_SEVERE_OVERTEMP_BIT      5u

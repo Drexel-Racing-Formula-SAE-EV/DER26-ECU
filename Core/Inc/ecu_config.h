@@ -23,14 +23,21 @@
 #define ECU_BUILD_PROFILE_VEHICLE 1
 #define ECU_BUILD_PROFILE_TESTDAY 2
 
-/* The vehicle uses five segments. The four-segment AMS is an LV bench peer. */
+/* The current release only qualifies four segments for LV bench use. */
+#ifndef ECU_WHEELS_UP_60S
+#define ECU_WHEELS_UP_60S 0
+#endif
 #ifndef ECU_AMS_SEGMENT_COUNT
 #define ECU_AMS_SEGMENT_COUNT 5u
 #endif
 #if ECU_AMS_SEGMENT_COUNT != 4u && ECU_AMS_SEGMENT_COUNT != 5u
 #error "ECU_AMS_SEGMENT_COUNT must be 4 or 5"
 #endif
-#if ECU_AMS_SEGMENT_COUNT == 4u && ECU_BUILD_PROFILE != ECU_BUILD_PROFILE_BENCH
+#if ECU_WHEELS_UP_60S
+#if ECU_WHEELS_UP_60S != 1 || ECU_BUILD_PROFILE != ECU_BUILD_PROFILE_VEHICLE || ECU_AMS_SEGMENT_COUNT != 4u
+#error "Physical wheels-up requires the four-segment vehicle profile"
+#endif
+#elif ECU_AMS_SEGMENT_COUNT == 4u && ECU_BUILD_PROFILE != ECU_BUILD_PROFILE_BENCH
 #error "The four-segment AMS configuration requires the inhibited ECU bench profile"
 #endif
 
@@ -50,7 +57,11 @@
 #endif
 
 #if ECU_BUILD_PROFILE == ECU_BUILD_PROFILE_VEHICLE
+#if ECU_WHEELS_UP_60S
+#define ECU_BUILD_PROFILE_NAME "wheels-up-60s-1m"
+#else
 #define ECU_BUILD_PROFILE_NAME "vehicle"
+#endif
 #elif ECU_BUILD_PROFILE == ECU_BUILD_PROFILE_TESTDAY
 #define ECU_BUILD_PROFILE_NAME "testday"
 #elif ECU_AMS_SEGMENT_COUNT == 4u
