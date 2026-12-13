@@ -172,6 +172,7 @@ void apps_task_fn(void *arg)
             bool torque_feedback_fresh;
 
             taskENTER_CRITICAL();
+            const uint32_t snapshot_ms = HAL_GetTick();
             const int16_t capability_limited_0p1nm =
                 cm200_clamp_motoring_torque(&data->board.cm200,
                                             target_torque_0p1nm);
@@ -187,21 +188,21 @@ void apps_task_fn(void *arg)
             negative_cap_0p1nm =
                 data->board.cm200.regen_torque_available_0p1nm;
             speed_generation =
-                data->board.cm200.frame[CM200_FRAME_MOTOR_POSITION].rx_count;
+                data->board.cm200.frame[CM200_FRAME_MOTOR_POSITION].content_generation;
             vdc_generation =
-                data->board.cm200.frame[CM200_FRAME_VOLTAGE].rx_count;
+                data->board.cm200.frame[CM200_FRAME_VOLTAGE].content_generation;
             temperature_generation =
-                data->board.cm200.frame[CM200_FRAME_TEMPERATURES_3].rx_count;
+                data->board.cm200.frame[CM200_FRAME_TEMPERATURES_3].content_generation;
             capability_generation =
-                data->board.cm200.frame[CM200_FRAME_TORQUE_CAPABILITY].rx_count;
+                data->board.cm200.frame[CM200_FRAME_TORQUE_CAPABILITY].content_generation;
             speed_age_ms = cm200_frame_age_ms(&data->board.cm200,
                                                CM200_FRAME_MOTOR_POSITION,
-                                               entry);
+                                               snapshot_ms);
             vdc_age_ms = cm200_frame_age_ms(&data->board.cm200,
                                              CM200_FRAME_VOLTAGE,
-                                             entry);
+                                             snapshot_ms);
             temperature_age_ms = cm200_frame_age_ms(
-                &data->board.cm200, CM200_FRAME_TEMPERATURES_3, entry);
+                &data->board.cm200, CM200_FRAME_TEMPERATURES_3, snapshot_ms);
             inverter_enabled = data->board.cm200.inverter_enabled;
             cm200_ready = data->cm200_ready;
             internal_state_fresh =
@@ -243,7 +244,7 @@ void apps_task_fn(void *arg)
                 .cm200_negative_cap_nm = (float)negative_cap_0p1nm * 0.1f,
                 .dcl_a = authority.discharge.current_limit_a,
                 .ccl_a = authority.charge_regen.current_limit_a,
-                .now_us = entry * 1000u,
+                .now_us = snapshot_ms * 1000u,
                 .motor_speed_age_us = age_ms_to_us(speed_age_ms),
                 .dc_bus_voltage_age_us = age_ms_to_us(vdc_age_ms),
                 .inverter_temp_age_us = age_ms_to_us(temperature_age_ms),

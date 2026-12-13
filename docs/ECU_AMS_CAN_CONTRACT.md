@@ -23,6 +23,20 @@ authority.
 - Standard 11-bit IDs for DER compact/detail traffic; third-party extended IDs
   retain their documented format.
 
+### Four-segment LV bench
+
+Pair the AMS `ecu-can-bench-60s-1m` image with the inhibited ECU bench build:
+
+```bash
+ECU_BUILD_PROFILE=0 ECU_AMS_SEGMENT_COUNT=4 ./ci/stm32/build_ecu_headless_gcc.sh
+```
+
+Use the ELF from the printed `build-ecu-bench-60s/1m.*` directory. The ECU
+`ver` output should report `bench-60s-1m`, `inhibited:1`, `1000k`, and
+`4 segments 60 cells 96 temps`. ECU `ams` should show the sequence advancing
+with `stale:0` and `allow:0`. AMS `can diag` should show the ECU feedback count
+advancing. The default ECU build continues to expect five segments.
+
 ## Protected AMS health frames
 
 | ID | Meaning |
@@ -40,7 +54,20 @@ Freshness deadline: `AMS_COMPACT_STATUS_TIMEOUT_MS` = **300 ms** for `0x680`,
 `0x681` and `0x682`, per the AMS contract. Only a sequence-advancing `0x680`
 refreshes the heartbeat; a repeated sequence blocks torque immediately and does
 not extend the deadline. `0x683` and legacy telemetry keep the 500-ms
-`AMS_STALE_TIMEOUT_MS`. This must stay below the AMS 500-ms bus-off hard-fail.
+`AMS_STALE_TIMEOUT_MS`. The ECU requires valid, sane health data with exactly
+the configured cell and temperature counts. The 300 ms heartbeat deadline
+remains independent of the 500 ms health deadline.
+
+The final command check refreshes both AMS and CM200 ages under exclusion.
+Speed, DC voltage, the two clamp temperatures and torque caps have separate
+content generations. Identical samples refresh arrival timestamps. Changes,
+invalid samples and discontinuities invalidate pending calculations.
+The ECU CAN CLI counts rejected nonzero candidates and reports the last
+reason and tick. Diagnostic feedback distinguishes enqueue from TX completion.
+Only arbitration loss attributed to the owned diagnostic mailbox is excluded
+from controller fault reporting. A simultaneous bus-off remains a fault.
+Feedback bit 0 requires fresh compact telemetry and complete health coverage.
+It does not indicate torque permission.
 
 ## Dynamic power authority protocol v2
 
@@ -195,3 +222,7 @@ CM200 bounded-commit behavior and logging. Final vehicle qualification still
 requires target build/flash, physical 1-Mbit/s testing, exact charger/CM200
 configuration, CANalyzer load/response-time measurement, full expected-node
 traffic and fault injection.
+
+## Paired 60S regression
+
+Check out DER26-AMS on charging-gimmick alongside DER26-ECU on dev. Use the build and replay instructions in DER26-AMS/STM32-SIL/README.md. The ECU four-segment target is an inhibited bench configuration. The RAM-only test exercises simulated permission and packet generation independently of physical outputs.

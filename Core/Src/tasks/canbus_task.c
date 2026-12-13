@@ -93,6 +93,9 @@ static bool safety_gate_valid_locked(const app_data_t *data)
 
     return !ECU_OUTPUTS_INHIBITED &&
            ams_allows_torque(&data->board.ams) &&
+           data->board.cm200.frame[CM200_FRAME_TEMPERATURES_3].valid &&
+           data->board.cm200.frame[CM200_FRAME_TEMPERATURES_3].sane &&
+           !data->board.cm200.frame[CM200_FRAME_TEMPERATURES_3].stale &&
            cm200_allows_torque(&data->board.cm200) &&
            ecu_torque_allowed(&inputs);
 }
@@ -295,15 +298,22 @@ static void canbus_try_send_ams_feedback(app_data_t *data,
     memset(&packet, 0, sizeof(packet));
     packet.id = AMS_ECU_DIAG_FEEDBACK_CAN_ID;
     packet.data[0] = AMS_ECU_DIAG_FEEDBACK_VERSION;
+    taskENTER_CRITICAL();
+    ams_update_stale(&data->board.ams, HAL_GetTick());
     packet.data[1] = data->board.ams.compact_sequence;
     packet.data[2] = data->board.ams.logger_snapshot_sequence;
     packet.data[3] =
-        (uint8_t)((!data->board.ams.stale ? 1u : 0u) |
+        (uint8_t)((!data->board.ams.stale && data->board.ams.compact_status_valid &&
+          data->board.ams.compact_health_valid && !data->board.ams.compact_health_stale &&
+          data->board.ams.compact_health_sane &&
+          data->board.ams.usable_cell_count == AMS_TOTAL_CELL_COUNT &&
+          data->board.ams.usable_temp_count == AMS_TOTAL_TEMP_COUNT ? 1u : 0u) |
                   ((data->board.ams.power_authority_valid &&
                     !data->board.ams.power_authority_stale) ? 2u : 0u) |
                   (data->board.ams.logger_snapshot_complete ? 4u : 0u) |
                   ((logger_diag.raw_dropped != 0u) ? 8u : 0u));
 
+    taskEXIT_CRITICAL();
     uint16_t rx_diag = sat_u16_u32(
         canbus->rx_malformed_count + data->can_rx_overrun_count +
         logger_diag.raw_dropped);
@@ -457,6 +467,9 @@ void canbus_task_fn(void *arg)
             taskENTER_CRITICAL();
             commit_now_ms = HAL_GetTick();
 
+            /* Never reuse the error task's cached ages at commit. */
+            ams_update_stale(&data->board.ams, commit_now_ms);
+            cm200_update_stale(&data->board.cm200, commit_now_ms);
             der26_power_immediate_authority_t authority;
             memset(&authority, 0, sizeof(authority));
             const bool authority_valid = ams_get_immediate_power_authority(
@@ -470,13 +483,13 @@ void canbus_task_fn(void *arg)
                 .cm200_negative_cap_nm =
                     (float)data->board.cm200.regen_torque_available_0p1nm * 0.1f,
                 .speed_generation = data->board.cm200
-                    .frame[CM200_FRAME_MOTOR_POSITION].rx_count,
+                    .frame[CM200_FRAME_MOTOR_POSITION].content_generation,
                 .vdc_generation = data->board.cm200
-                    .frame[CM200_FRAME_VOLTAGE].rx_count,
+                    .frame[CM200_FRAME_VOLTAGE].content_generation,
                 .temperature_generation = data->board.cm200
-                    .frame[CM200_FRAME_TEMPERATURES_3].rx_count,
+                    .frame[CM200_FRAME_TEMPERATURES_3].content_generation,
                 .capability_generation = data->board.cm200
-                    .frame[CM200_FRAME_TORQUE_CAPABILITY].rx_count,
+                    .frame[CM200_FRAME_TORQUE_CAPABILITY].content_generation,
                 .calibration_generation =
                     data->pack_current_calibration_runtime.generation,
                 .commit_timestamp_us = commit_now_ms * 1000u,
@@ -512,6 +525,13 @@ void canbus_task_fn(void *arg)
                     &committed_torque_nm, &commit_reason);
             }
 
+            if(candidate != NULL && candidate->selected_torque_nm != 0.0f &&
+               committed_torque_nm == 0.0f)
+            {
+                if(canbus->commit_rejections != UINT32_MAX) canbus->commit_rejections++;
+                canbus->last_rejection_tick = commit_now_ms;
+                canbus->last_rejection_reason = (uint32_t)commit_reason;
+            }
             const int16_t committed_0p1nm =
                 torque_nm_to_0p1nm(committed_torque_nm);
             if(committed_0p1nm == 0)

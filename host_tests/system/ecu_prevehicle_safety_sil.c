@@ -196,7 +196,27 @@ static void test_passive_logger_never_mutates_safety_state(void)
         (void)ams_parse_can_frame(&a, id, true, 8u, payload, 1020u);
     }
     const safety_image_t after = safety_image(&a);
-    CHECK(memcmp(&before, &after, sizeof(before)) == 0);
+    /* Padding bytes have unspecified values after a struct return. */
+    CHECK(before.bms_ok == after.bms_ok);
+    CHECK(before.bms_inhibited == after.bms_inhibited);
+    CHECK(before.hard == after.hard);
+    CHECK(before.soft == after.soft);
+    CHECK(before.voltage_valid == after.voltage_valid);
+    CHECK(before.current_valid == after.current_valid);
+    CHECK(before.temp_valid == after.temp_valid);
+    CHECK(before.can_fault == after.can_fault);
+    CHECK(before.voltage_fault == after.voltage_fault);
+    CHECK(before.temp_fault == after.temp_fault);
+    CHECK(before.current_fault == after.current_fault);
+    CHECK(before.charger_fault == after.charger_fault);
+    CHECK(before.adbms_fault == after.adbms_fault);
+    CHECK(before.heartbeat_fault == after.heartbeat_fault);
+    CHECK(before.compact_protocol_valid == after.compact_protocol_valid);
+    CHECK(before.compact_sequence_fault == after.compact_sequence_fault);
+    CHECK(before.compact_sequence == after.compact_sequence);
+    CHECK(before.last_status == after.last_status);
+    CHECK(before.last_electrical == after.last_electrical);
+    CHECK(before.last_thermal == after.last_thermal);
     CHECK(ams_allows_torque(&a));
 }
 

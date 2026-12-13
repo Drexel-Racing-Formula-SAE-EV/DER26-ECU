@@ -293,6 +293,10 @@ int id(int argc, char *argv[])
 	         (unsigned)ECU_BSPD_INTERFACE_3V3_VALIDATED,
 	         (unsigned)ECU_CM200_CAN_CONTRACT_VALIDATED);
 	cli_printline(cli, outline);
+    snprintf(outline, CLI_LINESZ, "AMS topology:%u segments %u cells %u temps",
+             (unsigned)NSEGS, (unsigned)AMS_TOTAL_CELL_COUNT,
+             (unsigned)AMS_TOTAL_TEMP_COUNT);
+    cli_printline(cli, outline);
 	snprintf(outline, CLI_LINESZ, "source:%s cfg:0x%08lX logger:%s build:%s %s",
 	         ECU_BUILD_SOURCE_REVISION,
 	         (unsigned long)ECU_BUILD_CONFIG_FINGERPRINT,
@@ -429,6 +433,14 @@ int get_can_status(int argc, char *argv[])
              (unsigned long)data->board.canbus.feedback_tx_deferred_count,
              (unsigned long)data->board.canbus.feedback_tx_error_count,
              (unsigned)CANBUS_AMS_FEEDBACK_PERIOD_MS);
+    cli_printline(cli, outline);
+    snprintf(outline, CLI_LINESZ,
+             "CAN fb_ok:%lu fb_fail:%lu commit_reject:%lu last_reason:%lu tick:%lu",
+             (unsigned long)data->board.canbus.feedback_completed,
+             (unsigned long)data->board.canbus.feedback_failed,
+             (unsigned long)data->board.canbus.commit_rejections,
+             (unsigned long)data->board.canbus.last_rejection_reason,
+             (unsigned long)data->board.canbus.last_rejection_tick);
     cli_printline(cli, outline);
     snprintf(outline, CLI_LINESZ,
              "CAN CM wait count:%lu timeout:%lu last:%lu cyc (%lu us) max:%lu cyc (%lu us)",

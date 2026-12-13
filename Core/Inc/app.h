@@ -37,6 +37,9 @@
 #ifndef DER26_CAN_BITRATE_KBPS
 #define DER26_CAN_BITRATE_KBPS 1000u
 #endif
+#if ECU_AMS_SEGMENT_COUNT == 4u && DER26_CAN_BITRATE_KBPS != 1000u
+#error "The four-segment AMS bench requires 1 Mbit/s CAN"
+#endif
 #if DER26_CAN_BITRATE_KBPS == 1000u
 #define DER26_CAN_PRESCALER 3u
 #elif DER26_CAN_BITRATE_KBPS == 500u

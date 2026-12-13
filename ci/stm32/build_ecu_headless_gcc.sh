@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(pwd)"
 BUILD_DIR="$ROOT_DIR/build"
 ECU_BUILD_PROFILE="${ECU_BUILD_PROFILE:-0}"
+ECU_AMS_SEGMENT_COUNT="${ECU_AMS_SEGMENT_COUNT:-5}"
 ECU_BSPD_INTERFACE_3V3_VALIDATED="${ECU_BSPD_INTERFACE_3V3_VALIDATED:-0}"
 ECU_CM200_CAN_CONTRACT_VALIDATED="${ECU_CM200_CAN_CONTRACT_VALIDATED:-0}"
 ECU_AMS_POWER_CLAMP_VALIDATED="${ECU_AMS_POWER_CLAMP_VALIDATED:-0}"
@@ -12,6 +13,15 @@ if [[ "$ECU_BUILD_PROFILE" != "0" && "$ECU_BUILD_PROFILE" != "1" ]]; then
   echo "ECU_BUILD_PROFILE must be 0 (bench) or 1 (vehicle)"
   exit 1
 fi
+case "$ECU_AMS_SEGMENT_COUNT" in
+  4)
+    [[ "$ECU_BUILD_PROFILE" == 0 ]] || { echo "4 SMBs require ECU bench profile 0" >&2; exit 1; }
+    mkdir -p "$ROOT_DIR/build-ecu-bench-60s"
+    BUILD_DIR="$(mktemp -d "$ROOT_DIR/build-ecu-bench-60s/1m.XXXXXX")"
+    ;;
+  5) ;;
+  *) echo "ECU_AMS_SEGMENT_COUNT must be 4 or 5" >&2; exit 1 ;;
+esac
 for value_name in ECU_BSPD_INTERFACE_3V3_VALIDATED ECU_CM200_CAN_CONTRACT_VALIDATED ECU_AMS_POWER_CLAMP_VALIDATED; do
   value="${!value_name}"
   if [[ "$value" != "0" && "$value" != "1" ]]; then
@@ -20,8 +30,11 @@ for value_name in ECU_BSPD_INTERFACE_3V3_VALIDATED ECU_CM200_CAN_CONTRACT_VALIDA
   fi
 done
 
-rm -rf "$BUILD_DIR"
-mkdir -p "$BUILD_DIR"
+if [[ "$ECU_AMS_SEGMENT_COUNT" == 5 ]]; then
+  rm -rf "$BUILD_DIR"
+  mkdir -p "$BUILD_DIR"
+fi
+echo "Build artifacts: $BUILD_DIR"
 
 CFLAGS=(
   -mcpu=cortex-m7
@@ -43,6 +56,7 @@ CFLAGS=(
   -DUSE_HAL_DRIVER
   -DSTM32F767xx
   "-DECU_BUILD_PROFILE=${ECU_BUILD_PROFILE}"
+  "-DECU_AMS_SEGMENT_COUNT=${ECU_AMS_SEGMENT_COUNT}"
   "-DECU_BSPD_INTERFACE_3V3_VALIDATED=${ECU_BSPD_INTERFACE_3V3_VALIDATED}"
   "-DECU_CM200_CAN_CONTRACT_VALIDATED=${ECU_CM200_CAN_CONTRACT_VALIDATED}"
   "-DECU_AMS_POWER_CLAMP_VALIDATED=${ECU_AMS_POWER_CLAMP_VALIDATED}"

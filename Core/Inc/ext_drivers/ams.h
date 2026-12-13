@@ -11,9 +11,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "ecu_config.h"
 #include "ext_drivers/ams_power_consumer.h"
 
-#define NSEGS 5
+#define NSEGS ECU_AMS_SEGMENT_COUNT
 #define NFANS 10
 #define NVOLTS 15
 #define NTEMPS 24
@@ -24,6 +25,7 @@
  * not accept it. */
 #define AMS_TELEM_CANBUS_ID 0x6B1u
 #define AMS_ESTIMATOR_CANBUS_ID 0x6B2u
+/* Preserve the historical 75S wire slots for offline legacy decoding. */
 #define AMS_PACKET_COUNT 72u
 
 /* Compact AMS->ECU frames from the hardened AMS firmware. */
@@ -109,16 +111,8 @@ static inline uint8_t ams_logger_seq5_from_tag(uint8_t tag)
 #define AMS_CURRENT_VALID_MAX_0P1A  10000
 #define AMS_TEMP_VALID_MIN_0P1C     (-400)
 #define AMS_TEMP_VALID_MAX_0P1C      1500
-#define AMS_TOTAL_CELL_COUNT           75u
-#define AMS_TOTAL_TEMP_COUNT          120u
-
-_Static_assert(AMS_TOTAL_CELL_COUNT == (NSEGS * NVOLTS),
-               "AMS cell-count contract must match segment layout");
-_Static_assert(AMS_TOTAL_TEMP_COUNT == (NSEGS * NTEMPS),
-               "AMS temperature-count contract must match segment layout");
-_Static_assert(AMS_PACKET_COUNT ==
-               (3u + (NSEGS * 5u) + (NSEGS * 8u) + 4u),
-               "Legacy AMS packet count must cover status, cells, temps, fans");
+#define AMS_TOTAL_CELL_COUNT          (NSEGS * NVOLTS)
+#define AMS_TOTAL_TEMP_COUNT          (NSEGS * NTEMPS)
 
 #define AMS_THERMAL_OVERTEMP_FAULT_BIT       4u
 #define AMS_THERMAL_SEVERE_OVERTEMP_BIT      5u

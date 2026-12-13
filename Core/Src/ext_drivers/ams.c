@@ -295,7 +295,7 @@ void ams_init(ams_t *dev)
     dev->power_authority_valid = false;
     dev->power_authority_stale = true;
 
-    for(int i = 0; i < NSEGS; i++)
+    for(uint8_t i = 0u; i < NSEGS; i++)
     {
         segment_init(&dev->segs[i]);
     }
@@ -1039,7 +1039,11 @@ bool ams_allows_torque(const ams_t *dev)
 
     if(dev->compact_status_valid)
     {
-        return (!dev->stale &&
+        return (dev->compact_health_valid && dev->compact_health_sane &&
+                !dev->compact_health_stale &&
+                dev->usable_cell_count == AMS_TOTAL_CELL_COUNT &&
+                dev->usable_temp_count == AMS_TOTAL_TEMP_COUNT &&
+                !dev->stale &&
                 !dev->compact_status_stale &&
                 dev->compact_electrical_valid &&
                 dev->compact_electrical_sane &&

@@ -23,6 +23,17 @@
 #define ECU_BUILD_PROFILE_VEHICLE 1
 #define ECU_BUILD_PROFILE_TESTDAY 2
 
+/* The vehicle uses five segments. The four-segment AMS is an LV bench peer. */
+#ifndef ECU_AMS_SEGMENT_COUNT
+#define ECU_AMS_SEGMENT_COUNT 5u
+#endif
+#if ECU_AMS_SEGMENT_COUNT != 4u && ECU_AMS_SEGMENT_COUNT != 5u
+#error "ECU_AMS_SEGMENT_COUNT must be 4 or 5"
+#endif
+#if ECU_AMS_SEGMENT_COUNT == 4u && ECU_BUILD_PROFILE != ECU_BUILD_PROFILE_BENCH
+#error "The four-segment AMS configuration requires the inhibited ECU bench profile"
+#endif
+
 /* Immutable source-package provenance for this reviewed TESTDAY drop.
  * This is an archive identity, not a claim that a Git object was available in
  * the review environment. */
@@ -42,6 +53,8 @@
 #define ECU_BUILD_PROFILE_NAME "vehicle"
 #elif ECU_BUILD_PROFILE == ECU_BUILD_PROFILE_TESTDAY
 #define ECU_BUILD_PROFILE_NAME "testday"
+#elif ECU_AMS_SEGMENT_COUNT == 4u
+#define ECU_BUILD_PROFILE_NAME "bench-60s-1m"
 #else
 #define ECU_BUILD_PROFILE_NAME "bench"
 #endif

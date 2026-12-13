@@ -440,6 +440,21 @@ static void test_can_tx_error_ownership_contract(void)
     canbus_device_init(&bus, &hcan, &header);
     EXPECT_TRUE(bus.started);
 
+    /* Diagnostic arbitration may be deferred. Controller errors must survive. */
+    bus.feedback_pending = bus.tx_pending_mailbox_mask = CAN_TX_MAILBOX1;
+    EXPECT_EQ_U32(canbus_tx_error_isr(&bus, HAL_CAN_ERROR_TX_ALST1), 0u);
+    EXPECT_EQ_U32(bus.feedback_failed, 1u);
+    EXPECT_EQ_U32(bus.tx_abort_mailbox_mask, 0u);
+    bus.feedback_pending = bus.tx_pending_mailbox_mask = CAN_TX_MAILBOX1;
+    EXPECT_EQ_U32(canbus_tx_error_isr(&bus, HAL_CAN_ERROR_TX_ALST1 |
+                                     HAL_CAN_ERROR_BOF), HAL_CAN_ERROR_BOF);
+    EXPECT_EQ_U32(bus.feedback_failed, 2u);
+    bus.feedback_pending = bus.tx_pending_mailbox_mask = CAN_TX_MAILBOX1;
+    canbus_tx_complete_isr(&bus, CAN_TX_MAILBOX1);
+    EXPECT_EQ_U32(bus.feedback_completed, 1u);
+    EXPECT_EQ_U32(bus.tx_complete_mailbox_mask, 0u);
+    EXPECT_EQ_U32(bus.feedback_pending, 0u);
+
     /* RX-only and protocol-warning errors must not retire a live TX token. */
     bus.tx_pending_mailbox_mask = CAN_TX_MAILBOX0;
     canbus_tx_error_isr(&bus, HAL_CAN_ERROR_RX_FOV0 | HAL_CAN_ERROR_EWG |

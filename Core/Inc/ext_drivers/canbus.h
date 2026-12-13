@@ -70,6 +70,12 @@ typedef struct {
     volatile uint32_t feedback_tx_deferred_count;
     volatile uint32_t feedback_tx_error_count;
     uint32_t feedback_last_tx_tick;
+    volatile uint32_t feedback_pending;
+    volatile uint32_t feedback_completed;
+    volatile uint32_t feedback_failed;
+    volatile uint32_t commit_rejections;
+    volatile uint32_t last_rejection_tick;
+    volatile uint32_t last_rejection_reason;
 
     /* CM200 protected-commit mailbox-wait evidence. The wait is intentionally
      * bounded/fail-zero; DWT measurements are captured by the CAN task so
@@ -108,7 +114,7 @@ HAL_StatusTypeDef canbus_wait_tx_complete(canbus_t *dev, uint32_t mailbox,
                                           uint32_t timeout_ms);
 void canbus_tx_complete_isr(canbus_t *dev, uint32_t mailbox);
 void canbus_tx_abort_isr(canbus_t *dev, uint32_t mailbox);
-void canbus_tx_error_isr(canbus_t *dev, uint32_t error_code);
+uint32_t canbus_tx_error_isr(canbus_t *dev, uint32_t error_code);
 HAL_StatusTypeDef canbus_transmit(canbus_t *dev, const canbus_packet_t *packet, uint32_t timeout_ms);
 HAL_StatusTypeDef canbus_queue_tx(canbus_t *dev, const canbus_tx_request_t *request);
 

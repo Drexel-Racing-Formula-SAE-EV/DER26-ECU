@@ -548,14 +548,14 @@ void HAL_CAN_ErrorCallback(CAN_HandleTypeDef *hcan)
      * callback's vector now so a later RX-only callback cannot replay an old
      * mailbox-terminal TX bit against a new pending command. */
     (void)HAL_CAN_ResetError(hcan);
-    canbus_tx_error_isr(&app.board.canbus, error_code);
+    const uint32_t report = canbus_tx_error_isr(&app.board.canbus, error_code);
 
     /* RX FIFO overruns are not controller faults: FIFO0 has its own
      * recoverable RX fault below and FIFO1 is passive detail. Anything else
      * (bus/ack/stuff errors, warning/passive/bus-off, TX terminal errors)
      * still sets the hardware fault, cleared after the next successful TX. */
     const uint32_t rx_overrun_bits = HAL_CAN_ERROR_RX_FOV0 | HAL_CAN_ERROR_RX_FOV1;
-    if((error_code & ~rx_overrun_bits) != 0u)
+    if((report & ~rx_overrun_bits) != 0u)
     {
         app.canbus_hw_fault = true;
     }

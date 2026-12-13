@@ -151,6 +151,8 @@ void canbus_device_init(canbus_t *dev, CAN_HandleTypeDef *hcan, CAN_TxHeaderType
     dev->feedback_tx_deferred_count = 0u;
     dev->feedback_tx_error_count = 0u;
     dev->feedback_last_tx_tick = 0u;
+    dev->feedback_pending = dev->feedback_completed = dev->feedback_failed = 0u;
+    dev->commit_rejections = dev->last_rejection_tick = dev->last_rejection_reason = 0u;
     dev->tx_wait_count = 0u;
     dev->tx_wait_timeout_count = 0u;
     dev->tx_wait_last_cycles = 0u;
@@ -316,6 +318,8 @@ HAL_StatusTypeDef canbus_transmit_ready_tracked(canbus_t *dev,
         }
         else
         {
+            dev->feedback_pending = packet->id == AMS_ECU_DIAG_FEEDBACK_CAN_ID ?
+                                    selected_mailbox : 0u;
             dev->tx_pending_mailbox_mask |= selected_mailbox;
             dev->tx_complete_mailbox_mask &= ~selected_mailbox;
             dev->tx_abort_mailbox_mask &= ~selected_mailbox;
@@ -325,6 +329,18 @@ HAL_StatusTypeDef canbus_transmit_ready_tracked(canbus_t *dev,
     }
     taskEXIT_CRITICAL();
     return status;
+}
+
+/* RQCP is write-one-to-clear. Never echo a TSR snapshot during cancellation. */
+static void request_abort(CAN_HandleTypeDef *hcan, uint32_t mask)
+{
+#ifdef ECU_HOST_TEST
+    (void)HAL_CAN_AbortTxRequest(hcan, mask);
+#else
+    hcan->Instance->TSR = ((mask & CAN_TX_MAILBOX0) ? CAN_TSR_ABRQ0 : 0u) |
+                          ((mask & CAN_TX_MAILBOX1) ? CAN_TSR_ABRQ1 : 0u) |
+                          ((mask & CAN_TX_MAILBOX2) ? CAN_TSR_ABRQ2 : 0u);
+#endif
 }
 
 HAL_StatusTypeDef canbus_wait_tx_complete(canbus_t *dev, uint32_t mailbox,
@@ -368,7 +384,7 @@ HAL_StatusTypeDef canbus_wait_tx_complete(canbus_t *dev, uint32_t mailbox,
              * rolling counter and software must commit it.  Request abort,
              * then allow a short bounded window for the actual bxCAN terminal
              * callback to reconcile ownership. */
-            (void)HAL_CAN_AbortTxRequest(dev->hcan, mailbox);
+            request_abort(dev->hcan, mailbox);
             const uint32_t reconcile_start = HAL_GetTick();
             for(;;)
             {
@@ -427,6 +443,13 @@ static void canbus_tx_callback_isr(canbus_t *dev, uint32_t mailbox,
         return;
     }
     dev->tx_pending_mailbox_mask &= ~mailbox;
+    if((dev->feedback_pending & mailbox) != 0u)
+    {
+        dev->feedback_pending &= ~mailbox;
+        volatile uint32_t *count = completed ? &dev->feedback_completed : &dev->feedback_failed;
+        if(*count != UINT32_MAX) ++*count;
+        return;
+    }
     if(completed)
     {
         dev->tx_complete_mailbox_mask |= mailbox;
@@ -449,9 +472,16 @@ void canbus_tx_abort_isr(canbus_t *dev, uint32_t mailbox)
     canbus_tx_callback_isr(dev, mailbox, false);
 }
 
-void canbus_tx_error_isr(canbus_t *dev, uint32_t error_code)
+uint32_t canbus_tx_error_isr(canbus_t *dev, uint32_t error_code)
 {
-    if(dev == NULL) return;
+    if(dev == NULL) return error_code;
+    /* Only arbitration loss on a positively identified best-effort packet
+     * is diagnostic. Preserve all simultaneous controller and bus faults. */
+    const uint32_t diagnostic = dev->feedback_pending & dev->tx_pending_mailbox_mask;
+    uint32_t report = error_code;
+    if(diagnostic == CAN_TX_MAILBOX0) report &= ~HAL_CAN_ERROR_TX_ALST0;
+    if(diagnostic == CAN_TX_MAILBOX1) report &= ~HAL_CAN_ERROR_TX_ALST1;
+    if(diagnostic == CAN_TX_MAILBOX2) report &= ~HAL_CAN_ERROR_TX_ALST2;
 
     /* HAL reports mailbox-specific terminal TX errors after it has consumed
      * the hardware request-complete flag. Retire only those exact tokens. RX
@@ -485,9 +515,10 @@ void canbus_tx_error_isr(canbus_t *dev, uint32_t error_code)
         const uint32_t pending = dev->tx_pending_mailbox_mask;
         if(pending != 0u)
         {
-            (void)HAL_CAN_AbortTxRequest(dev->hcan, pending);
+            request_abort(dev->hcan, pending);
         }
     }
+    return report;
 }
 
 HAL_StatusTypeDef canbus_transmit(canbus_t *dev, const canbus_packet_t *packet,

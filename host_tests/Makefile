@@ -234,6 +234,31 @@ power-source-compat: make-build-dir
 		-o $(POWER_SOURCE_COMPAT_BIN) $(LDLIBS)
 	$(POWER_SOURCE_COMPAT_BIN)
 
+.PHONY: ams-topology-test power-source-compat-60s wheels-up-sil-build
+wheels-up-sil-build: make-build-dir
+	$(CC) $(CFLAGS_COMMON) -DECU_AMS_SEGMENT_COUNT=4 system/wheels_up_sil.c $(CORE_SRC) \
+		-o $(BUILD_DIR)/ecu_wheels_up_sil $(LDLIBS)
+
+ifneq ($(filter wheels-up-stm32-sil,$(MAKECMDGOALS)),)
+SIL_COMMON ?= ../../DER26-AMS/STM32-SIL
+include $(SIL_COMMON)/arm.mk
+endif
+.PHONY: wheels-up-stm32-sil
+wheels-up-stm32-sil: make-build-dir
+	$(SIL_CC) $(filter-out -O0,$(CFLAGS_COMMON)) $(SIL_ARM_FLAGS) -DECU_AMS_SEGMENT_COUNT=4 \
+		system/wheels_up_sil.c $(CORE_SRC) "$(SIL_COMMON)/startup.c" $(SIL_LINK_FLAGS) \
+		-Wl,-Map,"$(BUILD_DIR)/DER26-ECU-60S-WHEELS-UP-SIL.map" \
+		-o "$(BUILD_DIR)/DER26-ECU-60S-WHEELS-UP-SIL.elf" $(LDLIBS)
+
+ams-topology-test: make-build-dir
+	$(CC) $(CFLAGS_COMMON) power/ams_topology_test.c $(CORE_SRC) -o $(BUILD_DIR)/ams_topology_75s $(LDLIBS)
+	$(BUILD_DIR)/ams_topology_75s
+	$(CC) $(CFLAGS_COMMON) -DECU_AMS_SEGMENT_COUNT=4 power/ams_topology_test.c $(CORE_SRC) -o $(BUILD_DIR)/ams_topology_60s $(LDLIBS)
+	$(BUILD_DIR)/ams_topology_60s
+
+power-source-compat-60s: CFLAGS_COMMON += -DECU_AMS_SEGMENT_COUNT=4
+power-source-compat-60s: power-source-compat
+
 test: make-build-dir
 	$(CC) $(CFLAGS_COMMON) $(LEGACY_AMS_GATE_FLAG) $(SRC) -o $(BIN) $(LDLIBS)
 	$(BIN)
