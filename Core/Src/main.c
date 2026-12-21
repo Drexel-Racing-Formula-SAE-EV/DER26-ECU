@@ -23,6 +23,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "app.h"
+#include "ecu_config.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -76,6 +77,7 @@ void SystemClock_Config(void);
 void dev_task_fn(void *argument);
 
 /* USER CODE BEGIN PFP */
+void pre_kernel_mask_irqs(void);
 
 /* USER CODE END PFP */
 
@@ -108,7 +110,10 @@ int main(void)
   SystemClock_Config();
 
   /* USER CODE BEGIN SysInit */
-
+  /* No IRQ may run before the scheduler: mask explicitly instead of relying
+   * on the first RTOS object's side effect. HAL timeouts keep working via the
+   * DWT-backed HAL_GetTick() in pre_kernel_tick.c. */
+  pre_kernel_mask_irqs();
   /* USER CODE END SysInit */
 
   /* Initialize all configured peripherals */
@@ -988,7 +993,8 @@ void MX_GPIO_Init(void)
   /*Configure GPIO pin : BSPD_OK_Pin */
   GPIO_InitStruct.Pin = BSPD_OK_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_PULLDOWN;
+  /* Bias an undriven MCU input toward the fault state. */
+  GPIO_InitStruct.Pull = ECU_BSPD_OK_ACTIVE_HIGH ? GPIO_PULLDOWN : GPIO_PULLUP;
   HAL_GPIO_Init(BSPD_OK_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pins : PD10 PD11 PD12 PD13

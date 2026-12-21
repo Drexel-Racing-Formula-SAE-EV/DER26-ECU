@@ -335,20 +335,33 @@ static void test_canbus_contract(void)
         EXPECT_TRUE(f->FilterIdHigh != 0u);
         if(i < 7u)
         {
+            /* Protected exact-ID list: FIFO0, 0x680..0x68B or CM200 only. */
             EXPECT_EQ_U32(f->FilterMode, CAN_FILTERMODE_IDLIST);
             EXPECT_EQ_U32(f->FilterScale, CAN_FILTERSCALE_16BIT);
+            EXPECT_EQ_U32(f->FilterFIFOAssignment, CAN_RX_FIFO0);
             EXPECT_TRUE(f->FilterIdLow != 0u);
             EXPECT_TRUE(f->FilterMaskIdHigh != 0u);
             EXPECT_TRUE(f->FilterMaskIdLow != 0u);
+            const uint32_t slots[4] = {f->FilterIdHigh, f->FilterIdLow,
+                                       f->FilterMaskIdHigh, f->FilterMaskIdLow};
+            for(size_t s = 0u; s < 4u; s++)
+            {
+                const uint32_t id = slots[s] >> 5u;
+                EXPECT_TRUE(((id >= 0x680u) && (id <= 0x68Bu)) ||
+                            ((id >= 0x0A0u) && (id <= 0x0B1u)));
+            }
         }
         else
         {
+            /* Passive AMS detail range: 16-bit mask so the exact list wins
+             * priority for 0x680..0x68B; routed to FIFO1. */
             EXPECT_EQ_U32(f->FilterMode, CAN_FILTERMODE_IDMASK);
-            EXPECT_EQ_U32(f->FilterScale, CAN_FILTERSCALE_32BIT);
+            EXPECT_EQ_U32(f->FilterScale, CAN_FILTERSCALE_16BIT);
+            EXPECT_EQ_U32(f->FilterFIFOAssignment, CAN_RX_FIFO1);
             EXPECT_EQ_U32(f->FilterIdHigh, (0x680u << 5u));
-            EXPECT_EQ_U32(f->FilterIdLow, 0u);
-            EXPECT_EQ_U32(f->FilterMaskIdHigh, (0x780u << 5u));
-            EXPECT_EQ_U32(f->FilterMaskIdLow, 0x0006u);
+            EXPECT_EQ_U32(f->FilterIdLow, (0x680u << 5u));
+            EXPECT_EQ_U32(f->FilterMaskIdHigh, ((0x780u << 5u) | 0x18u));
+            EXPECT_EQ_U32(f->FilterMaskIdLow, ((0x780u << 5u) | 0x18u));
         }
         EXPECT_EQ_U32(f->FilterBank, i);
     }
@@ -426,6 +439,21 @@ static void test_can_tx_error_ownership_contract(void)
     memset(&bus, 0, sizeof(bus));
     canbus_device_init(&bus, &hcan, &header);
     EXPECT_TRUE(bus.started);
+
+    /* Diagnostic arbitration may be deferred. Controller errors must survive. */
+    bus.feedback_pending = bus.tx_pending_mailbox_mask = CAN_TX_MAILBOX1;
+    EXPECT_EQ_U32(canbus_tx_error_isr(&bus, HAL_CAN_ERROR_TX_ALST1), 0u);
+    EXPECT_EQ_U32(bus.feedback_failed, 1u);
+    EXPECT_EQ_U32(bus.tx_abort_mailbox_mask, 0u);
+    bus.feedback_pending = bus.tx_pending_mailbox_mask = CAN_TX_MAILBOX1;
+    EXPECT_EQ_U32(canbus_tx_error_isr(&bus, HAL_CAN_ERROR_TX_ALST1 |
+                                     HAL_CAN_ERROR_BOF), HAL_CAN_ERROR_BOF);
+    EXPECT_EQ_U32(bus.feedback_failed, 2u);
+    bus.feedback_pending = bus.tx_pending_mailbox_mask = CAN_TX_MAILBOX1;
+    canbus_tx_complete_isr(&bus, CAN_TX_MAILBOX1);
+    EXPECT_EQ_U32(bus.feedback_completed, 1u);
+    EXPECT_EQ_U32(bus.tx_complete_mailbox_mask, 0u);
+    EXPECT_EQ_U32(bus.feedback_pending, 0u);
 
     /* RX-only and protocol-warning errors must not retire a live TX token. */
     bus.tx_pending_mailbox_mask = CAN_TX_MAILBOX0;
@@ -613,6 +641,54 @@ static void test_cooling_control_contract(void)
     EXPECT_FALSE(ecu_cooling_monitor_update(&monitor, &sample));
 }
 
+static void test_cooling_absent_sensors_contract(void)
+{
+    /* 60S wheels-up: no thermistors or pressure sensor. Their absence must
+     * not trip; the flow sensor must still trip on low or stale flow. */
+    ecu_cooling_monitor_t monitor;
+    ecu_cooling_monitor_init(&monitor);
+    monitor.ignored_reasons = ECU_COOLING_TEMP_PRESSURE_SENSOR_REASONS;
+    ecu_cooling_sample_t sample = {
+        .temp_in_c = NAN, .temp_out_c = NAN, .pressure_psi = NAN,
+        .flow_lpm = 8.0f, .pump_command_pct = 100.0f,
+        .temp_in_valid = false, .temp_out_valid = false,
+        .pressure_valid = false, .flow_valid = true,
+    };
+    for(unsigned i = 0u; i < 50u; i++)
+        EXPECT_FALSE(ecu_cooling_monitor_update(&monitor, &sample));
+    EXPECT_EQ_U32(monitor.fault_flags, 0u);
+    sample.flow_valid = false;
+    bool tripped = false;
+    for(unsigned i = 0u; i < 5u; i++)
+        tripped = ecu_cooling_monitor_update(&monitor, &sample) || tripped;
+    EXPECT_TRUE(tripped);
+    EXPECT_TRUE((monitor.fault_flags & ECU_COOLING_FAULT_FLOW_STALE) != 0u);
+    EXPECT_TRUE((monitor.fault_flags & ECU_COOLING_TEMP_PRESSURE_SENSOR_REASONS) == 0u);
+
+    /* 60S wheels-up with no flow requirement: nothing coolant-related trips,
+     * whatever the flow input does. */
+    ecu_cooling_monitor_init(&monitor);
+    monitor.ignored_reasons = ECU_COOLING_TEMP_PRESSURE_SENSOR_REASONS |
+                              ECU_COOLING_FLOW_SENSOR_REASONS;
+    sample.flow_valid = false;
+    for(unsigned i = 0u; i < 50u; i++)
+        EXPECT_FALSE(ecu_cooling_monitor_update(&monitor, &sample));
+    sample.flow_valid = true;
+    sample.flow_lpm = 0.5f;
+    for(unsigned i = 0u; i < 50u; i++)
+        EXPECT_FALSE(ecu_cooling_monitor_update(&monitor, &sample));
+    EXPECT_EQ_U32(monitor.fault_flags, 0u);
+    sample.flow_lpm = 8.0f;
+
+    /* Without the mask, the same missing sensors trip (installed cars). */
+    ecu_cooling_monitor_init(&monitor);
+    sample.flow_valid = true;
+    tripped = false;
+    for(unsigned i = 0u; i < 5u; i++)
+        tripped = ecu_cooling_monitor_update(&monitor, &sample) || tripped;
+    EXPECT_TRUE(tripped);
+}
+
 static void test_ntc_contract(void)
 {
     ADC_HandleTypeDef adc = {0};
@@ -639,6 +715,7 @@ int main(void)
     run_test("CAN bus contract", test_canbus_contract);
     run_test("CAN TX error ownership", test_can_tx_error_ownership_contract);
     run_test("cooling conversions/pump/fault contract", test_cooling_control_contract);
+    run_test("cooling absent temp/pressure sensors", test_cooling_absent_sensors_contract);
     run_test("NTC initialization contract", test_ntc_contract);
 
     if(failures != 0)

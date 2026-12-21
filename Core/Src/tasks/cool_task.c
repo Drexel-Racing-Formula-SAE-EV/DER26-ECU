@@ -70,6 +70,12 @@ void cool_task_fn(void *arg)
     pwm_t *pump = &data->board.cool_pump;
     ecu_cooling_monitor_t monitor;
     ecu_cooling_monitor_init(&monitor);
+#if !ECU_COOLANT_TEMP_PRESSURE_SENSORS_INSTALLED
+    monitor.ignored_reasons |= ECU_COOLING_TEMP_PRESSURE_SENSOR_REASONS;
+#endif
+#if !ECU_COOLANT_FLOW_SENSOR_REQUIRED
+    monitor.ignored_reasons |= ECU_COOLING_FLOW_SENSOR_REASONS;
+#endif
 
     uint8_t adc_failures = 0u;
     for(;;)
@@ -120,8 +126,16 @@ void cool_task_fn(void *arg)
             sample.temp_out_valid = false;
         }
 
+#if !ECU_COOLANT_TEMP_PRESSURE_SENSORS_INSTALLED
+        /* Uninstalled inputs float; never let them drive over-temperature,
+         * temperature-delta or over-pressure decisions. */
+        sample.temp_in_valid = false;
+        sample.temp_out_valid = false;
+        sample.pressure_valid = false;
+#endif
         taskENTER_CRITICAL();
-        flow_sensor_update_stale(flow, entry, COOLANT_FLOW_STALE_TIMEOUT_MS);
+        /* Capture ISR stamps HAL_GetTick(); compare on the same clock. */
+        flow_sensor_update_stale(flow, HAL_GetTick(), COOLANT_FLOW_STALE_TIMEOUT_MS);
         const float flow_frequency = flow->freq;
         const bool flow_input_valid = flow->valid && !flow->stale;
         taskEXIT_CRITICAL();
@@ -159,6 +173,13 @@ void cool_task_fn(void *arg)
 #endif
         }
 
+#if !ECU_COOLANT_TEMP_PRESSURE_SENSORS_INSTALLED
+        /* No temperature/pressure feedback: pump always at full speed,
+         * whatever mode was requested. */
+        failsafe_max = true;
+        manual = false;
+        requested_pct = 100.0f;
+#endif
         ecu_coolant_pump_command_t pump_command =
             ecu_coolant_pump_command(requested_pct, failsafe_max, manual);
         if(pwm_set_percent(pump, pump_command.mcu_gate_duty_pct) != 0)

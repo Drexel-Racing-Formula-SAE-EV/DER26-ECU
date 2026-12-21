@@ -107,11 +107,11 @@ void apps_task_fn(void *arg)
          * average cannot conceal a sensor split for the permitted interval. */
         const bool apps_range_ok = adc_ok &&
             poten_check_failure(apps1->count,
-                                APPS_IMPLAUSIBILITY_MAX,
-                                APPS_IMPLAUSIBILITY_MIN) &&
+                                APPS1_FAULT_MAX,
+                                APPS1_FAULT_MIN) &&
             poten_check_failure(apps2->count,
-                                APPS_IMPLAUSIBILITY_MAX,
-                                APPS_IMPLAUSIBILITY_MIN);
+                                APPS2_FAULT_MAX,
+                                APPS2_FAULT_MIN);
         const bool apps_split =
             fabsf(apps1_raw_percent - apps2_raw_percent) >
             (float)PLAUSIBILITY_THRESH;
@@ -119,6 +119,22 @@ void apps_task_fn(void *arg)
             &plausibility_timer, apps_split, entry,
             ECU_APPS_IMPLAUSIBILITY_LIMIT_MS);
         data->apps_fault = !apps_range_ok || apps_split_timed_out;
+
+        /* Diagnostics only: record the sweep range for characterization. */
+        if(adc_ok)
+        {
+            if(data->apps_sweep_reset_requested || !data->apps_sweep_valid)
+            {
+                data->apps1_count_min = data->apps1_count_max = apps1->count;
+                data->apps2_count_min = data->apps2_count_max = apps2->count;
+                data->apps_sweep_reset_requested = false;
+                data->apps_sweep_valid = true;
+            }
+            if(apps1->count < data->apps1_count_min) data->apps1_count_min = apps1->count;
+            if(apps1->count > data->apps1_count_max) data->apps1_count_max = apps1->count;
+            if(apps2->count < data->apps2_count_min) data->apps2_count_min = apps2->count;
+            if(apps2->count > data->apps2_count_max) data->apps2_count_max = apps2->count;
+        }
 
         const ecu_torque_inputs_t torque_inputs = {
             .cascadia_ok = data->cascadia_ok,
@@ -172,9 +188,16 @@ void apps_task_fn(void *arg)
             bool torque_feedback_fresh;
 
             taskENTER_CRITICAL();
-            const int16_t capability_limited_0p1nm =
+            const uint32_t snapshot_ms = HAL_GetTick();
+            int16_t capability_limited_0p1nm =
                 cm200_clamp_motoring_torque(&data->board.cm200,
                                             target_torque_0p1nm);
+#if ECU_WHEELS_UP_60S
+            if(capability_limited_0p1nm > ECU_WHEELS_UP_MOTORING_CEILING_0P1NM)
+            {
+                capability_limited_0p1nm = ECU_WHEELS_UP_MOTORING_CEILING_0P1NM;
+            }
+#endif
             authority = data->board.ams.power_authority;
             authority_valid = data->board.ams.power_authority_valid;
             speed_rpm = data->board.cm200.motor_speed_rpm;
@@ -187,21 +210,21 @@ void apps_task_fn(void *arg)
             negative_cap_0p1nm =
                 data->board.cm200.regen_torque_available_0p1nm;
             speed_generation =
-                data->board.cm200.frame[CM200_FRAME_MOTOR_POSITION].rx_count;
+                data->board.cm200.frame[CM200_FRAME_MOTOR_POSITION].content_generation;
             vdc_generation =
-                data->board.cm200.frame[CM200_FRAME_VOLTAGE].rx_count;
+                data->board.cm200.frame[CM200_FRAME_VOLTAGE].content_generation;
             temperature_generation =
-                data->board.cm200.frame[CM200_FRAME_TEMPERATURES_3].rx_count;
+                data->board.cm200.frame[CM200_FRAME_TEMPERATURES_3].content_generation;
             capability_generation =
-                data->board.cm200.frame[CM200_FRAME_TORQUE_CAPABILITY].rx_count;
+                data->board.cm200.frame[CM200_FRAME_TORQUE_CAPABILITY].content_generation;
             speed_age_ms = cm200_frame_age_ms(&data->board.cm200,
                                                CM200_FRAME_MOTOR_POSITION,
-                                               entry);
+                                               snapshot_ms);
             vdc_age_ms = cm200_frame_age_ms(&data->board.cm200,
                                              CM200_FRAME_VOLTAGE,
-                                             entry);
+                                             snapshot_ms);
             temperature_age_ms = cm200_frame_age_ms(
-                &data->board.cm200, CM200_FRAME_TEMPERATURES_3, entry);
+                &data->board.cm200, CM200_FRAME_TEMPERATURES_3, snapshot_ms);
             inverter_enabled = data->board.cm200.inverter_enabled;
             cm200_ready = data->cm200_ready;
             internal_state_fresh =
@@ -213,6 +236,17 @@ void apps_task_fn(void *arg)
                 data->board.cm200.frame[CM200_FRAME_TORQUE_TIMER].sane &&
                 !data->board.cm200.frame[CM200_FRAME_TORQUE_TIMER].stale;
             state_snapshot = data->torque_clamp_state;
+#if ECU_WHEELS_UP_CHARACTERIZATION
+            const ecu_char_limiter_t char_limiter_snapshot = data->char_limiter;
+            const bool char_current_fresh =
+                data->board.ams.current_valid &&
+                data->board.ams.compact_electrical_valid &&
+                data->board.ams.compact_electrical_sane &&
+                !data->board.ams.compact_electrical_stale &&
+                ((uint32_t)(snapshot_ms -
+                            data->board.ams.last_electrical_rx_tick) <=
+                 ECU_CHAR_MAX_MEASUREMENT_AGE_MS);
+#endif
             taskEXIT_CRITICAL();
 
             data->cm200_target_torque_0p1nm = capability_limited_0p1nm;
@@ -243,7 +277,7 @@ void apps_task_fn(void *arg)
                 .cm200_negative_cap_nm = (float)negative_cap_0p1nm * 0.1f,
                 .dcl_a = authority.discharge.current_limit_a,
                 .ccl_a = authority.charge_regen.current_limit_a,
-                .now_us = entry * 1000u,
+                .now_us = snapshot_ms * 1000u,
                 .motor_speed_age_us = age_ms_to_us(speed_age_ms),
                 .dc_bus_voltage_age_us = age_ms_to_us(vdc_age_ms),
                 .inverter_temp_age_us = age_ms_to_us(temperature_age_ms),
@@ -269,11 +303,48 @@ void apps_task_fn(void *arg)
             const bool dwt_available = stm32f767_cycle_counter_available();
             const uint32_t clamp_start_cycles =
                 stm32f767_cycle_counter_read();
+#if ECU_WHEELS_UP_CHARACTERIZATION
+            /* Characterization: no model clamp. Measured-current limiter,
+             * motoring only, fixed ceiling. Re-checked at the CAN commit. */
+            (void)state_snapshot;
+            memset(&clamp_output, 0, sizeof(clamp_output));
+            clamp_output.selected_torque_nm = ecu_char_select_torque(
+                &char_limiter_snapshot,
+                clamp_input.requested_torque_nm,
+                (float)ECU_WHEELS_UP_MOTORING_CEILING_0P1NM * 0.1f,
+                clamp_input.cm200_positive_cap_nm,
+                clamp_input.authority_valid,
+                clamp_input.discharge_authorized,
+                clamp_input.dcl_a,
+                char_current_fresh);
+            clamp_output.selected_nonzero =
+                clamp_output.selected_torque_nm != 0.0f;
+            clamp_output.reason =
+                (clamp_input.requested_torque_nm <= 0.0f) ?
+                    ECU_CLAMP_REASON_ZERO_REQUEST :
+                (!clamp_input.authority_valid ||
+                 !clamp_input.discharge_authorized) ?
+                    ECU_CLAMP_REASON_AUTHORITY_INVALID :
+                (clamp_output.selected_torque_nm <
+                 clamp_input.requested_torque_nm) ?
+                    ECU_CLAMP_REASON_CURRENT_LIMIT :
+                    ECU_CLAMP_REASON_NONE;
+            clamp_output.computation_timestamp_us = clamp_input.now_us;
+            clamp_output.speed_generation = speed_generation;
+            clamp_output.vdc_generation = vdc_generation;
+            clamp_output.temperature_generation = temperature_generation;
+            clamp_output.capability_generation = capability_generation;
+            clamp_output.calibration_generation =
+                clamp_input.calibration_generation;
+            clamp_output.output_valid = true;
+            const bool clamp_ok = true;
+#else
             const bool clamp_ok = ecu_torque_clamp_run(
                 &clamp_input,
                 &data->pack_current_calibration_runtime,
                 &state_snapshot,
                 &clamp_output);
+#endif
             const uint32_t clamp_elapsed_cycles = dwt_available ?
                 (uint32_t)(stm32f767_cycle_counter_read() -
                            clamp_start_cycles) : 0u;

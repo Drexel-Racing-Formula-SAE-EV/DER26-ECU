@@ -52,6 +52,7 @@ void error_task_fn(void *arg)
 
     uint32_t entry;
     uint32_t cascadia_enable_tick = 0u;
+    uint32_t cascadia_off_tick = 0u;
     uint32_t rtd_trip_pulse_start = 0u;
     bool rtd_trip_pulse_active = false;
     uint32_t supervisor_start_tick = osKernelGetTickCount();
@@ -60,12 +61,25 @@ void error_task_fn(void *arg)
     ecu_discrete_filter_t bspd_filter = {0};
     ecu_discrete_filter_t mtr_fault_filter = {0};
     ecu_cm200_supervisor_t cm200_supervisor = {0};
+    /* Starts tripped: Firmware_OK stays low at boot until AMS/CAN are healthy. */
+    ecu_persistent_fault_t sdc_soft_filter;
+    ecu_persistent_fault_init(&sdc_soft_filter, supervisor_start_tick);
+    bool sdc_soft_tripped = true;
 
     ecu_discrete_filter_init(&imd_filter);
     ecu_discrete_filter_init(&bms_filter);
     ecu_discrete_filter_init(&bspd_filter);
     ecu_discrete_filter_init(&mtr_fault_filter);
     ecu_cm200_supervisor_init(&cm200_supervisor);
+
+    /* The minimum off time protects a CM200 that may still be powered when
+     * the ECU resets (pin/software/watchdog/brown-out). After a power-on
+     * reset the whole LV bus, CM200 included, was off: start the sequence
+     * at once instead of waiting another ECU_CM200_MIN_OFF_MS. */
+    if((data->reset_cause & RCC_CSR_PORRSTF) != 0u)
+    {
+        cascadia_off_tick = supervisor_start_tick - ECU_CM200_MIN_OFF_MS;
+    }
 
     for(;;)
     {
@@ -79,6 +93,9 @@ void error_task_fn(void *arg)
         bool cm200_immediate_fault;
         ecu_fault_inputs_t power_faults;
         ecu_fault_inputs_t shutdown_faults;
+        ecu_fault_inputs_t cm200_power_faults;
+        bool ams_health_fault;
+        bool sdc_soft_now;
         uint32_t comms_now_ms;
 
         taskENTER_CRITICAL();
@@ -89,6 +106,7 @@ void error_task_fn(void *arg)
         comms_now_ms = HAL_GetTick();
         ams_update_stale(&data->board.ams, comms_now_ms);
         data->ams_fault = !ams_allows_torque(&data->board.ams);
+        ams_health_fault = !ams_health_ok(&data->board.ams);
         cm200_update_stale(&data->board.cm200, comms_now_ms);
         cm200_feedback_ready = cm200_feedback_healthy(&data->board.cm200);
         cm200_torque_ready = cm200_allows_torque(&data->board.cm200);
@@ -193,11 +211,34 @@ void error_task_fn(void *arg)
             rtd_trip_pulse_active = false;
         }
 
+        /* CM200 LV power: soft faults (pedal plausibility, AMS/CAN comms,
+         * SoP authority) already force zero torque through the torque gate.
+         * Removing inverter power for them too power-cycled the CM200 on
+         * every transient (POST gate/desat faults, 13 s restarts) and held it
+         * off until the AMS SoC estimator had locked on. */
+#if ECU_CM200_POWER_ON_SOFT_FAULTS
+        cm200_power_faults = power_faults;
+#else
+        (void)power_faults;
+        cm200_power_faults = (ecu_fault_inputs_t){ .hard_fault = base_hard_fault };
+#endif
         cascadia_enable_allowed = (!ECU_OUTPUTS_INHIBITED &&
                                    !cm200_supervisor.startup_timeout_latched &&
                                    !cm200_supervisor.runtime_fault_latched &&
-                                   ecu_faults_clear(&power_faults));
-        if(cascadia_enable_allowed)
+                                   ecu_faults_clear(&cm200_power_faults));
+        /* Sequence unchanged from the known-good DER26 build: MTR_EN, then
+         * Cascadia_ON ECU_CM200_POWER_SEQUENCE_DELAY_MS later. Added: once
+         * switched off, the CM200 stays off for ECU_CM200_MIN_OFF_MS before a
+         * new sequence, counted from task start too, so an ECU reset always
+         * gives the CM200 a full off period. Rapid off/on cycling (a flickering power fault) trips
+         * the CM200 POST Hardware Gate/Desaturation fault (POST bit 0, VSM 7). */
+        if(data->cascadia_en || data->cascadia_on)
+        {
+            cascadia_off_tick = entry;
+        }
+        if(cascadia_enable_allowed &&
+           (data->cascadia_en ||
+            ((uint32_t)(entry - cascadia_off_tick) >= ECU_CM200_MIN_OFF_MS)))
         {
             if(!data->cascadia_en)
             {
@@ -247,9 +288,37 @@ void error_task_fn(void *arg)
                             data->current_model_residual_fault ||
                             data->dashboard_fault);
 
-        shutdown_faults = power_faults;
-        shutdown_faults.hard_fault = data->hard_fault;
-        shutdown_faults.cm200_fault = data->cm200_fault;
+        /* Firmware_OK opens the shutdown circuit (AIRs). Hard faults, the
+         * SDC discretes and the CM200 fault act immediately. AMS-health and
+         * CAN faults act only after persisting ECU_SDC_SOFT_FAULT_PERSIST_MS,
+         * so one bus error or a short AMS dropout zeroes torque without
+         * dropping HV. Pedal plausibility is torque-only (rules require motor
+         * power off, which the torque gate does). Missing SoP authority is a
+         * limit, not a fault, and never opens the SDC. */
+        sdc_soft_now = ams_health_fault ||
+                       data->canbus_fault ||
+                       data->canbus_rx_fault ||
+                       data->canbus_tx_fault
+#if ECU_SDC_ON_PEDAL_FAULTS
+                       || data->apps_fault || data->bse_fault || data->bppc_fault
+#endif
+                       ;
+        /* A flapping fault never shows ECU_SDC_SOFT_FAULT_RECOVER_MS of
+         * continuous health, so it still trips and stays tripped. */
+        sdc_soft_tripped = ecu_persistent_fault_update(&sdc_soft_filter,
+                                                       sdc_soft_now,
+                                                       entry,
+                                                       ECU_SDC_SOFT_FAULT_PERSIST_MS,
+                                                       ECU_SDC_SOFT_FAULT_RECOVER_MS);
+        data->sdc_soft_fault_tripped = sdc_soft_tripped;
+        shutdown_faults = (ecu_fault_inputs_t){
+            .hard_fault = data->hard_fault,
+            .imd_fail = data->imd_fail,
+            .bms_fail = data->bms_fail,
+            .bspd_fail = data->bspd_fail,
+            .cm200_fault = data->cm200_fault,
+            .canbus_fault = sdc_soft_tripped,
+        };
 
         firmware_ok_allowed = (!ECU_OUTPUTS_INHIBITED &&
                                !rtd_trip_pulse_active &&

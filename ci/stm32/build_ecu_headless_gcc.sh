@@ -4,14 +4,78 @@ set -euo pipefail
 ROOT_DIR="$(pwd)"
 BUILD_DIR="$ROOT_DIR/build"
 ECU_BUILD_PROFILE="${ECU_BUILD_PROFILE:-0}"
+ECU_WHEELS_UP_60S=0
+if [[ "$ECU_BUILD_PROFILE" == wheels-up-60s ]]; then
+  [[ "${ECU_AMS_SEGMENT_COUNT:-4}" == 4 ]] || { echo "Wheels-up requires four SMBs" >&2; exit 2; }
+  ECU_BUILD_PROFILE=1
+  ECU_WHEELS_UP_60S=1
+  ECU_AMS_SEGMENT_COUNT=4
+fi
+ECU_AMS_SEGMENT_COUNT="${ECU_AMS_SEGMENT_COUNT:-5}"
 ECU_BSPD_INTERFACE_3V3_VALIDATED="${ECU_BSPD_INTERFACE_3V3_VALIDATED:-0}"
 ECU_CM200_CAN_CONTRACT_VALIDATED="${ECU_CM200_CAN_CONTRACT_VALIDATED:-0}"
 ECU_AMS_POWER_CLAMP_VALIDATED="${ECU_AMS_POWER_CLAMP_VALIDATED:-0}"
+# Wheels-up characterization: measured-current limiter instead of the model
+# clamp. Produces the data for the pack-current calibration artifact.
+ECU_WHEELS_UP_CHARACTERIZATION="${ECU_WHEELS_UP_CHARACTERIZATION:-0}"
+case "$ECU_WHEELS_UP_CHARACTERIZATION" in
+  0) ;;
+  1)
+    [[ "$ECU_WHEELS_UP_60S" == 1 ]] || { echo "ECU_WHEELS_UP_CHARACTERIZATION requires wheels-up-60s" >&2; exit 2; }
+    for claim in ECU_CURRENT_MODEL_VALIDATED ECU_CURRENT_RESIDUAL_VALIDATED; do
+      if [[ -v "$claim" && "${!claim}" != 0 ]]; then
+        echo "$claim cannot be claimed by a characterization build" >&2; exit 2
+      fi
+    done
+    ;;
+  *) echo "ECU_WHEELS_UP_CHARACTERIZATION must be 0 or 1" >&2; exit 2 ;;
+esac
 
 if [[ "$ECU_BUILD_PROFILE" != "0" && "$ECU_BUILD_PROFILE" != "1" ]]; then
-  echo "ECU_BUILD_PROFILE must be 0 (bench) or 1 (vehicle)"
+  echo "ECU_BUILD_PROFILE must be 0 (bench), 1 (vehicle) or wheels-up-60s"
   exit 1
 fi
+# Accept explicit operator reports for this target only. Do not infer CAN
+# or cooling qualification, or manufacture the runtime calibration artifact.
+wheel_inputs=()
+for name in ECU_PINMAP_VALIDATED ECU_APPS_CALIBRATION_VALIDATED \
+    ECU_BSE_CALIBRATION_VALIDATED ECU_DISCRETE_INPUTS_VALIDATED ECU_COOLING_VALIDATED \
+    ECU_CURRENT_MODEL_VALIDATED ECU_CURRENT_RESIDUAL_VALIDATED \
+    ECU_RTOS_MEMORY_VALIDATED ECU_WCET_VALIDATED ECU_WATCHDOG_VALIDATED \
+    ECU_SAFE_OUTPUTS_VALIDATED ECU_AMS_PROTOCOL_VALIDATED ECU_CAN_LOAD_VALIDATED \
+    ECU_CURRENT_RESIDUAL_UNCERTAINTY_NEG_0P1A \
+    ECU_CURRENT_RESIDUAL_UNCERTAINTY_POS_0P1A; do
+  [[ -v "$name" ]] || continue
+  if [[ "$ECU_WHEELS_UP_60S" != 1 ]]; then
+    echo "$name is only accepted for wheels-up-60s" >&2
+    exit 2
+  fi
+  value="${!name}"
+  if [[ "$name" == *_0P1A ]]; then
+    if [[ ! "$value" =~ ^[1-9][0-9]{0,9}$ ]] || (( value > 4294967295 )); then
+      echo "$name requires a positive uint32 in tenths of an ampere" >&2
+      exit 2
+    fi
+  elif [[ ! "$value" =~ ^[01]$ ]]; then
+    echo "$name must be 0 or 1" >&2
+    exit 2
+  fi
+  wheel_inputs+=("-D$name=$value")
+done
+case "$ECU_AMS_SEGMENT_COUNT" in
+  4)
+    if [[ "$ECU_WHEELS_UP_60S" == 1 ]]; then
+      output_root="$ROOT_DIR/build-ecu-wheels-up-60s"
+    else
+      [[ "$ECU_BUILD_PROFILE" == 0 ]] || { echo "4 SMBs require ECU bench profile 0" >&2; exit 1; }
+      output_root="$ROOT_DIR/build-ecu-bench-60s"
+    fi
+    mkdir -p "$output_root"
+    BUILD_DIR="$(mktemp -d "$output_root/1m.XXXXXX")"
+    ;;
+  5) ;;
+  *) echo "ECU_AMS_SEGMENT_COUNT must be 4 or 5" >&2; exit 1 ;;
+esac
 for value_name in ECU_BSPD_INTERFACE_3V3_VALIDATED ECU_CM200_CAN_CONTRACT_VALIDATED ECU_AMS_POWER_CLAMP_VALIDATED; do
   value="${!value_name}"
   if [[ "$value" != "0" && "$value" != "1" ]]; then
@@ -20,8 +84,11 @@ for value_name in ECU_BSPD_INTERFACE_3V3_VALIDATED ECU_CM200_CAN_CONTRACT_VALIDA
   fi
 done
 
-rm -rf "$BUILD_DIR"
-mkdir -p "$BUILD_DIR"
+if [[ "$ECU_AMS_SEGMENT_COUNT" == 5 ]]; then
+  rm -rf "$BUILD_DIR"
+  mkdir -p "$BUILD_DIR"
+fi
+echo "Build artifacts: $BUILD_DIR"
 
 CFLAGS=(
   -mcpu=cortex-m7
@@ -43,10 +110,29 @@ CFLAGS=(
   -DUSE_HAL_DRIVER
   -DSTM32F767xx
   "-DECU_BUILD_PROFILE=${ECU_BUILD_PROFILE}"
+  "-DECU_WHEELS_UP_60S=${ECU_WHEELS_UP_60S}"
+  "-DECU_AMS_SEGMENT_COUNT=${ECU_AMS_SEGMENT_COUNT}"
   "-DECU_BSPD_INTERFACE_3V3_VALIDATED=${ECU_BSPD_INTERFACE_3V3_VALIDATED}"
   "-DECU_CM200_CAN_CONTRACT_VALIDATED=${ECU_CM200_CAN_CONTRACT_VALIDATED}"
   "-DECU_AMS_POWER_CLAMP_VALIDATED=${ECU_AMS_POWER_CLAMP_VALIDATED}"
+  "-DECU_WHEELS_UP_CHARACTERIZATION=${ECU_WHEELS_UP_CHARACTERIZATION}"
+  "${wheel_inputs[@]}"
 )
+
+if [[ "$ECU_WHEELS_UP_60S" == 1 ]]; then
+  # Preserve the attempted configuration even if a release check fails.
+  printf '%s\n' "${CFLAGS[@]}" > "$BUILD_DIR/BUILD_FLAGS.txt"
+  # Surface a runtime blocker even when compilation stops in ecu_config.h.
+  # This diagnostic never qualifies an artifact or changes the torque policy.
+  if grep -Eq '\.evidence_valid[[:space:]]*=[[:space:]]*false|\.crc32[[:space:]]*=[[:space:]]*0u?,' \
+      "$ROOT_DIR/Core/Src/power/ecu_pack_current_calibration.c"; then
+    if [[ "$ECU_WHEELS_UP_CHARACTERIZATION" == 1 ]]; then
+      echo "NOTE: characterization build. Model clamp replaced by the measured-current limiter (50 A / AMS DCL, motoring only). Not a drive release." >&2
+    else
+      echo "WARNING: ECU pack-current calibration is a placeholder. DHAB sensor calibration alone cannot qualify the torque clamp." >&2
+    fi
+  fi
+fi
 
 INCLUDES=(
   -I"$ROOT_DIR/Core/Inc"
@@ -128,6 +214,7 @@ LDFLAGS=(
   -Wl,-Map="$BUILD_DIR/DER26-ECU.map"
   -Wl,--gc-sections
   -specs=nano.specs
+  -u _printf_float
   -specs=nosys.specs
   -lc
   -lm

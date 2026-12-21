@@ -259,6 +259,18 @@ static void update_power_on_timer(cm200_t *dev, uint32_t timer)
     dev->power_on_timer = timer;
 }
 
+static uint32_t frame_timeout(cm200_frame_index_t frame)
+{
+    switch(frame)
+    {
+        case CM200_FRAME_TEMPERATURES_1:
+        case CM200_FRAME_TEMPERATURES_2:
+        case CM200_FRAME_TEMPERATURES_3: return CM200_SLOW_STALE_TIMEOUT_MS;
+        case CM200_FRAME_FIRMWARE: return CM200_FIRMWARE_STALE_TIMEOUT_MS;
+        default: return CM200_FAST_STALE_TIMEOUT_MS;
+    }
+}
+
 bool cm200_parse_can_frame(cm200_t *dev,
                            uint32_t std_id,
                            bool is_standard,
@@ -396,6 +408,27 @@ bool cm200_parse_can_frame(cm200_t *dev,
             return false;
     }
 
+    /* Count every arrival for diagnostics, but invalidate a pending calculation
+     * only on new content or a discontinuity in the input stream. */
+    cm200_frame_health_t *health = &dev->frame[frame];
+    /* Compare only fields used by the clamp. Rotor angle changes even at
+     * constant speed, and output voltage is not the DC bus voltage. */
+    unsigned offset = 0u, length = 0u;
+    switch(frame)
+    {
+        case CM200_FRAME_MOTOR_POSITION: offset = 2u; length = 2u; break;
+        case CM200_FRAME_VOLTAGE: length = 2u; break;
+        case CM200_FRAME_TEMPERATURES_3: offset = 2u; length = 4u; break;
+        case CM200_FRAME_TORQUE_CAPABILITY: length = 4u; break;
+        default: break;
+    }
+    if(length && (!health->valid || !health->sane || health->stale || !sane ||
+       (uint32_t)(now_ms - health->last_rx_tick) > frame_timeout(frame) ||
+       memcmp(health->clamp_input, data + offset, length) != 0))
+    {
+        health->content_generation++;
+        memcpy(health->clamp_input, data + offset, length);
+    }
     mark_frame(dev, frame, sane, now_ms);
     return true;
 }
@@ -409,18 +442,7 @@ void cm200_update_stale(cm200_t *dev, uint32_t now_ms)
 
     for(uint8_t i = 0u; i < (uint8_t)CM200_FRAME_COUNT; i++)
     {
-        uint32_t timeout = CM200_FAST_STALE_TIMEOUT_MS;
-        if((i == (uint8_t)CM200_FRAME_TEMPERATURES_1) ||
-           (i == (uint8_t)CM200_FRAME_TEMPERATURES_2) ||
-           (i == (uint8_t)CM200_FRAME_TEMPERATURES_3))
-        {
-            timeout = CM200_SLOW_STALE_TIMEOUT_MS;
-        }
-        else if(i == (uint8_t)CM200_FRAME_FIRMWARE)
-        {
-            timeout = CM200_FIRMWARE_STALE_TIMEOUT_MS;
-        }
-
+        const uint32_t timeout = frame_timeout((cm200_frame_index_t)i);
         dev->frame[i].stale = (!dev->frame[i].valid ||
             ((uint32_t)(now_ms - dev->frame[i].last_rx_tick) > timeout));
     }

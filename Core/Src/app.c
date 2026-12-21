@@ -111,6 +111,10 @@ void app_create()
 	app.canbus_rx_fault = false;
 	app.canbus_tx_fault = false;
 	app.canbus_hw_fault = false;
+	app.can_rx_fault_tick = 0u;
+	app.can_rx_fault_accept_mark = 0u;
+	app.can_rx_recovery_count = 0u;
+	app.can_rx1_overrun_count = 0u;
 	app.ams_fault = true;
 	app.cm200_fault = true;
 	app.cm200_ready = false;
@@ -119,7 +123,6 @@ void app_create()
 	app.cm200_runtime_fault_latched = false;
 	app.dashboard_fault = false;
 	app.mq_fault = false;
-	app.log_fault = false;
 
 	app.fw_state = false;
 	app.tsal = false;
@@ -148,6 +151,7 @@ void app_create()
 	 * calibration again. */
 	ecu_torque_clamp_state_init(&app.torque_clamp_state);
 	ecu_current_residual_monitor_init(&app.current_residual_monitor);
+	ecu_char_limiter_init(&app.char_limiter);
 	memset(&app.current_prediction, 0, sizeof(app.current_prediction));
 	app.current_model_residual_fault = false;
 	app.current_residual_violation_count = 0u;
@@ -176,7 +180,8 @@ void app_create()
 	app.coolant_temp_out = 0.0;
 	app.coolant_telemetry_valid = false;
 	app.coolant_fault_flags = 0u;
-	app.coolant_pump_mode = 0u;
+	/* Wheels-up starts at full pump speed even with the AUTO curve qualified. */
+	app.coolant_pump_mode = ECU_WHEELS_UP_60S ? 1u : 0u;
 	app.coolant_pump_manual_percent = 100.0f;
 	app.coolant_pump_command_percent = 100.0f;
 	app.coolant_pump_s_duty_percent = 100.0f;
@@ -203,6 +208,8 @@ void app_create()
 			     CAN_IT_TX_MAILBOX_EMPTY |
 			     CAN_IT_RX_FIFO0_MSG_PENDING |
 			     CAN_IT_RX_FIFO0_OVERRUN |
+			     CAN_IT_RX_FIFO1_MSG_PENDING |
+			     CAN_IT_RX_FIFO1_OVERRUN |
 			     CAN_IT_ERROR_WARNING |
 			     CAN_IT_ERROR_PASSIVE |
 			     CAN_IT_BUSOFF |

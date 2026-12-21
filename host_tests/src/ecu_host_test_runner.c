@@ -167,7 +167,9 @@ static void test_compact_status_and_electrical_parse(void)
     EXPECT_EQ_U16(ams.max_cell_mv, 4200u);
     EXPECT_FALSE(ams_allows_torque(&ams));
 
-    EXPECT_TRUE(ams_parse_can_frame(&ams, AMS_ECU_THERMAL_CANBUS_ID, true, 8u, thermal, 120u));
+    EXPECT_TRUE(ams_parse_can_frame(&ams, AMS_ECU_THERMAL_CANBUS_ID, true, 8u, thermal, 120u) &&
+            ams_parse_can_frame(&ams, AMS_ECU_HEALTH_CANBUS_ID, true, 8u,
+                (const uint8_t[8]){0,0,0,0,0,0,AMS_TOTAL_CELL_COUNT,AMS_TOTAL_TEMP_COUNT}, 120u));
     EXPECT_TRUE(ams_allows_torque(&ams));
 }
 

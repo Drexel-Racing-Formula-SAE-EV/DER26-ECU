@@ -90,7 +90,9 @@ static void feed_good_compact_summaries(ams_t *ams, uint32_t now_ms)
     const uint8_t electrical[8] = {0x0Bu, 0xB8u, 0x00u, 0x00u, 0x0Bu, 0xB8u, 0x10u, 0x04u};
     const uint8_t thermal[8] = {0x01u, 0x2Cu, 0x00u, 0xC8u, 0x00u, 0xFAu, 50u, 0u};
     EXPECT_TRUE(ams_parse_can_frame(ams, AMS_ECU_ELECTRICAL_CANBUS_ID, true, 8u, electrical, now_ms));
-    EXPECT_TRUE(ams_parse_can_frame(ams, AMS_ECU_THERMAL_CANBUS_ID, true, 8u, thermal, now_ms));
+    EXPECT_TRUE(ams_parse_can_frame(ams, AMS_ECU_THERMAL_CANBUS_ID, true, 8u, thermal, now_ms) &&
+            ams_parse_can_frame(ams, AMS_ECU_HEALTH_CANBUS_ID, true, 8u,
+                (const uint8_t[8]){0,0,0,0,0,0,AMS_TOTAL_CELL_COUNT,AMS_TOTAL_TEMP_COUNT}, now_ms));
 }
 
 static void poison_ams(ams_t *ams)
@@ -426,7 +428,7 @@ static void test_compact_status_frame_sets_torque_gate_fields(void)
     EXPECT_EQ_U8(ams.temp_fault_reason, 0x22u);
     EXPECT_EQ_U8(ams.current_fault_reason, 0x33u);
     EXPECT_EQ_U32(ams.last_status_rx_tick, 100u);
-    EXPECT_EQ_U32(ams.rx_count, 3u);
+    EXPECT_EQ_U32(ams.rx_count, 4u);
     EXPECT_TRUE(ams_allows_torque(&ams));
 }
 
@@ -712,9 +714,11 @@ static void test_compact_status_drives_stale_and_sequence_checks(void)
     feed_good_compact_summaries(&ams, 1000u);
     EXPECT_TRUE(ams_allows_torque(&ams));
 
-    ams_update_stale(&ams, 1500u);
+    /* AMS_ECU_CAN_CONTRACT: 300-ms 0x680 heartbeat deadline. */
+    ams_update_stale(&ams, 1300u);
     EXPECT_FALSE(ams.stale);
-    ams_update_stale(&ams, 1501u);
+    EXPECT_TRUE(ams_allows_torque(&ams));
+    ams_update_stale(&ams, 1301u);
     EXPECT_TRUE(ams.stale);
     EXPECT_FALSE(ams_allows_torque(&ams));
 
@@ -733,6 +737,15 @@ static void test_compact_status_drives_stale_and_sequence_checks(void)
     EXPECT_TRUE(ams.compact_sequence_repeated);
     EXPECT_FALSE(ams_allows_torque(&ams));
     EXPECT_EQ_U32(ams.compact_sequence_error_count, 1u);
+
+    /* A repeated sequence must not refresh the heartbeat timer: it still
+     * expires 300 ms after the last advancing frame (1601 ms). */
+    EXPECT_EQ_U32(ams.last_status_rx_tick, 1601u);
+    ams_update_stale(&ams, 1901u);
+    EXPECT_FALSE(ams.compact_status_stale);
+    ams_update_stale(&ams, 1902u);
+    EXPECT_TRUE(ams.compact_status_stale);
+    EXPECT_FALSE(ams_allows_torque(&ams));
 }
 
 static void test_compact_summary_freshness_thermal_and_sanity_gates(void)

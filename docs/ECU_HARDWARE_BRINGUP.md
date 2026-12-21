@@ -74,7 +74,7 @@ Cooling:
 
 ## Stage 4 — CAN and AMS
 
-Use DER26-CAN-V4 at 500 kbit/s for the vehicle-target bench (250 kbit/s remains a safety-correct fallback/A-B mode). Verify each physical end termination is 120 ohm and approximately 60 ohm is measured CANH-to-CANL across the complete two-terminated bus while powered off. The ECU hardware filter admits the supported AMS V4 range and CM200 broadcasts only.
+Use DER26-CAN-V4 at 1 Mbit/s for the vehicle-target bench, matching the AMS vehicle build; the CM200 must also be configured for 1 Mbit/s (500 kbit/s remains a bench A-B option and 250 kbit/s a safety-correct fallback). Verify each physical end termination is 120 ohm and approximately 60 ohm is measured CANH-to-CANL across the complete two-terminated bus while powered off. The ECU hardware filter admits the supported AMS V4 range and CM200 broadcasts only.
 
 Run:
 

@@ -94,6 +94,19 @@ void bse_task_fn(void *arg)
             continue;
         }
 
+        /* Diagnostics only: record the sweep range for characterization. */
+        if(data->bse_sweep_reset_requested || !data->bse_sweep_valid)
+        {
+            data->bse1_count_min = data->bse1_count_max = bse1->count;
+            data->bse2_count_min = data->bse2_count_max = bse2->count;
+            data->bse_sweep_reset_requested = false;
+            data->bse_sweep_valid = true;
+        }
+        if(bse1->count < data->bse1_count_min) data->bse1_count_min = bse1->count;
+        if(bse1->count > data->bse1_count_max) data->bse1_count_max = bse1->count;
+        if(bse2->count < data->bse2_count_min) data->bse2_count_min = bse2->count;
+        if(bse2->count > data->bse2_count_max) data->bse2_count_max = bse2->count;
+
         bse_range_ok = (pressure_sensor_in_range(bse1->count, BSE_IMPLAUSIBILITY_MAX, BSE_IMPLAUSIBILITY_MIN) &&
                         pressure_sensor_in_range(bse2->count, BSE_IMPLAUSIBILITY_MAX, BSE_IMPLAUSIBILITY_MIN));
 

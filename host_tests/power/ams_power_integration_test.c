@@ -69,7 +69,9 @@ static void feed_compact(ams_t *ams, uint8_t seq, uint32_t now)
     uint8_t thermal[8] = {0x01u,0x2Cu,0x00u,0xC8u,0x00u,0xFAu,50u,0u};
     CHECK(ams_parse_can_frame(ams, AMS_ECU_STATUS_CANBUS_ID, true, 8u, status, now));
     CHECK(ams_parse_can_frame(ams, AMS_ECU_ELECTRICAL_CANBUS_ID, true, 8u, electrical, now));
-    CHECK(ams_parse_can_frame(ams, AMS_ECU_THERMAL_CANBUS_ID, true, 8u, thermal, now));
+    CHECK(ams_parse_can_frame(ams, AMS_ECU_THERMAL_CANBUS_ID, true, 8u, thermal, now) &&
+            ams_parse_can_frame(ams, AMS_ECU_HEALTH_CANBUS_ID, true, 8u,
+                (const uint8_t[8]){0,0,0,0,0,0,AMS_TOTAL_CELL_COUNT,AMS_TOTAL_TEMP_COUNT}, now));
 }
 
 int main(void)

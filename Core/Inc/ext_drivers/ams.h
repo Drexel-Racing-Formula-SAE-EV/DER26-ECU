@@ -11,9 +11,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "ecu_config.h"
 #include "ext_drivers/ams_power_consumer.h"
 
-#define NSEGS 5
+#define NSEGS ECU_AMS_SEGMENT_COUNT
 #define NFANS 10
 #define NVOLTS 15
 #define NTEMPS 24
@@ -24,6 +25,7 @@
  * not accept it. */
 #define AMS_TELEM_CANBUS_ID 0x6B1u
 #define AMS_ESTIMATOR_CANBUS_ID 0x6B2u
+/* Preserve the historical 75S wire slots for offline legacy decoding. */
 #define AMS_PACKET_COUNT 72u
 
 /* Compact AMS->ECU frames from the hardened AMS firmware. */
@@ -38,6 +40,11 @@
  * for observability only; they never participate in ECU torque permission. */
 #define AMS_LOGGER_CAN_ID_FIRST 0x690u
 #define AMS_LOGGER_CAN_ID_HEARTBEAT 0x690u
+/* Existing AMS logger frames decoded for `ams why` (AMS logger contract v1). */
+#define AMS_DIAG_CAN_ID_FAULT_REASONS 0x691u
+#define AMS_DIAG_CAN_ID_SAFETY        0x69Du
+#define AMS_DIAG_CAN_ID_WATCHDOG      0x69Eu
+#define AMS_DIAG_CAN_ID_ADBMS         0x69Fu
 #define AMS_LOGGER_CAN_ID_CELL_DETAIL 0x6A0u
 #define AMS_LOGGER_CAN_ID_TEMP_DETAIL 0x6A1u
 #define AMS_LOGGER_CAN_ID_VOLTAGE_MASKS 0x6A2u
@@ -91,6 +98,12 @@ static inline uint8_t ams_logger_seq5_from_tag(uint8_t tag)
 
 #define AMS_FRAME_DLC 8u
 #define AMS_STALE_TIMEOUT_MS 500u
+/* AMS_ECU_CAN_CONTRACT: torque/inverter authority must be removed no later
+ * than 300 ms after the last fresh, sequence-advancing 0x680. The same bound
+ * applies to the torque-gating 0x681/0x682 summaries sent in that bundle.
+ * A repeated 0x680 sequence does not refresh this timer. AMS bus-off policy
+ * (500 ms hard-fail) is ordered after this deadline, so it must stay < 500. */
+#define AMS_COMPACT_STATUS_TIMEOUT_MS 300u
 
 /* Physical-plausibility envelope for summaries used by the ECU torque gate.
  * These are data-integrity bounds, not the AMS's operational trip limits. */
@@ -103,16 +116,11 @@ static inline uint8_t ams_logger_seq5_from_tag(uint8_t tag)
 #define AMS_CURRENT_VALID_MAX_0P1A  10000
 #define AMS_TEMP_VALID_MIN_0P1C     (-400)
 #define AMS_TEMP_VALID_MAX_0P1C      1500
-#define AMS_TOTAL_CELL_COUNT           75u
-#define AMS_TOTAL_TEMP_COUNT          120u
-
-_Static_assert(AMS_TOTAL_CELL_COUNT == (NSEGS * NVOLTS),
-               "AMS cell-count contract must match segment layout");
-_Static_assert(AMS_TOTAL_TEMP_COUNT == (NSEGS * NTEMPS),
-               "AMS temperature-count contract must match segment layout");
-_Static_assert(AMS_PACKET_COUNT ==
-               (3u + (NSEGS * 5u) + (NSEGS * 8u) + 4u),
-               "Legacy AMS packet count must cover status, cells, temps, fans");
+#define AMS_TOTAL_CELL_COUNT          (NSEGS * NVOLTS)
+#define AMS_TOTAL_TEMP_COUNT          (NSEGS * NTEMPS)
+#if ECU_WHEELS_UP_60S && (AMS_TOTAL_CELL_COUNT != 60 || AMS_TOTAL_TEMP_COUNT != 96)
+#error "Wheels-up requires the 60-cell, 96-temperature AMS contract"
+#endif
 
 #define AMS_THERMAL_OVERTEMP_FAULT_BIT       4u
 #define AMS_THERMAL_SEVERE_OVERTEMP_BIT      5u
@@ -263,6 +271,26 @@ typedef struct
     uint8_t logger_cell_fragment_mask[NSEGS];
     uint8_t logger_temp_fragment_mask[NSEGS];
     bool logger_snapshot_complete;
+
+    /* Decoded AMS readiness diagnostics from existing passive logger frames
+     * (0x690 heartbeat, 0x691 fault reasons, 0x69D safety, 0x69E watchdog,
+     * 0x69F ADBMS). Observability only: never used for torque or shutdown. */
+    uint8_t diag_state;
+    uint8_t diag_hb_flags;       /* 0x690 byte 3 */
+    uint8_t diag_valid_flags;    /* 0x690 byte 4 */
+    uint8_t diag_current_flags;  /* 0x690 byte 5 */
+    uint8_t diag_reasons[8];     /* 0x691 bytes 0..7 */
+    uint8_t diag_safety_flags;   /* 0x69D byte 7 */
+    uint8_t diag_watchdog_flags; /* 0x69E byte 0 */
+    uint8_t diag_adbms_flags;    /* 0x69F byte 6 */
+    uint8_t diag_adbms_state;    /* 0x69F byte 7 */
+    uint8_t diag_seen_mask;      /* bit per frame above, in that order */
+    uint32_t diag_sop_reason;    /* 0x6C0 h=0 bytes 4..7 */
+    uint8_t diag_fuse_flags;     /* 0x6BD sub0 byte 1 */
+    uint16_t diag_fuse_util;     /* 0x6BD sub0 bytes 2..3, x1e-4 */
+    uint16_t diag_fuse_reason;   /* 0x6BD sub2 bytes 2..3 */
+    uint8_t diag_sop_seen;       /* bit0 0x6C0, bit1 fuse sub0, bit2 fuse sub2 */
+    uint32_t diag_hb_rx_tick;
     uint32_t logger_snapshot_gap_count;
     uint32_t logger_incomplete_snapshot_count;
     uint32_t logger_phase_gap_count;
@@ -319,6 +347,8 @@ bool ams_is_logger_can_id(uint32_t std_id);
 void ams_invalidate_can_frame(ams_t *dev, uint32_t std_id);
 void ams_update_stale(ams_t *dev, uint32_t now_ms);
 bool ams_allows_torque(const ams_t *dev);
+/* Everything in ams_allows_torque() except SoP power authority. */
+bool ams_health_ok(const ams_t *dev);
 bool ams_power_authority_allows_torque_command(
     const der26_power_immediate_authority_t *authority,
     int16_t torque_0p1nm);

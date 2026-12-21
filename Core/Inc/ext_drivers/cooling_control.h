@@ -42,7 +42,19 @@ typedef struct
     uint8_t good_count;
     bool fault;
     uint16_t fault_flags;
+    /* Fault reasons for sensors that are not installed on this car. Masked
+     * reasons never set fault_flags or trip the monitor. Flow stays checked. */
+    uint16_t ignored_reasons;
 } ecu_cooling_monitor_t;
+
+/* Inlet/outlet thermistor and pressure-sensor reasons. */
+#define ECU_COOLING_TEMP_PRESSURE_SENSOR_REASONS \
+    (ECU_COOLING_FAULT_TEMP_IN_SENSOR | ECU_COOLING_FAULT_TEMP_OUT_SENSOR | \
+     ECU_COOLING_FAULT_PRESS_SENSOR)
+
+/* Flow-meter reasons (stale and low flow). */
+#define ECU_COOLING_FLOW_SENSOR_REASONS \
+    (ECU_COOLING_FAULT_FLOW_STALE | ECU_COOLING_FAULT_LOW_FLOW)
 
 typedef struct
 {

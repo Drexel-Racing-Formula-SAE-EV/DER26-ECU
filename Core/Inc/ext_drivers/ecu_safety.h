@@ -102,6 +102,24 @@ ecu_rtd_step_t ecu_rtd_step(rtd_state_t state,
 
 bool ecu_torque_allowed(const ecu_torque_inputs_t *inputs);
 void ecu_discrete_filter_init(ecu_discrete_filter_t *filter);
+/* Persistent-fault filter: trips once a fault episode has lasted persist_ms
+ * (counted from the episode's first fault); an episode ends, and the trip
+ * releases, only after recover_ms of continuous health. Starts tripped. */
+typedef struct
+{
+    bool tripped;
+    bool active;
+    uint32_t since;
+    uint32_t clear_since;
+} ecu_persistent_fault_t;
+
+void ecu_persistent_fault_init(ecu_persistent_fault_t *filter, uint32_t now);
+bool ecu_persistent_fault_update(ecu_persistent_fault_t *filter,
+                                 bool fault_now,
+                                 uint32_t now,
+                                 uint32_t persist_ms,
+                                 uint32_t recover_ms);
+
 bool ecu_discrete_fault_update(ecu_discrete_filter_t *filter,
                                bool raw_fault,
                                uint8_t clear_samples);
@@ -124,5 +142,16 @@ bool ecu_cm200_supervisor_update(ecu_cm200_supervisor_t *supervisor,
                                  bool immediate_fault,
                                  uint32_t now_ms);
 bool ecu_heartbeat_expired(uint32_t last_tick, uint32_t now_tick, uint32_t max_age_ms);
+/* CAN RX0 (protected traffic) fault recovery rule. A FIFO0 overrun or
+ * receive failure inhibits torque/RTD; it may clear only after hold_ms with
+ * no newer fault AND at least one protected frame accepted since the fault.
+ * Protocol-level checks (AMS sequence/CRC/freshness, CM200 staleness) still
+ * independently gate any data lost in the overrun. */
+bool ecu_can_rx_fault_may_clear(bool fault_active,
+                                uint32_t fault_tick,
+                                uint32_t now_tick,
+                                uint32_t hold_ms,
+                                uint32_t accepted_at_fault,
+                                uint32_t accepted_now);
 
 #endif /* __ECU_SAFETY_H_ */

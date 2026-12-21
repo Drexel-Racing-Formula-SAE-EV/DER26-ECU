@@ -461,6 +461,22 @@ static void test_commit_reverify(void)
                                              &committed, &reason));
     candidate.physical_zero_confirmation_required = false;
 
+    /* The effective motoring ceiling protects the final command. */
+    verify.cm200_positive_cap_nm = 150.0f;
+    candidate.selected_torque_nm = 150.0f;
+    assert(ecu_torque_clamp_commit_reverify(&candidate, &verify,
+                                             &committed, &reason));
+    assert(committed == 150.0f);
+    candidate.selected_torque_nm = 150.1f;
+    assert(!ecu_torque_clamp_commit_reverify(&candidate, &verify,
+                                              &committed, &reason));
+    assert(committed == 0.0f && reason == ECU_CLAMP_REASON_CM200_CAPABILITY_CHANGED);
+    candidate.selected_torque_nm = 150.0f;
+    verify.dcl_a = 5.0f;
+    assert(!ecu_torque_clamp_commit_reverify(&candidate, &verify,
+                                              &committed, &reason));
+    assert(committed == 0.0f && reason == ECU_CLAMP_REASON_LATE_AUTHORITY_TIGHTENING);
+
     /* Zero remains commandable even when authority/calibration are invalid. */
     candidate.selected_torque_nm = 0.0f;
     candidate.reason = ECU_CLAMP_REASON_ZERO_REQUEST;

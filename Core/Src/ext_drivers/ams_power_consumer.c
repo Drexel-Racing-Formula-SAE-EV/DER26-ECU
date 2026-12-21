@@ -1,4 +1,5 @@
 #include "ext_drivers/ams_power_consumer.h"
+#include "ecu_config.h"
 
 #include <string.h>
 
@@ -38,7 +39,7 @@ static uint32_t tick_distance_ms(uint32_t a, uint32_t b)
 
 static bool segment_nibble_valid(uint8_t segment)
 {
-    return (segment <= 4u) || (segment == 0x0Fu);
+    return (segment < ECU_AMS_SEGMENT_COUNT) || (segment == 0x0Fu);
 }
 
 uint8_t der26_power_crc8(uint16_t can_id, const uint8_t payload[7])

@@ -57,6 +57,8 @@ typedef struct
 {
     uint32_t last_rx_tick;
     uint32_t rx_count;
+    uint32_t content_generation;
+    uint8_t clamp_input[4];
     bool valid;
     bool sane;
     bool stale;
