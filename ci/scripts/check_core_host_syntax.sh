@@ -61,7 +61,7 @@ fi
 for expected in \
   "Vehicle profile requires validated CM200 broadcast IDs/rates/mode/counter settings" \
   "Vehicle profile requires validation evidence for the conservative AMS DCL/CCL torque clamp" \
-  "Vehicle profile requires complete ECU pin/input/current/cooling/RTOS/WCET/CAN/watchdog release evidence"; do
+  "Vehicle release evidence missing for "; do
   if ! grep -q "$expected" "$vehicle_error"; then
     echo "ERROR: default vehicle profile did not fail on expected evidence lock: $expected"
     cat "$vehicle_error"

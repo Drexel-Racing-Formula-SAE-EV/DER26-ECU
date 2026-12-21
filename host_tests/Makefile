@@ -416,7 +416,7 @@ profile-gates:
 		-DECU_CM200_CAN_CONTRACT_VALIDATED=1 -DECU_AMS_POWER_CLAMP_VALIDATED=1 \
 		-fsyntax-only $(CORE_SRC) >/dev/null 2>$$err; then \
 		echo "ERROR: vehicle profile compiled without complete subsystem release evidence"; rm -f $$err; exit 1; \
-	elif ! grep -q "Vehicle profile requires complete ECU" $$err; then \
+	elif ! grep -Fq "Vehicle release evidence missing for " $$err; then \
 		echo "ERROR: vehicle profile failed for an unexpected reason"; cat $$err; rm -f $$err; exit 1; \
 	else \
 		echo "PASS vehicle profile is locked without complete subsystem evidence"; rm -f $$err; \
