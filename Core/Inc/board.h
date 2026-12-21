@@ -27,12 +27,27 @@
 #include "ext_drivers/ams.h"
 #include "ext_drivers/cm200.h"
 
-#define APPS1_0 1650
-#define APPS1_100 2350
-#define APPS2_0 400
-#define APPS2_100 1500
-#define APPS_IMPLAUSIBILITY_MAX 3000
-#define APPS_IMPLAUSIBILITY_MIN 100
+/* APPS calibration. Throttle = 100 - mean(sensor %), so *_0 is the count at
+ * FULL pedal and *_100 the count at RELEASED pedal (map clamps 0..100 %).
+ *
+ * PROVISIONAL (2026-12-13): only the released counts were measured
+ * (APPS1 3918, APPS2 3303, pedal released). Released anchors sit 5 % of span
+ * below those readings, so a released pedal clamps to 0 % throttle. Full-pedal
+ * points assume the previous calibration's spans (APPS1 700, APPS2 1100
+ * counts) and decreasing counts with travel. Fail-safe if wrong: travel in the
+ * other direction clamps to 0 % or leaves the fault window; a different span
+ * gives a sensor split and an APPS fault. Replace with a measured full-pedal
+ * sweep (`apps` CLI) before any driving. */
+#define APPS1_0 3183
+#define APPS1_100 3883
+#define APPS2_0 2148
+#define APPS2_100 3248
+/* Per-sensor fault windows (counts): ~150 below full, ~120-150 above released,
+ * and below the 3.3 V rail (4095) so an open/pulled-up input still faults. */
+#define APPS1_FAULT_MIN 3033
+#define APPS1_FAULT_MAX 4040
+#define APPS2_FAULT_MIN 1998
+#define APPS2_FAULT_MAX 3453
 
 // 0.12V - 1.8V * (3/2) resistor divider => 0.18V - 2.7V
 #define BSE1_MIN 280 //Brake emulator min: 155 //Theoretical value (ADC max): 339

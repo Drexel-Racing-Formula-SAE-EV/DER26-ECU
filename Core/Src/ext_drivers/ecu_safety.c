@@ -438,3 +438,46 @@ bool ecu_can_rx_fault_may_clear(bool fault_active,
            ((uint32_t)(now_tick - fault_tick) >= hold_ms) &&
            (accepted_now != accepted_at_fault);
 }
+
+void ecu_persistent_fault_init(ecu_persistent_fault_t *filter, uint32_t now)
+{
+    if(filter == NULL)
+    {
+        return;
+    }
+    filter->tripped = true;
+    filter->active = true;
+    filter->since = now;
+    filter->clear_since = now;
+}
+
+bool ecu_persistent_fault_update(ecu_persistent_fault_t *filter,
+                                 bool fault_now,
+                                 uint32_t now,
+                                 uint32_t persist_ms,
+                                 uint32_t recover_ms)
+{
+    if(filter == NULL)
+    {
+        return true;
+    }
+    if(fault_now)
+    {
+        filter->clear_since = now;
+        if(!filter->active)
+        {
+            filter->active = true;
+            filter->since = now;
+        }
+        if((uint32_t)(now - filter->since) >= persist_ms)
+        {
+            filter->tripped = true;
+        }
+    }
+    else if((uint32_t)(now - filter->clear_since) >= recover_ms)
+    {
+        filter->active = false;
+        filter->tripped = false;
+    }
+    return filter->tripped;
+}

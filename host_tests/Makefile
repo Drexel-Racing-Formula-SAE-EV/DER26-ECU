@@ -198,6 +198,14 @@ bundle-availability: make-build-dir
 	$(CC) $(CFLAGS_COMMON) $(BUNDLE_AVAILABILITY_SRC) -o $(BUNDLE_AVAILABILITY_BIN) $(LDLIBS)
 	$(BUNDLE_AVAILABILITY_BIN)
 
+ams-why-decode: make-build-dir
+	$(CC) $(CFLAGS_COMMON) power/ams_why_decode_test.c $(CORE_SRC) -o $(BUILD_DIR)/ams_why_decode_tests $(LDLIBS)
+	$(BUILD_DIR)/ams_why_decode_tests
+
+characterization-limiter: make-build-dir
+	$(CC) $(CFLAGS_COMMON) power/characterization_limiter_test.c $(ECU_ROOT)/Core/Src/power/ecu_characterization_limiter.c -o $(BUILD_DIR)/characterization_limiter_tests $(LDLIBS)
+	$(BUILD_DIR)/characterization_limiter_tests
+
 residual-monitor: make-build-dir
 	$(CC) $(CFLAGS_COMMON) $(RESIDUAL_MONITOR_SRC) -o $(RESIDUAL_MONITOR_BIN) $(LDLIBS)
 	$(RESIDUAL_MONITOR_BIN)
@@ -234,9 +242,13 @@ power-source-compat: make-build-dir
 		-o $(POWER_SOURCE_COMPAT_BIN) $(LDLIBS)
 	$(POWER_SOURCE_COMPAT_BIN)
 
+WHEELS_SIL_SRC := system/wheels_up_sil.c $(CORE_SRC) \
+	$(ECU_ROOT)/Core/Src/power/ecu_pack_current_calibration.c \
+	$(ECU_ROOT)/Core/Src/power/ecu_pack_current_model.c \
+	$(ECU_ROOT)/Core/Src/power/ecu_current_residual_monitor.c
 .PHONY: ams-topology-test power-source-compat-60s wheels-up-sil-build
 wheels-up-sil-build: make-build-dir
-	$(CC) $(CFLAGS_COMMON) -DECU_AMS_SEGMENT_COUNT=4 system/wheels_up_sil.c $(CORE_SRC) \
+	$(CC) $(CFLAGS_COMMON) -DECU_AMS_SEGMENT_COUNT=4 $(WHEELS_SIL_SRC) \
 		-o $(BUILD_DIR)/ecu_wheels_up_sil $(LDLIBS)
 
 ifneq ($(filter wheels-up-stm32-sil,$(MAKECMDGOALS)),)
@@ -246,7 +258,7 @@ endif
 .PHONY: wheels-up-stm32-sil
 wheels-up-stm32-sil: make-build-dir
 	$(SIL_CC) $(filter-out -O0,$(CFLAGS_COMMON)) $(SIL_ARM_FLAGS) -DECU_AMS_SEGMENT_COUNT=4 \
-		system/wheels_up_sil.c $(CORE_SRC) "$(SIL_COMMON)/startup.c" $(SIL_LINK_FLAGS) \
+		$(WHEELS_SIL_SRC) "$(SIL_COMMON)/startup.c" $(SIL_LINK_FLAGS) \
 		-Wl,-Map,"$(BUILD_DIR)/DER26-ECU-60S-WHEELS-UP-SIL.map" \
 		-o "$(BUILD_DIR)/DER26-ECU-60S-WHEELS-UP-SIL.elf" $(LDLIBS)
 

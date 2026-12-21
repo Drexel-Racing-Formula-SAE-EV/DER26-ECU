@@ -178,8 +178,117 @@ static void publish_prediction_locked(app_data_t *data,
     data->current_prediction = prediction;
 }
 
+#if ECU_WHEELS_UP_CHARACTERIZATION
+/* Characterization replacement for the model residual monitor: a measured-
+ * current limiter and hard trip. Its latched fault is published through
+ * current_model_residual_fault so every existing removal path applies. */
+static void update_characterization_monitor(app_data_t *data, uint32_t now_ms)
+{
+    der26_power_immediate_authority_t authority;
+    memset(&authority, 0, sizeof(authority));
+
+    taskENTER_CRITICAL();
+    ams_update_stale(&data->board.ams, now_ms);
+    const bool authority_valid = ams_get_immediate_power_authority(
+        &data->board.ams, now_ms, &authority);
+    const ecu_char_monitor_input_t in = {
+        .measured_pack_current_a =
+            (float)data->board.ams.pack_current_0p1a * 0.1f,
+        .dcl_a = authority.discharge.current_limit_a,
+        .committed_torque_nm =
+            (float)data->cm200_command_torque_0p1nm * 0.1f,
+        .ceiling_nm = (float)ECU_WHEELS_UP_MOTORING_CEILING_0P1NM * 0.1f,
+        .current_limit_a = ECU_CHAR_CURRENT_LIMIT_A,
+        .sample_tick_ms = data->board.ams.last_electrical_rx_tick,
+        .sample_sequence = data->board.ams.compact_electrical_sequence,
+        .now_ms = now_ms,
+        .measurement_valid = data->board.ams.current_valid &&
+                             data->board.ams.compact_electrical_valid &&
+                             data->board.ams.compact_electrical_sane &&
+                             !data->board.ams.compact_electrical_stale,
+        .authority_valid = authority_valid,
+        .discharge_authorized = authority.discharge.authorized != 0u,
+    };
+    const bool fault = ecu_char_limiter_update(&data->char_limiter, &in);
+    data->current_model_residual_fault = fault;
+    data->current_residual_violation_count = data->char_limiter.trip_count;
+    taskEXIT_CRITICAL();
+}
+
+/* Characterization commit check. Called inside the commit critical section.
+ * Zero is always commandable. Nonzero torque needs live AMS authority, the
+ * safety gate, a fresh current sample, an untripped limiter, and a candidate
+ * still within the CM200 capability and the current dynamic limit. */
+static void char_commit_reverify(const app_data_t *data,
+                                 const ecu_torque_clamp_output_t *candidate,
+                                 const ecu_torque_commit_verification_t *v,
+                                 uint32_t commit_now_ms,
+                                 float *committed_torque_nm,
+                                 ecu_torque_clamp_reason_t *reason)
+{
+    *committed_torque_nm = 0.0f;
+    if(!candidate->output_valid)
+    {
+        *reason = ECU_CLAMP_REASON_INPUT_INVALID;
+        return;
+    }
+    if(candidate->selected_torque_nm == 0.0f)
+    {
+        *reason = candidate->reason;
+        return;
+    }
+    const uint32_t age_ms = (uint32_t)(commit_now_ms -
+        data->board.ams.last_electrical_rx_tick);
+    const bool fresh = data->board.ams.current_valid &&
+        data->board.ams.compact_electrical_valid &&
+        data->board.ams.compact_electrical_sane &&
+        !data->board.ams.compact_electrical_stale &&
+        (age_ms <= ECU_CHAR_MAX_MEASUREMENT_AGE_MS);
+
+    if(!v->authority_valid || !v->discharge_authorized ||
+       !isfinite(v->dcl_a) || (v->dcl_a <= 0.0f))
+    {
+        *reason = ECU_CLAMP_REASON_AUTHORITY_INVALID;
+    }
+    else if(!v->safety_gate_valid || !fresh)
+    {
+        *reason = ECU_CLAMP_REASON_INPUT_INVALID;
+    }
+    else if(data->char_limiter.fault_latched)
+    {
+        *reason = ECU_CLAMP_REASON_CURRENT_MODEL_RESIDUAL;
+    }
+    else if((uint32_t)(v->commit_timestamp_us -
+                       candidate->computation_timestamp_us) >
+            ECU_CLAMP_MAX_CONTRACT_AGE_US)
+    {
+        *reason = ECU_CLAMP_REASON_DEADLINE_OVERRUN;
+    }
+    else if((candidate->capability_generation != v->capability_generation) ||
+            (candidate->selected_torque_nm < 0.0f) ||
+            (candidate->selected_torque_nm > v->cm200_positive_cap_nm))
+    {
+        *reason = ECU_CLAMP_REASON_CM200_CAPABILITY_CHANGED;
+    }
+    else if(candidate->selected_torque_nm >
+            data->char_limiter.torque_limit_nm)
+    {
+        *reason = ECU_CLAMP_REASON_LATE_AUTHORITY_TIGHTENING;
+    }
+    else
+    {
+        *committed_torque_nm = candidate->selected_torque_nm;
+        *reason = candidate->reason;
+    }
+}
+#endif
+
 static void update_current_residual_monitor(app_data_t *data, uint32_t now_ms)
 {
+#if ECU_WHEELS_UP_CHARACTERIZATION
+    update_characterization_monitor(data, now_ms);
+    return;
+#endif
     ecu_current_prediction_snapshot_t prediction;
     int16_t measured_0p1a;
     uint32_t measurement_tick_ms;
@@ -195,18 +304,23 @@ static void update_current_residual_monitor(app_data_t *data, uint32_t now_ms)
     measurement_tick_ms = data->board.ams.last_electrical_rx_tick;
     measurement_valid = data->board.ams.current_valid &&
                         data->board.ams.compact_electrical_valid &&
+                        data->board.ams.compact_electrical_sane &&
                         !data->board.ams.compact_electrical_stale;
     source_epoch = data->current_source_epoch;
     measurement_sequence = data->board.ams.compact_electrical_sequence;
 
     if(data->board.ams.current_diag_rx_count != 0u)
     {
-        const bool diagnostic_is_current =
-            data->board.ams.current_diag_valid &&
-            data->board.ams.current_diag_sane &&
-            ((int32_t)(data->board.ams.last_current_diag_rx_tick -
-                       data->board.ams.last_electrical_rx_tick) >= 0);
-        if(diagnostic_is_current)
+        const ams_t *ams = &data->board.ams;
+        const bool awaiting_next_diag =
+            (int32_t)(ams->last_current_diag_rx_tick - ams->last_electrical_rx_tick) < 0;
+        if(!ams->current_diag_valid || !ams->current_diag_sane ||
+           ams->current_source == 0u)
+        {
+            /* A received invalid frame must not keep refreshing the wait. */
+            measurement_valid = false;
+        }
+        else if(!awaiting_next_diag)
         {
             data->current_source_epoch =
                 (uint32_t)data->board.ams.current_source_epoch;
@@ -216,8 +330,8 @@ static void update_current_residual_monitor(app_data_t *data, uint32_t now_ms)
             measurement_tick_ms =
                 data->board.ams.current_physical_sample_tick;
         }
-        else if((uint32_t)(now_ms -
-                           data->board.ams.last_current_diag_rx_tick) <=
+        else if(measurement_valid &&
+                (uint32_t)(now_ms - ams->current_physical_sample_tick) <=
                 (current_residual_config.maximum_measurement_age_us / 1000u))
         {
             /* The 0x68B frame follows 0x681 in the same AMS bundle. Defer one
@@ -528,9 +642,15 @@ void canbus_task_fn(void *arg)
             {
                 candidate = &request.torque_contract.candidate;
                 commit_reason = candidate->reason;
+#if ECU_WHEELS_UP_CHARACTERIZATION
+                char_commit_reverify(data, candidate, &verification,
+                                     commit_now_ms,
+                                     &committed_torque_nm, &commit_reason);
+#else
                 (void)ecu_torque_clamp_commit_reverify(
                     candidate, &verification,
                     &committed_torque_nm, &commit_reason);
+#endif
             }
 
             if(candidate != NULL && candidate->selected_torque_nm != 0.0f &&

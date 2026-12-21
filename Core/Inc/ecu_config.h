@@ -42,6 +42,33 @@
 #error "The four-segment AMS configuration requires the inhibited ECU bench profile"
 #endif
 
+/* Wheels-up pack-current characterization. Breaks the dependency where the
+ * pack-current calibration artifact can only be measured on a wheels-up run,
+ * but the model clamp refuses torque without that artifact. This build replaces
+ * the model clamp and residual monitor with a measured-current limiter
+ * (power/ecu_characterization_limiter.h). It is never a drive release: it
+ * cannot claim the current-model or residual evidence, and it is locked to the
+ * wheels-up 60S vehicle profile. */
+#ifndef ECU_WHEELS_UP_CHARACTERIZATION
+#define ECU_WHEELS_UP_CHARACTERIZATION 0
+#endif
+#if (ECU_WHEELS_UP_CHARACTERIZATION != 0) && (ECU_WHEELS_UP_CHARACTERIZATION != 1)
+#error "ECU_WHEELS_UP_CHARACTERIZATION must be 0 or 1"
+#endif
+#if ECU_WHEELS_UP_CHARACTERIZATION
+#if !ECU_WHEELS_UP_60S
+#error "Characterization requires the wheels-up 60S vehicle profile"
+#endif
+#if defined(ECU_CURRENT_MODEL_VALIDATED) && ECU_CURRENT_MODEL_VALIDATED
+#error "Characterization build cannot claim ECU_CURRENT_MODEL_VALIDATED"
+#endif
+#if defined(ECU_CURRENT_RESIDUAL_VALIDATED) && ECU_CURRENT_RESIDUAL_VALIDATED
+#error "Characterization build cannot claim ECU_CURRENT_RESIDUAL_VALIDATED"
+#endif
+/* Hard pack-current limit; the limiter uses min(this, AMS DCL). Motoring only. */
+#define ECU_CHAR_CURRENT_LIMIT_A 50.0f
+#endif
+
 /* Immutable source-package provenance for this reviewed TESTDAY drop.
  * This is an archive identity, not a claim that a Git object was available in
  * the review environment. */
@@ -49,7 +76,8 @@
 #define ECU_BUILD_SOURCE_REVISION "DER26-ECU-v2.10.7-SAFETY2-20260827"
 #endif
 #define ECU_CAN_LOGGER_SCHEMA_REVISION "LOGGER3"
-#define ECU_BUILD_CONFIG_FINGERPRINT 0xEC021007u
+#define ECU_BUILD_CONFIG_FINGERPRINT \
+    (0xEC021007u ^ (ECU_WHEELS_UP_CHARACTERIZATION ? 0x00C4A700u : 0u))
 
 #if ((ECU_BUILD_PROFILE != ECU_BUILD_PROFILE_BENCH) && \
      (ECU_BUILD_PROFILE != ECU_BUILD_PROFILE_VEHICLE) && \
@@ -58,7 +86,9 @@
 #endif
 
 #if ECU_BUILD_PROFILE == ECU_BUILD_PROFILE_VEHICLE
-#if ECU_WHEELS_UP_60S
+#if ECU_WHEELS_UP_CHARACTERIZATION
+#define ECU_BUILD_PROFILE_NAME "wheels-up-60s-char"
+#elif ECU_WHEELS_UP_60S
 #define ECU_BUILD_PROFILE_NAME "wheels-up-60s-1m"
 #else
 #define ECU_BUILD_PROFILE_NAME "vehicle"
@@ -194,6 +224,26 @@
 #define ECU_COOLING_VALIDATED 0
 #endif
 
+/* Coolant inlet/outlet thermistors and loop pressure sensor. The 60S
+ * wheels-up car has none: their absence is not a fault, and the pump is
+ * locked at full speed (no closed-loop control). The flow sensor remains
+ * monitored. */
+#ifndef ECU_COOLANT_TEMP_PRESSURE_SENSORS_INSTALLED
+#define ECU_COOLANT_TEMP_PRESSURE_SENSORS_INSTALLED (!ECU_WHEELS_UP_60S)
+#endif
+/* Flow-meter supervision. Off on the 60S wheels-up car: the pump is locked
+ * at full speed, so no coolant reading changes any decision there. */
+#ifndef ECU_COOLANT_FLOW_SENSOR_REQUIRED
+#define ECU_COOLANT_FLOW_SENSOR_REQUIRED (!ECU_WHEELS_UP_60S)
+#endif
+#if (ECU_COOLANT_FLOW_SENSOR_REQUIRED != 0) && (ECU_COOLANT_FLOW_SENSOR_REQUIRED != 1)
+#error "ECU_COOLANT_FLOW_SENSOR_REQUIRED must be 0 or 1"
+#endif
+#if (ECU_COOLANT_TEMP_PRESSURE_SENSORS_INSTALLED != 0) && \
+    (ECU_COOLANT_TEMP_PRESSURE_SENSORS_INSTALLED != 1)
+#error "ECU_COOLANT_TEMP_PRESSURE_SENSORS_INSTALLED must be 0 or 1"
+#endif
+
 /* Source-owned implementation latch. Conversion, plausibility, debounced
  * fault policy and inverted PCE-XL PWM are implemented and host tested.
  * ECU_COOLING_VALIDATED remains a separate target-evidence gate for bath,
@@ -221,8 +271,10 @@
 #define ECU_FULL_RELEASE_EVIDENCE \
     (ECU_PINMAP_VALIDATED && ECU_APPS_CALIBRATION_VALIDATED && \
      ECU_BSE_CALIBRATION_VALIDATED && ECU_DISCRETE_INPUTS_VALIDATED && \
-     ECU_AMS_PROTOCOL_VALIDATED && ECU_CURRENT_MODEL_VALIDATED && \
-     ECU_CURRENT_RESIDUAL_VALIDATED && ECU_COOLING_VALIDATED && \
+     ECU_AMS_PROTOCOL_VALIDATED && \
+     (ECU_WHEELS_UP_CHARACTERIZATION || \
+      (ECU_CURRENT_MODEL_VALIDATED && ECU_CURRENT_RESIDUAL_VALIDATED)) && \
+     ECU_COOLING_VALIDATED && \
      ECU_RTOS_MEMORY_VALIDATED && ECU_WCET_VALIDATED && \
      ECU_CAN_LOAD_VALIDATED && ECU_WATCHDOG_VALIDATED && \
      ECU_SAFE_OUTPUTS_VALIDATED)
@@ -244,10 +296,10 @@
 #if !ECU_AMS_PROTOCOL_VALIDATED
 #error "Vehicle release evidence missing for AMS protocol on the target pair (ECU_AMS_PROTOCOL_VALIDATED)"
 #endif
-#if !ECU_CURRENT_MODEL_VALIDATED
+#if !ECU_CURRENT_MODEL_VALIDATED && !ECU_WHEELS_UP_CHARACTERIZATION
 #error "Vehicle release evidence missing for pack current model (ECU_CURRENT_MODEL_VALIDATED)"
 #endif
-#if !ECU_CURRENT_RESIDUAL_VALIDATED
+#if !ECU_CURRENT_RESIDUAL_VALIDATED && !ECU_WHEELS_UP_CHARACTERIZATION
 #error "Vehicle release evidence missing for current residual monitoring (ECU_CURRENT_RESIDUAL_VALIDATED)"
 #endif
 #if !ECU_COOLING_VALIDATED
@@ -285,7 +337,8 @@
 #define ECU_DATA_LOGGER_AUTOSTART \
     ((ECU_BUILD_PROFILE == ECU_BUILD_PROFILE_BENCH) || \
      (ECU_BUILD_PROFILE == ECU_BUILD_PROFILE_TESTDAY) || \
-     ((ECU_BUILD_PROFILE == ECU_BUILD_PROFILE_VEHICLE) && ECU_CAN_LOAD_VALIDATED))
+     ((ECU_BUILD_PROFILE == ECU_BUILD_PROFILE_VEHICLE) && ECU_CAN_LOAD_VALIDATED) || \
+     ECU_WHEELS_UP_CHARACTERIZATION)
 #endif
 #ifndef ECU_DATA_LOGGER_DEFAULT_HZ
 #define ECU_DATA_LOGGER_DEFAULT_HZ 10u
@@ -302,7 +355,18 @@
 #define ECU_IWDG_RELOAD_REGISTER    999u
 
 /* Discrete input semantics after the external interface circuitry. */
+/* Only for the inverting interface on the 60S wheels-up rig.
+ * The original fail-low interface must keep the default polarity. */
+#ifndef ECU_BSPD_INVERTING_INTERFACE
+#define ECU_BSPD_INVERTING_INTERFACE (ECU_WHEELS_UP_60S ? 1 : 0)
+#endif
+#if ECU_BSPD_INVERTING_INTERFACE == 1 && ECU_WHEELS_UP_60S
+#define ECU_BSPD_OK_ACTIVE_HIGH       0
+#elif ECU_BSPD_INVERTING_INTERFACE == 0
 #define ECU_BSPD_OK_ACTIVE_HIGH       1
+#else
+#error "Inverting BSPD interface requires the 60S wheels-up profile"
+#endif
 #define ECU_BMS_FAIL_ACTIVE_HIGH      1
 #define ECU_IMD_FAIL_ACTIVE_HIGH      1
 #define ECU_MTR_FAULT_ACTIVE_HIGH     1
@@ -329,6 +393,31 @@
 #define ECU_TORQUE_RISE_STEP_0P1NM     100u
 #define ECU_TORQUE_FALL_STEP_0P1NM     200u
 #define ECU_CM200_POWER_SEQUENCE_DELAY_MS 3000u
+/* Minimum time the CM200 stays unpowered before a new power-up sequence. */
+/* Fault classes (see error_task.c):
+ * - torque gate: every fault, immediately (unchanged);
+ * - CM200 LV power (MTR_EN/Cascadia_ON): hard faults and CM200 latches only,
+ *   unless ECU_CM200_POWER_ON_SOFT_FAULTS restores the old soft-fault gating;
+ * - Firmware_OK (shutdown circuit): hard faults, IMD/BMS/BSPD, CM200 fault
+ *   immediately; AMS-health and CAN faults only once they have persisted for
+ *   ECU_SDC_SOFT_FAULT_PERSIST_MS; pedal plausibility (APPS/BSE/BPPC) is
+ *   torque-only unless ECU_SDC_ON_PEDAL_FAULTS. SoP authority never opens it. */
+#ifndef ECU_CM200_POWER_ON_SOFT_FAULTS
+#define ECU_CM200_POWER_ON_SOFT_FAULTS 0
+#endif
+#ifndef ECU_SDC_SOFT_FAULT_PERSIST_MS
+#define ECU_SDC_SOFT_FAULT_PERSIST_MS 1000u
+#endif
+#ifndef ECU_SDC_SOFT_FAULT_RECOVER_MS
+#define ECU_SDC_SOFT_FAULT_RECOVER_MS 250u
+#endif
+#ifndef ECU_SDC_ON_PEDAL_FAULTS
+#define ECU_SDC_ON_PEDAL_FAULTS 0
+#endif
+
+#ifndef ECU_CM200_MIN_OFF_MS
+#define ECU_CM200_MIN_OFF_MS 5000u
+#endif
 
 /* Diagnostic-only until measured on the assembled HV topology. */
 #define ECU_AMS_CM200_VOLTAGE_TOLERANCE_0P1V 200u

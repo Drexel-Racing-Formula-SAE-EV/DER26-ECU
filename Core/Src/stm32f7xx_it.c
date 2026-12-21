@@ -296,6 +296,36 @@ void UART7_IRQHandler(void)
 }
 
 /* USER CODE BEGIN 1 */
+/* An overrun (or any error HAL treats as blocking) ends IT reception:
+ * HAL sets RxState back to READY and calls this. Without re-arming, the CLI
+ * stayed deaf until reset. Non-blocking errors (noise/framing/parity) keep
+ * reception running (RxState still BUSY_RX), so only re-arm when HAL has
+ * actually stopped. The partial line is discarded. */
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
+{
+	extern app_data_t app;
+	cli_t *cli = &app.board.cli;
+
+	if((cli->huart == NULL) || (huart == NULL) || (cli->huart->Instance != huart->Instance))
+	{
+		return;
+	}
+	if(app.cli_uart_error_count != UINT32_MAX)
+	{
+		app.cli_uart_error_count++;
+	}
+	__HAL_UART_CLEAR_FLAG(huart, UART_CLEAR_OREF | UART_CLEAR_NEF |
+	                             UART_CLEAR_PEF | UART_CLEAR_FEF);
+	if(huart->RxState == HAL_UART_STATE_READY)
+	{
+		if(!cli->msg_pending)
+		{
+			cli->index = 0u;
+		}
+		app.cli_fault = (HAL_UART_Receive_IT(cli->huart, (uint8_t *)&cli->c, 1) != HAL_OK);
+	}
+}
+
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart){
 	extern app_data_t app;
 	cli_t *cli = &app.board.cli;
@@ -550,14 +580,31 @@ void HAL_CAN_ErrorCallback(CAN_HandleTypeDef *hcan)
     (void)HAL_CAN_ResetError(hcan);
     const uint32_t report = canbus_tx_error_isr(&app.board.canbus, error_code);
 
-    /* RX FIFO overruns are not controller faults: FIFO0 has its own
-     * recoverable RX fault below and FIFO1 is passive detail. Anything else
-     * (bus/ack/stuff errors, warning/passive/bus-off, TX terminal errors)
-     * still sets the hardware fault, cleared after the next successful TX. */
-    const uint32_t rx_overrun_bits = HAL_CAN_ERROR_RX_FOV0 | HAL_CAN_ERROR_RX_FOV1;
-    if((report & ~rx_overrun_bits) != 0u)
+    /* Hardware fault only for controller-level trouble: error passive,
+     * bus-off and HAL state/parameter/internal errors. Single error frames
+     * (stuff/form/ACK/bit/CRC LEC), error warning, and per-mailbox TX loss
+     * (ALST/TERR) are normal CAN events: with automatic retransmission off,
+     * the 0x0C0 command regularly loses arbitration to the CM200's lower-ID
+     * broadcasts, and each of those used to zero torque (and, before the
+     * fault-class split, cut CM200 power and Firmware_OK). Real link loss is
+     * still caught by AMS/CM200 frame staleness and the command TX-age
+     * check. RX FIFO overruns keep their own handling below. */
+    const uint32_t controller_fault_bits = HAL_CAN_ERROR_EPV |
+                                           HAL_CAN_ERROR_BOF |
+                                           HAL_CAN_ERROR_TIMEOUT |
+                                           HAL_CAN_ERROR_NOT_INITIALIZED |
+                                           HAL_CAN_ERROR_NOT_READY |
+                                           HAL_CAN_ERROR_NOT_STARTED |
+                                           HAL_CAN_ERROR_PARAM |
+                                           HAL_CAN_ERROR_INTERNAL;
+    if((report & controller_fault_bits) != 0u)
     {
         app.canbus_hw_fault = true;
+    }
+    else if(((report & ~(HAL_CAN_ERROR_RX_FOV0 | HAL_CAN_ERROR_RX_FOV1)) != 0u) &&
+            (app.can_soft_error_count != UINT32_MAX))
+    {
+        app.can_soft_error_count++;
     }
     if((error_code & HAL_CAN_ERROR_RX_FOV0) != 0u)
     {

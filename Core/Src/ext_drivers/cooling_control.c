@@ -137,6 +137,7 @@ void ecu_cooling_monitor_init(ecu_cooling_monitor_t *monitor)
     monitor->good_count = 0u;
     monitor->fault = false;
     monitor->fault_flags = 0u;
+    monitor->ignored_reasons = 0u;
 }
 
 bool ecu_cooling_monitor_update(ecu_cooling_monitor_t *monitor,
@@ -193,6 +194,7 @@ bool ecu_cooling_monitor_update(ecu_cooling_monitor_t *monitor,
         reasons |= ECU_COOLING_FAULT_OVER_TEMP;
     }
 
+    reasons &= (uint16_t)~monitor->ignored_reasons;
     if(reasons != 0u)
     {
         monitor->good_count = 0u;

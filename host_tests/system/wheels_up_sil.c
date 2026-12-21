@@ -2,6 +2,8 @@
 #include "ext_drivers/ams.h"
 #include "ext_drivers/cm200.h"
 #include "ext_drivers/ecu_safety.h"
+#include "power/ecu_pack_current_calibration.h"
+#include "power/ecu_current_residual_monitor.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -51,6 +53,83 @@ static bool model_drive_allowed(const ams_t *ams)
     return ecu_torque_allowed(&inputs);
 }
 
+/* SIL fixture for a separate current-limited supply with a shutdown contact.
+ * The fixture owns its current sample; AMS and inverter CAN cannot supply it.
+ * These values exercise boundaries in simulation only. */
+typedef struct {
+    bool interlock_closed;
+    bool sample_valid;
+    bool trip_latched;
+    uint32_t sample_tick;
+    int32_t pack_current_0p1a;
+} sil_current_supply_t;
+
+static void sil_commissioning_packet(const ams_t *ams, const cm200_t *cm,
+                                     sil_current_supply_t *supply, uint32_t tick,
+                                     int16_t request, uint8_t command[ECU_CM200_DATALEN])
+{
+    const bool fresh = supply->sample_valid &&
+                       (uint32_t)(tick - supply->sample_tick) <= 20u;
+    if(!supply->interlock_closed || !fresh ||
+       supply->pack_current_0p1a > 100 || supply->pack_current_0p1a < -20)
+    {
+        supply->trip_latched = true;
+    }
+
+    if(supply->trip_latched || !model_drive_allowed(ams) ||
+       !cm200_allows_torque(cm) || request <= 0)
+    {
+        ecu_cm200_build_disable_packet(command);
+        return;
+    }
+    ecu_cm200_build_torque_packet(command, request > 1500 ? 1500 : request);
+}
+
+static void check_commissioning_supply(const ams_t *ams, const cm200_t *cm,
+                                       uint32_t tick)
+{
+    const sil_current_supply_t healthy = {
+        .interlock_closed = true, .sample_valid = true,
+        .sample_tick = tick - 20u, .pack_current_0p1a = 100,
+    };
+    uint8_t command[ECU_CM200_DATALEN];
+    sil_current_supply_t supply = healthy;
+    sil_commissioning_packet(ams, cm, &supply, tick, 1800, command);
+    assert(!supply.trip_latched && ecu_cm200_packet_enabled(command));
+    assert(ecu_cm200_packet_torque(command) == 1500);
+    sil_commissioning_packet(ams, cm, &supply, tick, -50, command);
+    assert(!ecu_cm200_packet_enabled(command) && !supply.trip_latched);
+
+    const sil_current_supply_t bad[] = {
+        {.interlock_closed = false, .sample_valid = true, .sample_tick = tick},
+        {.interlock_closed = true, .sample_valid = false, .sample_tick = tick},
+        {.interlock_closed = true, .sample_valid = true, .sample_tick = tick - 21u},
+        {.interlock_closed = true, .sample_valid = true, .sample_tick = tick,
+         .pack_current_0p1a = 101},
+        {.interlock_closed = true, .sample_valid = true, .sample_tick = tick,
+         .pack_current_0p1a = -21},
+    };
+    for(unsigned i = 0; i < sizeof bad / sizeof bad[0]; ++i)
+    {
+        supply = bad[i];
+        sil_commissioning_packet(ams, cm, &supply, tick, 50, command);
+        assert(supply.trip_latched && !ecu_cm200_packet_enabled(command));
+        assert(ecu_cm200_packet_torque(command) == 0);
+        supply.interlock_closed = true;
+        supply.sample_valid = true;
+        supply.sample_tick = tick;
+        supply.pack_current_0p1a = 0;
+        sil_commissioning_packet(ams, cm, &supply, tick, 50, command);
+        assert(!ecu_cm200_packet_enabled(command));
+    }
+
+    ams_t ams_fault = *ams;
+    ams_fault.bms_ok = false;
+    supply = healthy;
+    sil_commissioning_packet(&ams_fault, cm, &supply, tick, 50, command);
+    assert(!ecu_cm200_packet_enabled(command));
+}
+
 static void check_interleaved_inverter(uint32_t tick)
 {
     cm200_t inverter;
@@ -82,6 +161,53 @@ static void check_interleaved_inverter(uint32_t tick)
     assert(inverter.frame[CM200_FRAME_VOLTAGE].stale);
 }
 
+/* Observe the four replay generations after the virtual command is selected.
+ * Keep the production model's unavailable result visible to the monitor.
+ * This short replay skips settling to exercise the missing-prediction latch. */
+static void observe_current_shadow(const ams_t *ams, const cm200_t *cm,
+                                   int16_t torque_dNm, unsigned cycle, uint32_t tick)
+{
+    static ecu_pack_current_calibration_runtime_t runtime;
+    static ecu_current_residual_monitor_t monitor;
+    const ecu_current_residual_config_t config = {
+        .trip_samples = 3u, .clear_samples = 20u,
+        .maximum_measurement_age_us = 200000u,
+        .maximum_alignment_error_us = 150000u, .latch_until_reset = true,
+    };
+    if(cycle == 1u)
+    {
+        ecu_current_residual_monitor_init(&monitor);
+        (void)ecu_pack_current_calibration_qualify(
+            &g_ecu_pack_current_calibration, 1u, &runtime);
+    }
+    const ecu_steady_current_input_t point = {
+        .raw_torque_nm = torque_dNm * 0.1f,
+        .motor_speed_rpm = cm->motor_speed_rpm,
+        .dc_bus_voltage_v = cm->dc_bus_voltage_0p1v * 0.1f,
+        .motor_temp_c = cm->motor_temp_0p1c * 0.1f,
+        .inverter_temp_c = cm->inverter_hotspot_temp_0p1c * 0.1f,
+    };
+    ecu_steady_current_output_t estimate = {0};
+    const ecu_current_model_status_t status =
+        ecu_pack_current_evaluate_steady(&point, &runtime, &estimate);
+    const ecu_current_residual_input_t sample = {
+        .measured_pack_current_a = ams->pack_current_0p1a * 0.1f,
+        .predicted_pack_current_a = estimate.pack_current_a,
+        .phase = ECU_CURRENT_MONITOR_STEADY,
+        .measurement_timestamp_us = ams->last_electrical_rx_tick * 1000u,
+        .command_timestamp_us = tick * 1000u, .now_us = tick * 1000u,
+        .source_epoch = 1u, .measurement_sequence = ams->compact_electrical_sequence,
+        .measurement_valid = ams->current_valid && ams->compact_electrical_sane,
+        .prediction_valid = estimate.output_valid,
+    };
+    (void)ecu_current_residual_monitor_update(&monitor, &sample, &config);
+    if(!runtime.qualified)
+    {
+        assert(status == ECU_CURRENT_MODEL_UNCALIBRATED && !estimate.output_valid);
+        assert(monitor.fault_latched == (cycle == 4u));
+    }
+}
+
 static void check_cycle(const ams_t *ams, unsigned cycle, unsigned tick)
 {
     assert(ams->compact_electrical_sane && ams->compact_health_sane);
@@ -100,12 +226,14 @@ static void check_cycle(const ams_t *ams, unsigned cycle, unsigned tick)
         ecu_cm200_build_disable_packet(command);
     assert(ecu_cm200_packet_enabled(command) == drive_allowed);
     assert(ecu_cm200_packet_torque(command) == (drive_allowed ? 50 : 0));
+    observe_current_shadow(ams, &cm, ecu_cm200_packet_torque(command), cycle, tick);
 #if defined(DER26_STM32_SIL)
     if(drive_allowed)
         sil_mailbox.authority_mask |= 1u << (cycle - 1u);
 #endif
     if(cycle == 3u)
     {
+        check_commissioning_supply(ams, &cm, tick);
         check_interleaved_inverter(tick);
         cm200_t expired = cm;
         cm200_update_stale(&expired, tick + CM200_COMMAND_STALE_TIMEOUT_MS + 1u);

@@ -641,6 +641,54 @@ static void test_cooling_control_contract(void)
     EXPECT_FALSE(ecu_cooling_monitor_update(&monitor, &sample));
 }
 
+static void test_cooling_absent_sensors_contract(void)
+{
+    /* 60S wheels-up: no thermistors or pressure sensor. Their absence must
+     * not trip; the flow sensor must still trip on low or stale flow. */
+    ecu_cooling_monitor_t monitor;
+    ecu_cooling_monitor_init(&monitor);
+    monitor.ignored_reasons = ECU_COOLING_TEMP_PRESSURE_SENSOR_REASONS;
+    ecu_cooling_sample_t sample = {
+        .temp_in_c = NAN, .temp_out_c = NAN, .pressure_psi = NAN,
+        .flow_lpm = 8.0f, .pump_command_pct = 100.0f,
+        .temp_in_valid = false, .temp_out_valid = false,
+        .pressure_valid = false, .flow_valid = true,
+    };
+    for(unsigned i = 0u; i < 50u; i++)
+        EXPECT_FALSE(ecu_cooling_monitor_update(&monitor, &sample));
+    EXPECT_EQ_U32(monitor.fault_flags, 0u);
+    sample.flow_valid = false;
+    bool tripped = false;
+    for(unsigned i = 0u; i < 5u; i++)
+        tripped = ecu_cooling_monitor_update(&monitor, &sample) || tripped;
+    EXPECT_TRUE(tripped);
+    EXPECT_TRUE((monitor.fault_flags & ECU_COOLING_FAULT_FLOW_STALE) != 0u);
+    EXPECT_TRUE((monitor.fault_flags & ECU_COOLING_TEMP_PRESSURE_SENSOR_REASONS) == 0u);
+
+    /* 60S wheels-up with no flow requirement: nothing coolant-related trips,
+     * whatever the flow input does. */
+    ecu_cooling_monitor_init(&monitor);
+    monitor.ignored_reasons = ECU_COOLING_TEMP_PRESSURE_SENSOR_REASONS |
+                              ECU_COOLING_FLOW_SENSOR_REASONS;
+    sample.flow_valid = false;
+    for(unsigned i = 0u; i < 50u; i++)
+        EXPECT_FALSE(ecu_cooling_monitor_update(&monitor, &sample));
+    sample.flow_valid = true;
+    sample.flow_lpm = 0.5f;
+    for(unsigned i = 0u; i < 50u; i++)
+        EXPECT_FALSE(ecu_cooling_monitor_update(&monitor, &sample));
+    EXPECT_EQ_U32(monitor.fault_flags, 0u);
+    sample.flow_lpm = 8.0f;
+
+    /* Without the mask, the same missing sensors trip (installed cars). */
+    ecu_cooling_monitor_init(&monitor);
+    sample.flow_valid = true;
+    tripped = false;
+    for(unsigned i = 0u; i < 5u; i++)
+        tripped = ecu_cooling_monitor_update(&monitor, &sample) || tripped;
+    EXPECT_TRUE(tripped);
+}
+
 static void test_ntc_contract(void)
 {
     ADC_HandleTypeDef adc = {0};
@@ -667,6 +715,7 @@ int main(void)
     run_test("CAN bus contract", test_canbus_contract);
     run_test("CAN TX error ownership", test_can_tx_error_ownership_contract);
     run_test("cooling conversions/pump/fault contract", test_cooling_control_contract);
+    run_test("cooling absent temp/pressure sensors", test_cooling_absent_sensors_contract);
     run_test("NTC initialization contract", test_ntc_contract);
 
     if(failures != 0)

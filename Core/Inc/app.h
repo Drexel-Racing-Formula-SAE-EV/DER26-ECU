@@ -23,6 +23,7 @@
 #include "power/ecu_current_residual_monitor.h"
 #include "power/ecu_pack_current_model.h"
 #include "power/ecu_torque_clamp.h"
+#include "power/ecu_characterization_limiter.h"
 
 #define VER_MAJOR 2
 #define VER_MINOR 10
@@ -100,6 +101,21 @@
 
 typedef struct {
 	volatile int throttle;
+	/* APPS characterization (read-only diagnostics, `apps` CLI). Min/max of
+	 * valid raw ADC counts since boot or `apps reset`. */
+	volatile uint16_t apps1_count_min;
+	volatile uint16_t apps1_count_max;
+	volatile uint16_t apps2_count_min;
+	volatile uint16_t apps2_count_max;
+	volatile bool apps_sweep_valid;
+	volatile bool apps_sweep_reset_requested;
+	/* BSE sweep min/max of valid raw counts (diagnostics, `apps` CLI). */
+	volatile uint16_t bse1_count_min;
+	volatile uint16_t bse1_count_max;
+	volatile uint16_t bse2_count_min;
+	volatile uint16_t bse2_count_max;
+	volatile bool bse_sweep_valid;
+	volatile bool bse_sweep_reset_requested;
 	volatile int brake;
 
 	volatile rtd_state_t rtd_mode;
@@ -118,6 +134,7 @@ typedef struct {
 	volatile bool canbus_tx_fault;
 	volatile bool canbus_hw_fault;
 	volatile bool ams_fault;
+	volatile bool sdc_soft_fault_tripped; /* AMS-health/CAN fault persisted -> Firmware_OK low */
 	volatile bool cm200_fault;
 	volatile bool cm200_ready;
 	volatile bool cm200_feedback_seen;
@@ -142,6 +159,8 @@ typedef struct {
 	volatile bool rtd_trip_pulse_requested;
 	volatile uint32_t can_error_code;
 	volatile uint32_t can_rx_overrun_count;
+	volatile uint32_t can_soft_error_count; /* LEC/EWG/ALST/TERR: counted, not faulted */
+	volatile uint32_t cli_uart_error_count;  /* UART errors; IT RX re-armed after blocking ones */
 	/* Target-only CAN RX ISR timing/backlog evidence. These counters are
 	 * diagnostic and never grant torque authority. */
 	volatile uint32_t can_rx_isr_callback_count;
@@ -186,6 +205,8 @@ typedef struct {
 	ecu_pack_current_calibration_runtime_t pack_current_calibration_runtime;
 	ecu_torque_clamp_state_t torque_clamp_state;
 	ecu_current_residual_monitor_t current_residual_monitor;
+	/* Used only by ECU_WHEELS_UP_CHARACTERIZATION builds. */
+	ecu_char_limiter_t char_limiter;
 	ecu_current_prediction_snapshot_t current_prediction;
 	volatile int16_t ams_cm200_voltage_delta_0p1v;
 	volatile bool ams_cm200_voltage_crosscheck_valid;

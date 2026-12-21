@@ -151,6 +151,7 @@ void app_create()
 	 * calibration again. */
 	ecu_torque_clamp_state_init(&app.torque_clamp_state);
 	ecu_current_residual_monitor_init(&app.current_residual_monitor);
+	ecu_char_limiter_init(&app.char_limiter);
 	memset(&app.current_prediction, 0, sizeof(app.current_prediction));
 	app.current_model_residual_fault = false;
 	app.current_residual_violation_count = 0u;
@@ -179,7 +180,8 @@ void app_create()
 	app.coolant_temp_out = 0.0;
 	app.coolant_telemetry_valid = false;
 	app.coolant_fault_flags = 0u;
-	app.coolant_pump_mode = 0u;
+	/* Wheels-up starts at full pump speed even with the AUTO curve qualified. */
+	app.coolant_pump_mode = ECU_WHEELS_UP_60S ? 1u : 0u;
 	app.coolant_pump_manual_percent = 100.0f;
 	app.coolant_pump_command_percent = 100.0f;
 	app.coolant_pump_s_duty_percent = 100.0f;

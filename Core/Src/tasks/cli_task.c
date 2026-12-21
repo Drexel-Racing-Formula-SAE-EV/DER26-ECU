@@ -38,6 +38,9 @@ int help(int argc, char *argv[]);
 int id(int argc, char *argv[]);
 int get_throttle(int argc, char *argv[]);
 int get_brakelight(int argc, char *argv[]);
+int apps_cmd(int argc, char *argv[]);
+int rtd_cmd(int argc, char *argv[]);
+int char_cmd(int argc, char *argv[]);
 int get_brake(int argc, char *argv[]);
 int get_time(int argc, char *argv[]);
 int set_time(int argc, char *argv[]);
@@ -155,7 +158,7 @@ command_t cmds[] =
 	{"id", &id, "identifies system"},
 	{"ver", &id, "firmware version, build profile, and output lock"},
 	{"status", &get_status, "critical ECU state and output summary"},
-	{"ams", &get_ams_status, "AMS compact-frame safety status"},
+	{"ams", &get_ams_status, "AMS compact-frame safety status; 'ams why' = BMS_OK blockers"},
 	{"can", &get_can_status, "CAN error and CM200 counter status"},
 	{"cm200", &get_cm200_status, "CM200 broadcasts, freshness, faults, and command integrity"},
 	{"tasks", &get_task_status, "task stack high-water marks in words"},
@@ -163,6 +166,9 @@ command_t cmds[] =
 	{"power", &get_power_status, "torque clamp, current model, and residual-monitor status"},
 	{"cool", &cool_cmd, "cooling status; pump auto|max|min|0..100 (bench override)"},
 	{"throttle", &get_throttle, "get the throttle percentage"},
+	{"apps", &apps_cmd, "APPS + BSE raw counts/volts, cal ranges, sweep min/max; apps reset"},
+	{"rtd", &rtd_cmd, "RTD state, inputs and what is blocking ready-to-drive"},
+	{"char", &char_cmd, "wheels-up characterization limiter status"},
 	{"brakelight", &get_brakelight, "get the brake light status"},
 	{"brake", &get_brake, "get the brake percentage"},
 	{"gtime", &get_time, "get the RTC"},
@@ -328,17 +334,229 @@ int get_status(int argc, char *argv[])
 	         (unsigned)data->fw_state, (unsigned)data->cascadia_en,
 	         (unsigned)data->cascadia_on, (unsigned)ECU_OUTPUTS_INHIBITED);
 	cli_printline(cli, outline);
+	snprintf(outline, CLI_LINESZ,
+	         "WHY fw_ok: hard:%u imd:%u bms:%u bspd:%u cm200:%u sdc_soft(ams/can >%ums):%u  torque-only: ams_auth:%u apps:%u bse:%u bppc:%u",
+	         (unsigned)data->hard_fault, (unsigned)data->imd_fail,
+	         (unsigned)data->bms_fail, (unsigned)data->bspd_fail,
+	         (unsigned)data->cm200_fault, (unsigned)ECU_SDC_SOFT_FAULT_PERSIST_MS,
+	         (unsigned)data->sdc_soft_fault_tripped,
+	         (unsigned)(data->ams_fault && ams_health_ok(&data->board.ams)),
+	         (unsigned)data->apps_fault, (unsigned)data->bse_fault,
+	         (unsigned)data->bppc_fault);
+	cli_printline(cli, outline);
+	return 0;
+}
+
+/* ---- `ams why`: decode existing AMS frames into a BMS_OK readiness list ----
+ * Mirrors the AMS START->DISCHARGE / BMS_OK checks (error_task.c) as far as
+ * the AMS publishes them. Observability only. */
+static const char *const ams_why_state_names[] = {
+	"NULL", "START", "CHARGE", "DISCHARGE", "BALANCE", "ERROR"};
+static const char *const ams_why_vreason[] = {
+	"none", "not_ready", "partial_scan", "stale_scan", "pec_failure",
+	"open_wire", "implausible_cell", "ov_warning", "charge_stop", "ov_hard",
+	"ov_severe", "uv_warning", "uv_soft", "uv_hard", "uv_severe",
+	"hw_status_disagree", "hw_status_warning", "uv_hard_pending"};
+static const char *const ams_why_treason[] = {
+	"none", "not_ready", "partial_scan", "stale_scan", "invalid_sensor",
+	"open_sensor", "short_sensor", "implausible_jump", "rate_rise_warning",
+	"cold_charge_stop", "hot_charge_stop", "hot_warning", "hot_fan_max",
+	"hot_hard", "hot_severe", "cold_warning"};
+static const char *const ams_why_ireason[] = {
+	"none", "sensor_not_ready", "sensor_adc_read", "sensor_implausible",
+	"sensor_saturation", "sensor_channel_mismatch", "discharge_warning",
+	"discharge_overcurrent", "discharge_fast_oc", "discharge_extreme",
+	"charge_warning", "charge_overcurrent", "charge_fast_oc", "charge_extreme",
+	"regen_warning", "regen_overcurrent", "regen_fast_oc", "regen_extreme",
+	"regen_unexpected", "precharge_warning", "precharge_overcurrent",
+	"precharge_fast_oc"};
+#define AMS_WHY_NAME(tab, v) \
+	(((unsigned)(v) < (sizeof(tab) / sizeof((tab)[0]))) ? (tab)[(v)] : "?")
+#define AMS_WHY_BIT(v, n) ((((unsigned)(v)) >> (n)) & 1u)
+
+static unsigned ams_why_blockers;
+
+static void ams_why_line(bool ok, const char *label, const char *detail)
+{
+	snprintf(outline, CLI_LINESZ, "  [%s] %-12s %s", ok ? " OK " : "FAIL",
+	         label, detail);
+	cli_printline(cli, outline);
+	if(!ok) ams_why_blockers++;
+}
+
+static int ams_why(const ams_t *a)
+{
+	char d[96];
+	const uint32_t now = HAL_GetTick();
+	const uint32_t age = (uint32_t)(now - a->diag_hb_rx_tick);
+	ams_why_blockers = 0u;
+
+	if((a->diag_seen_mask & 0x01u) == 0u)
+	{
+		cli_printline(cli, "AMS why: no AMS heartbeat (0x690) received yet");
+		cli_printline(cli, "  check AMS power, CAN wiring/termination, 1 Mbit/s on both");
+		return 0;
+	}
+	snprintf(outline, CLI_LINESZ,
+	         "AMS why: state:%s BMS_OK:%u inhibit:%u diag_age:%lums frames:%02X",
+	         AMS_WHY_NAME(ams_why_state_names, a->diag_state),
+	         AMS_WHY_BIT(a->diag_hb_flags, 0), AMS_WHY_BIT(a->diag_hb_flags, 7),
+	         (unsigned long)age, (unsigned)a->diag_seen_mask);
+	cli_printline(cli, outline);
+
+	ams_why_line(age <= 2000u, "diag fresh",
+	             (age <= 2000u) ? "AMS logger stream live" :
+	             "AMS logger stale >2 s: values below are old");
+
+	snprintf(d, sizeof(d), "valid:%u reason:%s latched:%s cells:%u/%u c_only:%u s_red_fault:%u",
+	         AMS_WHY_BIT(a->diag_valid_flags, 0),
+	         AMS_WHY_NAME(ams_why_vreason, a->diag_reasons[0]),
+	         AMS_WHY_NAME(ams_why_vreason, a->diag_reasons[1]),
+	         (unsigned)a->usable_cell_count, (unsigned)AMS_TOTAL_CELL_COUNT,
+	         AMS_WHY_BIT(a->diag_adbms_state, 6), AMS_WHY_BIT(a->diag_adbms_state, 7));
+	ams_why_line(AMS_WHY_BIT(a->diag_valid_flags, 0) &&
+	             (a->diag_reasons[0] == 0u) &&
+	             (a->usable_cell_count == AMS_TOTAL_CELL_COUNT),
+	             "voltage", d);
+
+	snprintf(d, sizeof(d), "valid:%u reason:%s pending:%s latched:%s temps:%u/%u",
+	         AMS_WHY_BIT(a->diag_valid_flags, 2),
+	         AMS_WHY_NAME(ams_why_treason, a->diag_reasons[2]),
+	         AMS_WHY_NAME(ams_why_treason, a->diag_reasons[3]),
+	         AMS_WHY_NAME(ams_why_treason, a->diag_reasons[4]),
+	         (unsigned)a->usable_temp_count, (unsigned)AMS_TOTAL_TEMP_COUNT);
+	ams_why_line(AMS_WHY_BIT(a->diag_valid_flags, 2) &&
+	             (a->diag_reasons[2] == 0u) &&
+	             (a->usable_temp_count == AMS_TOTAL_TEMP_COUNT),
+	             "temperature", d);
+
+	snprintf(d, sizeof(d), "valid:%u sensor_fault:%u fault:%u reason:%s latched:%s",
+	         AMS_WHY_BIT(a->diag_valid_flags, 1),
+	         AMS_WHY_BIT(a->diag_current_flags, 1),
+	         AMS_WHY_BIT(a->diag_current_flags, 0),
+	         AMS_WHY_NAME(ams_why_ireason, a->diag_reasons[5]),
+	         AMS_WHY_NAME(ams_why_ireason, a->diag_reasons[6]));
+	ams_why_line(AMS_WHY_BIT(a->diag_valid_flags, 1) &&
+	             !AMS_WHY_BIT(a->diag_current_flags, 0) &&
+	             !AMS_WHY_BIT(a->diag_current_flags, 5),
+	             "current", d);
+
+	/* 0x68B quality: 2/3 = calibrated. In the 60S wheels-up AMS the DHAB
+	 * record must be applied before START can be left. */
+	snprintf(d, sizeof(d), "quality:%u (%s)%s", (unsigned)a->current_quality,
+	         (a->current_quality >= 2u) ? "record applied" : "NOT calibrated",
+	         (a->current_quality >= 2u) ? "" :
+	         " -> live DHAB zero vs record offsets? check AMS_DHAB_CAL_*");
+	ams_why_line(a->current_diag_valid && (a->current_quality >= 2u),
+	             "DHAB cal", d);
+
+	snprintf(d, sizeof(d), "diag:%u config:%u status:%u open_wire:%u smb_ready:%u",
+	         AMS_WHY_BIT(a->diag_adbms_flags, 0), AMS_WHY_BIT(a->diag_adbms_flags, 1),
+	         AMS_WHY_BIT(a->diag_adbms_flags, 2), AMS_WHY_BIT(a->diag_adbms_flags, 3),
+	         AMS_WHY_BIT(a->diag_adbms_state, 4));
+	ams_why_line(!AMS_WHY_BIT(a->diag_adbms_flags, 0) &&
+	             AMS_WHY_BIT(a->diag_adbms_state, 4), "ADBMS", d);
+
+	ams_why_line(AMS_WHY_BIT(a->diag_hb_flags, 2), "IMD",
+	             AMS_WHY_BIT(a->diag_hb_flags, 2) ? "IMD OK" : "IMD not OK/invalid");
+
+	snprintf(d, sizeof(d), "hard:%u fuse:%u charger:%u task_hb:%u panic:%u",
+	         AMS_WHY_BIT(a->diag_hb_flags, 3), AMS_WHY_BIT(a->diag_current_flags, 6),
+	         AMS_WHY_BIT(a->diag_hb_flags, 5), AMS_WHY_BIT(a->diag_safety_flags, 5),
+	         AMS_WHY_BIT(a->diag_safety_flags, 0));
+	ams_why_line(!AMS_WHY_BIT(a->diag_hb_flags, 3) &&
+	             !AMS_WHY_BIT(a->diag_current_flags, 6) &&
+	             !AMS_WHY_BIT(a->diag_hb_flags, 5) &&
+	             !AMS_WHY_BIT(a->diag_safety_flags, 5) &&
+	             !AMS_WHY_BIT(a->diag_safety_flags, 0), "hard faults", d);
+
+	ams_why_line(AMS_WHY_BIT(a->diag_watchdog_flags, 1), "watchdog",
+	             AMS_WHY_BIT(a->diag_watchdog_flags, 1) ? "IWDG started" :
+	             "IWDG not started (BMS_OK held low)");
+
+	snprintf(d, sizeof(d), "AMS can_fault:%u logger_hb:%u (soft faults block ECU torque)",
+	         AMS_WHY_BIT(a->diag_hb_flags, 6), AMS_WHY_BIT(a->diag_safety_flags, 6));
+	ams_why_line(!AMS_WHY_BIT(a->diag_hb_flags, 4), "soft faults", d);
+
+	{
+		const float dcl = a->power_authority.discharge.current_limit_a;
+		const int dcl_d = (dcl > 0.0f) ? (int)(dcl * 10.0f + 0.5f) : 0;
+		snprintf(d, sizeof(d), "valid:%u discharge_auth:%u DCL:%d.%dA flags:%02X",
+		         (unsigned)a->power_authority_valid,
+		         (unsigned)a->power_authority.discharge.authorized,
+		         dcl_d / 10, dcl_d % 10,
+		         (unsigned)a->power_authority.discharge.flags);
+	}
+	ams_why_line(a->power_authority_valid &&
+	             a->power_authority.discharge.authorized &&
+	             (a->power_authority.discharge.current_limit_a > 0.0f),
+	             "SoP / DCL", d);
+	{
+		static const char *const sop_names[29] = {
+			"meas_invalid","estimator_invalid","current_uncal","current_polarity",
+			"meas_stale","incomplete_topology","model_domain","soh_cap_prior",
+			"soh_res_prior","current_uncertainty","ambient_proxy","balance_recovery",
+			"discharge_inhibited","regen_inhibited","charge_inhibited","configuration",
+			"numeric","zero_current_infeasible","slewed","fuse_shadow",
+			"fuse_derated","mission_derated","mission_fallback","limp_home",
+			"recovery_voltage","recovery_thermal","recovery_soc_hold",
+			"recovery_current_path","estimator_unacquired"};
+		if(a->diag_sop_seen & 0x01u)
+		{
+			snprintf(outline, CLI_LINESZ, "  SoP reason:0x%08lX", (unsigned long)a->diag_sop_reason);
+			cli_printline(cli, outline);
+			for(unsigned b = 0u; b < 29u; b++)
+			{
+				if(a->diag_sop_reason & (1UL << b))
+				{
+					snprintf(outline, CLI_LINESZ, "    - %s", sop_names[b]);
+					cli_printline(cli, outline);
+				}
+			}
+		}
+		else
+		{
+			cli_printline(cli, "  SoP reason: 0x6C0 not received yet");
+		}
+		if(a->diag_sop_seen & 0x06u)
+		{
+			snprintf(outline, CLI_LINESZ,
+			         "  fuse valid:%u auth:%u exhausted:%u util:%u.%04u reason:0x%04X",
+			         (unsigned)(a->diag_fuse_flags & 1u), (unsigned)((a->diag_fuse_flags >> 1) & 1u),
+			         (unsigned)((a->diag_fuse_flags >> 2) & 1u),
+			         (unsigned)(a->diag_fuse_util / 10000u), (unsigned)(a->diag_fuse_util % 10000u),
+			         (unsigned)a->diag_fuse_reason);
+			cli_printline(cli, outline);
+		}
+	}
+
+	if(ams_why_blockers == 0u)
+	{
+		cli_printline(cli, AMS_WHY_BIT(a->diag_hb_flags, 0) ?
+		              "AMS why: nothing blocking; BMS_OK is high" :
+		              "AMS why: all published checks OK but BMS_OK low -> unpublished check "
+		              "(balance-off verify, current mode, CAN authority, transition); wait 1 s");
+	}
+	else
+	{
+		snprintf(outline, CLI_LINESZ, "AMS why: %u item(s) FAIL above",
+		         ams_why_blockers);
+		cli_printline(cli, outline);
+	}
 	return 0;
 }
 
 int get_ams_status(int argc, char *argv[])
 {
 	ams_t snap;
-	(void)argc;
-	(void)argv;
 	taskENTER_CRITICAL();
 	memcpy(&snap, &data->board.ams, sizeof(snap));
 	taskEXIT_CRITICAL();
+	if((argc == 2) && !strcmp(argv[1], "why"))
+	{
+		return ams_why(&snap);
+	}
+	(void)argv;
 
 	snprintf(outline, CLI_LINESZ,
 	         "AMS allow:%u stale:%u S/E/T:%u/%u/%u seq:%u seqfault:%u",
@@ -396,6 +614,11 @@ int get_can_status(int argc, char *argv[])
 	         (unsigned)data->canbus_tx_fault, (unsigned)data->canbus_hw_fault,
 	         (unsigned)data->board.canbus.filters_configured,
 	         (unsigned long)data->can_error_code);
+	cli_printline(cli, outline);
+	snprintf(outline, CLI_LINESZ,
+	         "CAN soft_errors(LEC/EWG/ALST/TERR, not faults):%lu  cli_uart_errors:%lu",
+	         (unsigned long)data->can_soft_error_count,
+	         (unsigned long)data->cli_uart_error_count);
 	cli_printline(cli, outline);
 	snprintf(outline, CLI_LINESZ,
 	         "CAN tx_drop:%lu replaced:%lu overruns:%lu recoveries:%lu cm_ctr:%u",
@@ -612,6 +835,10 @@ int get_power_status(int argc, char *argv[])
 	uint32_t calibration_generation;
 	int32_t predicted_min_0p1a;
 	int32_t predicted_max_0p1a;
+	int16_t ams_current_0p1a;
+	uint32_t ams_current_can_age_ms;
+	uint8_t ams_electrical_sequence;
+	bool ams_current_fresh;
 
 	(void)argc;
 	(void)argv;
@@ -642,6 +869,15 @@ int get_power_status(int argc, char *argv[])
 	prediction = data->current_prediction;
 	calibration_qualified = data->pack_current_calibration_runtime.qualified;
 	calibration_generation = data->pack_current_calibration_runtime.generation;
+	ams_current_0p1a = data->board.ams.pack_current_0p1a;
+	ams_electrical_sequence = data->board.ams.compact_electrical_sequence;
+	ams_current_can_age_ms = data->board.ams.compact_electrical_valid
+		? (uint32_t)(HAL_GetTick() - data->board.ams.last_electrical_rx_tick)
+		: UINT32_MAX;
+	ams_current_fresh = data->board.ams.current_valid &&
+		data->board.ams.compact_electrical_sane &&
+		!data->board.ams.current_fault &&
+		ams_current_can_age_ms <= AMS_COMPACT_STATUS_TIMEOUT_MS;
 	taskEXIT_CRITICAL();
 
 	predicted_min_0p1a = (int32_t)(prediction.predicted_pack_current_a.min_a * 10.0f);
@@ -668,6 +904,17 @@ int get_power_status(int argc, char *argv[])
 	         (long)predicted_min_0p1a, (long)predicted_max_0p1a,
 	         (unsigned)prediction.valid, (unsigned)residual_fault,
 	         (unsigned long)residual_violations, (unsigned long)source_epoch);
+	cli_printline(cli, outline);
+	snprintf(outline, CLI_LINESZ,
+	         "PWR AMS current_dA:%d fresh:%u CAN_age_ms:%lu electrical_seq:%u",
+	         (int)ams_current_0p1a, (unsigned)ams_current_fresh,
+	         (unsigned long)ams_current_can_age_ms,
+	         (unsigned)ams_electrical_sequence);
+	cli_printline(cli, outline);
+	snprintf(outline, CLI_LINESZ,
+	         "PWR residual uncertainty_dA negative:%u positive:%u",
+	         (unsigned)ECU_CURRENT_RESIDUAL_UNCERTAINTY_NEG_0P1A,
+	         (unsigned)ECU_CURRENT_RESIDUAL_UNCERTAINTY_POS_0P1A);
 	cli_printline(cli, outline);
 	snprintf(outline, CLI_LINESZ,
 	         "PWR cal:%u gen:%lu hard:%lu soft:%lu consec:%lu fault:%u",
@@ -712,6 +959,172 @@ int get_throttle(int argc, char *argv[])
 {
 	snprintf(outline, CLI_LINESZ, "throttle: %3d%%", data->throttle);
 	cli_printline(cli, outline);
+	return 0;
+}
+
+int apps_cmd(int argc, char *argv[])
+{
+	if((argc == 2) && !strcmp(argv[1], "reset"))
+	{
+		data->apps_sweep_reset_requested = true;
+		data->bse_sweep_reset_requested = true;
+		cli_printline(cli, "APPS + BSE sweep min/max reset");
+		return 0;
+	}
+	if(argc != 1)
+	{
+		cli_printline(cli, "usage: apps | apps reset");
+		return 1;
+	}
+	poten_t *a1 = &data->board.apps1;
+	poten_t *a2 = &data->board.apps2;
+	snprintf(outline, CLI_LINESZ, "APPS1 count:%u raw:%.1f%% cal 0%%:%u 100%%:%u",
+	         (unsigned)a1->count, (double)poten_get_raw_percent(a1),
+	         (unsigned)a1->min, (unsigned)a1->max);
+	cli_printline(cli, outline);
+	snprintf(outline, CLI_LINESZ, "APPS2 count:%u raw:%.1f%% cal 0%%:%u 100%%:%u",
+	         (unsigned)a2->count, (double)poten_get_raw_percent(a2),
+	         (unsigned)a2->min, (unsigned)a2->max);
+	cli_printline(cli, outline);
+	snprintf(outline, CLI_LINESZ, "sweep valid:%u APPS1 min:%u max:%u APPS2 min:%u max:%u",
+	         (unsigned)data->apps_sweep_valid,
+	         (unsigned)data->apps1_count_min, (unsigned)data->apps1_count_max,
+	         (unsigned)data->apps2_count_min, (unsigned)data->apps2_count_max);
+	cli_printline(cli, outline);
+	snprintf(outline, CLI_LINESZ, "BSE1 count:%u cal %u..%u  BSE2 count:%u cal %u..%u  fault range %u..%u bse_fault:%u",
+	         (unsigned)data->board.bse1.count, (unsigned)data->board.bse1.min,
+	         (unsigned)data->board.bse1.max, (unsigned)data->board.bse2.count,
+	         (unsigned)data->board.bse2.min, (unsigned)data->board.bse2.max,
+	         (unsigned)BSE_IMPLAUSIBILITY_MIN, (unsigned)BSE_IMPLAUSIBILITY_MAX,
+	         (unsigned)data->bse_fault);
+	cli_printline(cli, outline);
+	snprintf(outline, CLI_LINESZ, "sweep valid:%u BSE1 min:%u max:%u BSE2 min:%u max:%u",
+	         (unsigned)data->bse_sweep_valid,
+	         (unsigned)data->bse1_count_min, (unsigned)data->bse1_count_max,
+	         (unsigned)data->bse2_count_min, (unsigned)data->bse2_count_max);
+	cli_printline(cli, outline);
+	snprintf(outline, CLI_LINESZ, "pins: count*3.3/4095 V  APPS1 %.2fV APPS2 %.2fV BSE1 %.2fV BSE2 %.2fV",
+	         (double)a1->count * 3.3 / 4095.0, (double)a2->count * 3.3 / 4095.0,
+	         (double)data->board.bse1.count * 3.3 / 4095.0,
+	         (double)data->board.bse2.count * 3.3 / 4095.0);
+	cli_printline(cli, outline);
+	snprintf(outline, CLI_LINESZ, "throttle:%d%% split:%.1f%% apps_fault:%u window APPS1 %u..%u APPS2 %u..%u",
+	         data->throttle,
+	         (double)fabsf(poten_get_raw_percent(a1) - poten_get_raw_percent(a2)),
+	         (unsigned)data->apps_fault,
+	         (unsigned)APPS1_FAULT_MIN, (unsigned)APPS1_FAULT_MAX,
+	         (unsigned)APPS2_FAULT_MIN, (unsigned)APPS2_FAULT_MAX);
+	cli_printline(cli, outline);
+	return 0;
+}
+
+static unsigned rtd_why_count;
+static void rtd_why_item(bool ok, const char *what)
+{
+	if(ok) return;
+	snprintf(outline, CLI_LINESZ, "  blocking: %s", what);
+	cli_printline(cli, outline);
+	rtd_why_count++;
+}
+
+int rtd_cmd(int argc, char *argv[])
+{
+	static const char *const names[] = {
+		"AWAIT_TSAL", "AWAIT_BUTTON_RELEASE", "AWAIT_CONDITIONS",
+		"BUZZING", "ENABLED"};
+	(void)argc;
+	(void)argv;
+	const unsigned st = (unsigned)data->rtd_mode;
+	snprintf(outline, CLI_LINESZ, "RTD state:%s tsal:%u button:%u brake:%u mtr_ok:%u cm200_ready:%u",
+	         (st < 5u) ? names[st] : "?", (unsigned)data->tsal,
+	         (unsigned)data->rtd_button, (unsigned)data->brakelight,
+	         (unsigned)data->cascadia_ok, (unsigned)data->cm200_ready);
+	cli_printline(cli, outline);
+	snprintf(outline, CLI_LINESZ,
+	         "RTD faults hard:%u apps:%u bse:%u bppc:%u ams:%u can:%u/%u/%u imd:%u bms:%u bspd:%u cm200:%u",
+	         (unsigned)data->hard_fault, (unsigned)data->apps_fault,
+	         (unsigned)data->bse_fault, (unsigned)data->bppc_fault,
+	         (unsigned)data->ams_fault, (unsigned)data->canbus_fault,
+	         (unsigned)data->canbus_rx_fault, (unsigned)data->canbus_tx_fault,
+	         (unsigned)data->imd_fail, (unsigned)data->bms_fail,
+	         (unsigned)data->bspd_fail,
+	         (unsigned)(data->cm200_fault || !data->cm200_ready));
+	cli_printline(cli, outline);
+
+	rtd_why_count = 0u;
+	rtd_why_item(data->tsal, "TSAL off: tractive system not active (HV not up)");
+	if(st == (unsigned)RTD_AWAIT_BUTTON_FALSE)
+		rtd_why_item(!data->rtd_button, "RTD button held: release it first");
+	if(st != (unsigned)RTD_ENABLED)
+	{
+		rtd_why_item(data->brakelight, "brake not pressed (brakelight off)");
+		rtd_why_item(data->cascadia_ok, "MTR_OK from CM200 not asserted");
+	}
+	rtd_why_item(!data->hard_fault, "ECU hard fault (see 'fault', 'status')");
+	rtd_why_item(!data->apps_fault, "APPS fault (see 'apps')");
+	rtd_why_item(!data->bse_fault, "brake sensor fault (see 'brake')");
+	rtd_why_item(!data->bppc_fault, "brake/throttle plausibility fault: lift throttle");
+	rtd_why_item(!data->ams_fault, "AMS not allowing torque (see 'ams why')");
+	rtd_why_item(!(data->canbus_fault || data->canbus_rx_fault || data->canbus_tx_fault),
+	             "CAN fault (see 'can')");
+	rtd_why_item(!data->imd_fail, "IMD fail input");
+	rtd_why_item(!data->bms_fail, "BMS fail input (AMS BMS_OK low)");
+	rtd_why_item(!data->bspd_fail, "BSPD fail input");
+	rtd_why_item(!(data->cm200_fault || !data->cm200_ready),
+	             "CM200 not ready/faulted (see 'cm200')");
+	if(rtd_why_count == 0u)
+	{
+		cli_printline(cli, (st == (unsigned)RTD_ENABLED) ? "RTD: ready to drive" :
+		              (st == (unsigned)RTD_BUZZING) ? "RTD: buzzing, keep brake held 2 s" :
+		              (st == (unsigned)RTD_AWAIT_BUTTON_FALSE) ? "RTD: release the button" :
+		              "RTD: conditions OK, hold brake and press RTD");
+	}
+	return 0;
+}
+
+int char_cmd(int argc, char *argv[])
+{
+	(void)argc;
+	(void)argv;
+#if ECU_WHEELS_UP_CHARACTERIZATION
+	static const char *const reasons[] = {
+		"none", "overcurrent", "measurement_lost", "input_invalid"};
+	ecu_char_limiter_t l;
+	der26_power_immediate_authority_t auth;
+	memset(&auth, 0, sizeof(auth));
+	taskENTER_CRITICAL();
+	l = data->char_limiter;
+	const uint32_t now = HAL_GetTick();
+	const bool auth_valid = ams_get_immediate_power_authority(&data->board.ams, now, &auth);
+	const uint32_t age = (uint32_t)(now - data->board.ams.last_electrical_rx_tick);
+	const int16_t meas = data->board.ams.pack_current_0p1a;
+	const int16_t cmd = data->cm200_command_torque_0p1nm;
+	const int16_t tgt = data->cm200_target_torque_0p1nm;
+	taskEXIT_CRITICAL();
+	const float eff = ecu_char_effective_limit_a(ECU_CHAR_CURRENT_LIMIT_A,
+	                                             auth.discharge.current_limit_a);
+	snprintf(outline, CLI_LINESZ,
+	         "CHAR limit:%.1fNm cmd:%.1fNm req:%.1fNm ceiling:%.1fNm",
+	         (double)l.torque_limit_nm, (double)cmd * 0.1, (double)tgt * 0.1,
+	         (double)ECU_WHEELS_UP_MOTORING_CEILING_0P1NM * 0.1);
+	cli_printline(cli, outline);
+	snprintf(outline, CLI_LINESZ,
+	         "CHAR I:%.1fA age:%lums limit:%.1fA (50A / DCL %.1fA) auth:%u dis:%u backoff_at:%.1fA",
+	         (double)meas * 0.1, (unsigned long)age, (double)eff,
+	         (double)auth.discharge.current_limit_a, (unsigned)auth_valid,
+	         (unsigned)auth.discharge.authorized,
+	         (double)(eff * ECU_CHAR_BACKOFF_FRACTION));
+	cli_printline(cli, outline);
+	snprintf(outline, CLI_LINESZ,
+	         "CHAR trip:%u reason:%s trips:%lu backoffs:%lu over:%u (reset ECU to clear trip)",
+	         (unsigned)l.fault_latched,
+	         ((unsigned)l.fault_reason < 4u) ? reasons[l.fault_reason] : "?",
+	         (unsigned long)l.trip_count, (unsigned long)l.backoff_count,
+	         (unsigned)l.over_limit_count);
+	cli_printline(cli, outline);
+#else
+	cli_printline(cli, "not a characterization build (ECU_WHEELS_UP_CHARACTERIZATION=0)");
+#endif
 	return 0;
 }
 

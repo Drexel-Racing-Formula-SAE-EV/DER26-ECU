@@ -55,6 +55,17 @@ int main(void)
 {
     ams_t ams;
     ams_init(&ams);
+    /* 0x68B nominal DHAB has a physical sample but no calibration record. */
+    uint8_t diag[8] = {1, 1, 1, 1, 0, 42, 0, 5};
+    assert(ams_parse_can_frame(&ams, AMS_ECU_CURRENT_DIAG_CANBUS_ID,
+                               true, 8, diag, 90));
+    assert(ams.current_diag_sane && ams.current_quality == 1u);
+    assert(ams.current_physical_sample_tick == 85u);
+    assert(!ams_allows_torque(&ams));
+    diag[0] = 2;
+    assert(ams_parse_can_frame(&ams, AMS_ECU_CURRENT_DIAG_CANBUS_ID,
+                               true, 8, diag, 91));
+    assert(!ams.current_diag_sane);
     check_electrical(&ams);
     check_health_and_detail(&ams);
     assert(!ams_allows_torque(&ams));

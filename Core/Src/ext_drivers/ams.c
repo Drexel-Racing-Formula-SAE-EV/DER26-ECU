@@ -686,7 +686,8 @@ static bool ams_parse_current_diag_frame(ams_t *dev,
           (dev->current_quality == 0u) &&
           (dev->current_boundary == 0u)) ||
          ((dev->current_source != 0u) &&
-          ((dev->current_quality == 2u) ||
+          (((dev->current_source == 1u) && (dev->current_quality == 1u)) ||
+           (dev->current_quality == 2u) ||
            (dev->current_quality == 3u)) &&
           (dev->current_boundary == 1u)));
     if(dev->current_diag_rx_count != UINT32_MAX)
@@ -726,6 +727,49 @@ static bool ams_parse_logger_frame(ams_t *dev,
     case AMS_LOGGER_CAN_ID_HEARTBEAT:
         dev->logger_protocol_version = data[0];
         dev->logger_sequence = data[1];
+        dev->diag_state = data[2];
+        dev->diag_hb_flags = data[3];
+        dev->diag_valid_flags = data[4];
+        dev->diag_current_flags = data[5];
+        dev->diag_hb_rx_tick = now_ms;
+        dev->diag_seen_mask |= 0x01u;
+        break;
+    case AMS_DIAG_CAN_ID_FAULT_REASONS:
+        memcpy(dev->diag_reasons, data, sizeof(dev->diag_reasons));
+        dev->diag_seen_mask |= 0x02u;
+        break;
+    case AMS_DIAG_CAN_ID_SAFETY:
+        dev->diag_safety_flags = data[7];
+        dev->diag_seen_mask |= 0x04u;
+        break;
+    case AMS_DIAG_CAN_ID_WATCHDOG:
+        dev->diag_watchdog_flags = data[0];
+        dev->diag_seen_mask |= 0x08u;
+        break;
+    case AMS_LOGGER_CAN_ID_SOP_META:
+        if(data[0] == 0u)
+        {
+            dev->diag_sop_reason = u32_be(&data[4]);
+            dev->diag_sop_seen |= 0x01u;
+        }
+        break;
+    case AMS_LOGGER_CAN_ID_FUSE_STATE:
+        if(data[0] == 0u)
+        {
+            dev->diag_fuse_flags = data[1];
+            dev->diag_fuse_util = u16_be(&data[2]);
+            dev->diag_sop_seen |= 0x02u;
+        }
+        else if(data[0] == 2u)
+        {
+            dev->diag_fuse_reason = u16_be(&data[2]);
+            dev->diag_sop_seen |= 0x04u;
+        }
+        break;
+    case AMS_DIAG_CAN_ID_ADBMS:
+        dev->diag_adbms_flags = data[6];
+        dev->diag_adbms_state = data[7];
+        dev->diag_seen_mask |= 0x10u;
         break;
     case AMS_LOGGER_CAN_ID_SNAPSHOT_META:
     {
@@ -1030,7 +1074,7 @@ bool ams_power_authority_allows_torque_command(
     return direction_authority_is_usable(direction);
 }
 
-bool ams_allows_torque(const ams_t *dev)
+bool ams_health_ok(const ams_t *dev)
 {
     if(dev == NULL)
     {
@@ -1068,21 +1112,31 @@ bool ams_allows_torque(const ams_t *dev)
                 !dev->task_heartbeat_fault &&
                 !dev->logger_heartbeat_fault &&
                 dev->compact_protocol_valid &&
-                !dev->compact_sequence_fault &&
-#if AMS_POWER_AUTHORITY_REQUIRED_FOR_TORQUE
-                dev->power_authority_valid &&
-                !dev->power_authority_stale &&
-                (ams_power_authority_allows_torque_command(
-                     &dev->power_authority, 1) ||
-                 ams_power_authority_allows_torque_command(
-                     &dev->power_authority, -1))
-#else
-                true
-#endif
-                );
+                !dev->compact_sequence_fault);
     }
 
     return false;
+}
+
+/* SoP discharge/regen authority. Absent authority is a power limit (zero),
+ * not an AMS fault: it blocks torque but must not open the shutdown circuit
+ * or cycle CM200 power (the AMS has none for ~5-20 s after every power-up). */
+static bool ams_power_authority_ok(const ams_t *dev)
+{
+#if AMS_POWER_AUTHORITY_REQUIRED_FOR_TORQUE
+    return dev->power_authority_valid &&
+           !dev->power_authority_stale &&
+           (ams_power_authority_allows_torque_command(&dev->power_authority, 1) ||
+            ams_power_authority_allows_torque_command(&dev->power_authority, -1));
+#else
+    (void)dev;
+    return true;
+#endif
+}
+
+bool ams_allows_torque(const ams_t *dev)
+{
+    return ams_health_ok(dev) && ams_power_authority_ok(dev);
 }
 
 bool ams_get_immediate_power_authority(const ams_t *dev,

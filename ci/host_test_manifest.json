@@ -92,6 +92,10 @@
     "target": "sdcard-contract-gate/fault-path-gate/headless-build",
     "rationale": "Generated target clock, peripheral, and GPIO initialization."
   },
+  "Core/Src/power/ecu_characterization_limiter.c": {
+    "status": "host-executed",
+    "target": "characterization-limiter"
+  },
   "Core/Src/power/ecu_current_residual_monitor.c": {
     "status": "host-executed",
     "target": "residual-monitor"
