@@ -122,6 +122,11 @@
     "target": "headless-build",
     "rationale": "Generated target HAL timebase."
   },
+  "Core/Src/pre_kernel_tick.c": {
+    "status": "target-and-static",
+    "target": "core-host-syntax/headless-build",
+    "rationale": "Pre-scheduler HAL timebase uses Cortex-M DWT and interrupt mask registers."
+  },
   "Core/Src/stm32f7xx_it.c": {
     "status": "target-and-static",
     "target": "fault-path-gate/headless-build",
