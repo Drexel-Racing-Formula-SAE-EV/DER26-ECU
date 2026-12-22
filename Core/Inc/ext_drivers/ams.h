@@ -34,6 +34,7 @@
 #define AMS_ECU_THERMAL_CANBUS_ID 0x682u
 #define AMS_ECU_HEALTH_CANBUS_ID 0x683u
 #define AMS_ECU_CURRENT_DIAG_CANBUS_ID 0x68Bu
+#define AMS_ECU_FAST_CURRENT_CANBUS_ID 0x68Cu
 #define AMS_ECU_COMPACT_PROTOCOL_VERSION 1u
 
 /* Passive AMS diagnostic/logger range. These frames are recorded and decoded
@@ -97,13 +98,13 @@ static inline uint8_t ams_logger_seq5_from_tag(uint8_t tag)
 #endif
 
 #define AMS_FRAME_DLC 8u
-#define AMS_STALE_TIMEOUT_MS 500u
+#define AMS_STALE_TIMEOUT_MS 1000u
 /* AMS_ECU_CAN_CONTRACT: torque/inverter authority must be removed no later
- * than 300 ms after the last fresh, sequence-advancing 0x680. The same bound
+ * than 1000 ms after the last fresh, sequence-advancing 0x680. The same bound
  * applies to the torque-gating 0x681/0x682 summaries sent in that bundle.
  * A repeated 0x680 sequence does not refresh this timer. AMS bus-off policy
- * (500 ms hard-fail) is ordered after this deadline, so it must stay < 500. */
-#define AMS_COMPACT_STATUS_TIMEOUT_MS 300u
+ * (2000 ms hard-fail) is ordered after this deadline, so it must stay < 2000. */
+#define AMS_COMPACT_STATUS_TIMEOUT_MS 1000u
 
 /* Physical-plausibility envelope for summaries used by the ECU torque gate.
  * These are data-integrity bounds, not the AMS's operational trip limits. */
@@ -196,6 +197,7 @@ typedef struct
     bool logger_heartbeat_fault;
     bool compact_sequence_repeated;
     bool compact_sequence_fault;
+    uint8_t compact_sequence_repeats;
     uint32_t compact_status_rx_count;
     uint32_t compact_sequence_error_count;
     uint32_t last_status_rx_tick;
@@ -236,6 +238,15 @@ typedef struct
     bool compact_health_sane;
     bool compact_health_stale;
     uint32_t last_health_rx_tick;
+
+    /* 0x68C: every DHAB sample, 50 Hz, wheels-up AMS r12 and later. The AMS
+     * current task sends it, so it says nothing about the rest of the AMS and
+     * must never refresh AMS liveness. */
+    int16_t fast_current_0p1a;
+    bool fast_current_valid;
+    uint8_t fast_current_sequence;
+    uint32_t fast_current_rx_count;
+    uint32_t last_fast_current_rx_tick;
 
     /* Advisory 0x68B canonical pack-current source diagnostics. Source ID is
      * never used to select a different torque model or grant authority. */
@@ -342,6 +353,13 @@ void ams_init(ams_t *dev);
 bool ams_parse_telemetry_frame(ams_t *dev, const uint8_t *data, uint8_t dlc, uint32_t now_ms);
 bool ams_parse_estimator_frame(ams_t *dev, const uint8_t *data, uint8_t dlc, uint32_t now_ms);
 bool ams_parse_can_frame(ams_t *dev, uint32_t std_id, bool is_standard, uint8_t dlc, const uint8_t *data, uint32_t now_ms);
+/* Measured pack current usable for torque: 0x681 or 0x68C, each by its own
+ * age. 0x680 must report current valid for either. */
+/* Skipped 0x680 counters are only counted; lost data is caught by its age.
+ * The same counter this many times in a row is a stuck AMS sender. */
+#define AMS_SEQUENCE_STUCK_COUNT 5u
+bool ams_slow_current_fresh(const ams_t *dev, uint32_t now_ms, uint32_t max_age_ms);
+bool ams_fast_current_fresh(const ams_t *dev, uint32_t now_ms, uint32_t max_age_ms);
 bool ams_is_known_can_id(uint32_t std_id);
 bool ams_is_logger_can_id(uint32_t std_id);
 void ams_invalidate_can_frame(ams_t *dev, uint32_t std_id);

@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "dfu/ecu_ams_link.h"
 #include "tasks/canbus_task.h"
 #include "ext_drivers/canbus.h"
 #include "ext_drivers/cm200.h"
@@ -206,6 +207,11 @@ static void update_characterization_monitor(app_data_t *data, uint32_t now_ms)
                              data->board.ams.compact_electrical_valid &&
                              data->board.ams.compact_electrical_sane &&
                              !data->board.ams.compact_electrical_stale,
+        .fast_current_a = (float)data->board.ams.fast_current_0p1a * 0.1f,
+        .fast_sequence = data->board.ams.fast_current_rx_count,
+        .fast_tick_ms = data->board.ams.last_fast_current_rx_tick,
+        .fast_valid = data->board.ams.current_valid &&
+                      data->board.ams.fast_current_valid,
         .authority_valid = authority_valid,
         .discharge_authorized = authority.discharge.authorized != 0u,
     };
@@ -237,13 +243,11 @@ static void char_commit_reverify(const app_data_t *data,
         *reason = candidate->reason;
         return;
     }
-    const uint32_t age_ms = (uint32_t)(commit_now_ms -
-        data->board.ams.last_electrical_rx_tick);
-    const bool fresh = data->board.ams.current_valid &&
-        data->board.ams.compact_electrical_valid &&
-        data->board.ams.compact_electrical_sane &&
-        !data->board.ams.compact_electrical_stale &&
-        (age_ms <= ECU_CHAR_MAX_MEASUREMENT_AGE_MS);
+    const bool fresh =
+        ams_slow_current_fresh(&data->board.ams, commit_now_ms,
+                               ECU_CHAR_MAX_MEASUREMENT_AGE_MS) ||
+        ams_fast_current_fresh(&data->board.ams, commit_now_ms,
+                               ECU_CHAR_MAX_FAST_AGE_MS);
 
     if(!v->authority_valid || !v->discharge_authorized ||
        !isfinite(v->dcl_a) || (v->dcl_a <= 0.0f))
@@ -260,7 +264,7 @@ static void char_commit_reverify(const app_data_t *data,
     }
     else if((uint32_t)(v->commit_timestamp_us -
                        candidate->computation_timestamp_us) >
-            ECU_CLAMP_MAX_CONTRACT_AGE_US)
+            ECU_CHAR_MAX_CONTRACT_AGE_US)
     {
         *reason = ECU_CLAMP_REASON_DEADLINE_OVERRUN;
     }
@@ -475,6 +479,24 @@ TaskHandle_t canbus_task_start(app_data_t *data)
     return canbus_task_handle;
 }
 
+/* One lost command changes nothing: the inverter keeps its last command and the
+ * next one is at most 10 ms away. Several in a row are a CAN fault. */
+static void note_command_lost(app_data_t *data, uint32_t *lost)
+{
+    taskENTER_CRITICAL();
+    cm200_note_command_pending(&data->board.cm200, false, 0u, 0);
+    taskEXIT_CRITICAL();
+    if(*lost < UINT32_MAX)
+    {
+        (*lost)++;
+    }
+    if(*lost >= ECU_CM200_COMMAND_LOST_LIMIT)
+    {
+        data->canbus_tx_fault = true;
+        data->cm200_command_torque_0p1nm = 0;
+    }
+}
+
 void canbus_task_fn(void *arg)
 {
     app_data_t *data = (app_data_t *)arg;
@@ -518,6 +540,7 @@ void canbus_task_fn(void *arg)
             continue;
         }
 
+        static uint32_t lost_commands;
         canbus_tx_request_t request;
         memset(&request, 0, sizeof(request));
         request.packet.id = CM_CANBUS_ID;
@@ -556,8 +579,7 @@ void canbus_task_fn(void *arg)
             {
                 canbus->tx_wait_timeout_count++;
             }
-            data->canbus_tx_fault = true;
-            data->cm200_command_torque_0p1nm = 0;
+            note_command_lost(data, &lost_commands);
             update_current_residual_monitor(data, HAL_GetTick());
             continue;
         }
@@ -680,6 +702,8 @@ void canbus_task_fn(void *arg)
             uint32_t transmitted_mailbox = 0u;
             tx_status = canbus_transmit_ready_tracked(
                 canbus, &request.packet, &transmitted_mailbox);
+            cm200_note_command_pending(&data->board.cm200, tx_status == HAL_OK,
+                                       transmitted_counter, committed_0p1nm);
             taskEXIT_CRITICAL();
             if(commit_dwt_available)
             {
@@ -702,6 +726,35 @@ void canbus_task_fn(void *arg)
                 tx_status = canbus_wait_tx_complete(
                     canbus, transmitted_mailbox,
                     CANBUS_CM200_TX_COMPLETE_TIMEOUT_MS);
+                /* Known not sent (lost arbitration or a bus error): send the
+                 * same command and counter again while it is fresh. */
+                for(uint32_t k = 0u; (k < ECU_CM200_COMMAND_RESENDS) &&
+                    (tx_status == HAL_ERROR) &&
+                    ((uint32_t)(HAL_GetTick() - commit_now_ms) <
+                     CANBUS_CM200_TX_COMPLETE_TIMEOUT_MS); k++)
+                {
+                    taskENTER_CRITICAL();
+                    if((committed_0p1nm != 0) && !safety_gate_valid_locked(data))
+                    {
+                        taskEXIT_CRITICAL();
+                        break;
+                    }
+                    transmitted_mailbox = 0u;
+                    tx_status = canbus_transmit_ready_tracked(
+                        canbus, &request.packet, &transmitted_mailbox);
+                    taskEXIT_CRITICAL();
+                    if(tx_status != HAL_OK)
+                    {
+                        break;
+                    }
+                    if(canbus->tx_resend_count != UINT32_MAX)
+                    {
+                        canbus->tx_resend_count++;
+                    }
+                    tx_status = canbus_wait_tx_complete(
+                        canbus, transmitted_mailbox,
+                        CANBUS_CM200_TX_COMPLETE_TIMEOUT_MS);
+                }
             }
 
             if(tx_status == HAL_OK)
@@ -710,6 +763,7 @@ void canbus_task_fn(void *arg)
                  * command history, residual prediction or rolling counter. */
                 const uint32_t complete_now_ms = HAL_GetTick();
                 taskENTER_CRITICAL();
+                cm200_note_command_pending(&data->board.cm200, false, 0u, 0);
                 cm200_note_command_tx(&data->board.cm200,
                                       transmitted_counter,
                                       committed_0p1nm != 0,
@@ -744,13 +798,6 @@ void canbus_task_fn(void *arg)
                     ecu_cm200_next_rolling_counter(transmitted_counter);
                 taskEXIT_CRITICAL();
             }
-            else
-            {
-                /* Completion is uncertain or explicitly aborted. Keep the
-                 * physical state uncommitted and force zero until the next
-                 * successfully completed disable/torque frame. */
-                data->cm200_command_torque_0p1nm = 0;
-            }
         }
         else
         {
@@ -759,11 +806,12 @@ void canbus_task_fn(void *arg)
 
         if(tx_status != HAL_OK)
         {
-            data->canbus_tx_fault = true;
+            note_command_lost(data, &lost_commands);
             update_current_residual_monitor(data, HAL_GetTick());
             continue;
         }
 
+        lost_commands = 0u;
         data->canbus_tx_fault = false;
         if(HAL_CAN_GetState(canbus->hcan) == HAL_CAN_STATE_LISTENING)
         {
@@ -777,6 +825,7 @@ void canbus_task_fn(void *arg)
         }
 
         canbus_try_send_ams_feedback(data, canbus, HAL_GetTick());
+        ecu_ams_link_tx_poll(canbus);
         update_current_residual_monitor(data, HAL_GetTick());
     }
 }

@@ -53,6 +53,7 @@ void rtd_task_fn(void *arg)
     uint32_t buzz_start_tick = 0u;
     ecu_discrete_filter_t tsal_filter = {0};
     ecu_discrete_filter_t motor_ok_filter = {0};
+    ecu_persistent_fault_t rtd_hold = {0};
 
     ecu_discrete_filter_init(&tsal_filter);
     ecu_discrete_filter_init(&motor_ok_filter);
@@ -67,35 +68,41 @@ void rtd_task_fn(void *arg)
         const bool mtr_ok_raw = (HAL_GPIO_ReadPin(MTR_Ok_GPIO_Port, MTR_Ok_Pin) == GPIO_PIN_SET);
         const bool tsal_decoded = ECU_TSAL_ACTIVE_HIGH ? tsal_raw : !tsal_raw;
         const bool motor_ok_decoded = ECU_MTR_OK_ACTIVE_LOW ? !mtr_ok_raw : mtr_ok_raw;
-        /* Loss is immediate; assertion requires three consecutive 50 Hz
-         * samples so startup/glitch edges cannot arm RTD. */
+        /* Three consecutive 50 Hz samples either way, so a glitch can neither
+         * arm nor drop ready-to-drive. */
         data->tsal = !ecu_discrete_fault_update(&tsal_filter,
                                                  !tsal_decoded,
+                                                 ECU_RTD_ASSERT_SAMPLES,
                                                  3u);
         data->rtd_button = ECU_RTD_BUTTON_ACTIVE_LOW ? !button_raw : button_raw;
         data->cascadia_ok = !ecu_discrete_fault_update(&motor_ok_filter,
                                                         !motor_ok_decoded,
+                                                        ECU_RTD_ASSERT_SAMPLES,
                                                         3u);
 
+        const ecu_fault_inputs_t faults = {
+            .hard_fault = data->hard_fault,
+            .apps_fault = data->apps_fault,
+            .bse_fault = data->bse_fault,
+            .bppc_fault = data->bppc_fault,
+            .ams_fault = data->ams_fault,
+            .canbus_fault = data->canbus_fault,
+            .canbus_rx_fault = data->canbus_rx_fault,
+            .canbus_tx_fault = data->canbus_tx_fault,
+            .imd_fail = data->imd_fail,
+            .bms_fail = data->bms_fail,
+            .bspd_fail = data->bspd_fail,
+            .cm200_fault = data->cm200_fault,
+        };
         const ecu_rtd_inputs_t inputs = {
             .tsal = data->tsal,
             .rtd_button = data->rtd_button,
             .cascadia_ok = data->cascadia_ok,
             .brakelight = data->brakelight,
-            .faults = {
-                .hard_fault = data->hard_fault,
-                .apps_fault = data->apps_fault,
-                .bse_fault = data->bse_fault,
-                .bppc_fault = data->bppc_fault,
-                .ams_fault = data->ams_fault,
-                .canbus_fault = data->canbus_fault,
-                .canbus_rx_fault = data->canbus_rx_fault,
-                .canbus_tx_fault = data->canbus_tx_fault,
-                .imd_fail = data->imd_fail,
-                .bms_fail = data->bms_fail,
-                .bspd_fail = data->bspd_fail,
-                .cm200_fault = (data->cm200_fault || !data->cm200_ready),
-            },
+            .faults = ecu_rtd_hold_faults(&rtd_hold, &faults,
+                                          !data->cm200_ready,
+                                          data->rtd_mode == RTD_ENABLED,
+                                          entry),
         };
 
         const ecu_rtd_step_t step = ecu_rtd_step(data->rtd_mode, buzz_start_tick, &inputs, entry);

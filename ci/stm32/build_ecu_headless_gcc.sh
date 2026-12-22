@@ -90,13 +90,30 @@ if [[ "$ECU_AMS_SEGMENT_COUNT" == 5 ]]; then
 fi
 echo "Build artifacts: $BUILD_DIR"
 
+# USB bootloader layout: application at 0x08020200, updated by Tools/derflash.py.
+ECU_USB_BOOT="${ECU_USB_BOOT:-0}"
+boot_flags=()
+case "$ECU_USB_BOOT" in
+  0) linker_script="$ROOT_DIR/STM32F767ZITX_FLASH.ld" ;;
+  1) linker_script="$ROOT_DIR/STM32F767ZITX_FLASH_BOOT.ld"
+     boot_flags=(-DECU_USB_BOOT=1 -DFAST_CODE_ITCM -DUSER_VECT_TAB_ADDRESS -DVECT_TAB_OFFSET=0x20200U) ;;
+  *) echo "ECU_USB_BOOT must be 0 or 1" >&2; exit 2 ;;
+esac
+
+# -O2 by default; ECU_OPT=0 for stepping through code. Floating-point results stay
+# those of the unoptimized build (no fused multiply-add).
+ECU_OPT="${ECU_OPT:-2}"
+[[ "$ECU_OPT" =~ ^[0-3sg]$ ]] || { echo "ECU_OPT must be 0, 1, 2, 3, s or g" >&2; exit 2; }
+
 CFLAGS=(
   -mcpu=cortex-m7
   -mthumb
   -mfpu=fpv5-d16
   -mfloat-abi=hard
   -std=gnu11
-  -O0
+  "-O$ECU_OPT"
+  -ffp-contract=off
+  -fno-strict-aliasing
   -g3
   -ffunction-sections
   -fdata-sections
@@ -117,6 +134,7 @@ CFLAGS=(
   "-DECU_AMS_POWER_CLAMP_VALIDATED=${ECU_AMS_POWER_CLAMP_VALIDATED}"
   "-DECU_WHEELS_UP_CHARACTERIZATION=${ECU_WHEELS_UP_CHARACTERIZATION}"
   "${wheel_inputs[@]}"
+  "${boot_flags[@]}"
 )
 
 if [[ "$ECU_WHEELS_UP_60S" == 1 ]]; then
@@ -210,7 +228,7 @@ LDFLAGS=(
   -mthumb
   -mfpu=fpv5-d16
   -mfloat-abi=hard
-  -T"$ROOT_DIR/STM32F767ZITX_FLASH.ld"
+  -T"$linker_script"
   -Wl,-Map="$BUILD_DIR/DER26-ECU.map"
   -Wl,--gc-sections
   -specs=nano.specs
@@ -226,6 +244,13 @@ arm-none-eabi-gcc "${OBJECTS[@]}" "${LDFLAGS[@]}" -o "$BUILD_DIR/DER26-ECU.elf"
 arm-none-eabi-size "$BUILD_DIR/DER26-ECU.elf"
 arm-none-eabi-objcopy -O ihex "$BUILD_DIR/DER26-ECU.elf" "$BUILD_DIR/DER26-ECU.hex"
 arm-none-eabi-objcopy -O binary "$BUILD_DIR/DER26-ECU.elf" "$BUILD_DIR/DER26-ECU.bin"
+if [[ "$ECU_USB_BOOT" == 1 ]]; then
+  bash "$ROOT_DIR/ci/stm32/build_ecu_bootloader.sh" "$BUILD_DIR"
+  python3 "$ROOT_DIR/Tools/dfu_pack.py" --board ecu --app "$BUILD_DIR/DER26-ECU.bin" \
+    --boot "$BUILD_DIR/ECU-bootloader.bin" --out "$BUILD_DIR" \
+    --cells "$((ECU_AMS_SEGMENT_COUNT * 15))" --profile "$ECU_BUILD_PROFILE" \
+    --version "$(git -C "$ROOT_DIR" rev-parse --short=10 HEAD 2>/dev/null || echo nogit) $([[ "$ECU_WHEELS_UP_60S" == 1 ]] && echo wheels-up-60s || echo "profile$ECU_BUILD_PROFILE")"
+fi
 arm-none-eabi-objdump -h -S "$BUILD_DIR/DER26-ECU.elf" > "$BUILD_DIR/DER26-ECU.list"
 
 echo "Headless STM32 ARM-GCC build complete."

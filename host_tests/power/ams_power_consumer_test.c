@@ -196,8 +196,34 @@ int main(void)
     CHECK(der26_power_consumer_ingest(&consumer, DER26_POWER_DCL_ID, false,
                                       false, 8u, payload[0], 50u));
     CHECK(!der26_power_consumer_ingest(&consumer, DER26_POWER_CCL_ID, false,
-                                       false, 8u, payload[1], 101u));
+                                       false, 8u, payload[1], 141u));
     CHECK(consumer.counter_error_count == 1u);
+
+    /* One lost frame, then a skipped bundle: authority is held on the last
+     * complete bundle, new limits apply as soon as they are complete, and it
+     * still expires 1000 ms after the last complete bundle. */
+    der26_power_consumer_init(&consumer);
+    make_bundle(1u, payload, valid_flags, valid_flags);
+    ingest_bundle(&consumer, payload, 100u);
+    make_bundle(2u, payload, valid_flags, valid_flags);
+    ingest_bundle(&consumer, payload, 200u);
+    make_bundle(3u, payload, valid_flags, valid_flags);
+    for(uint8_t i = 0u; i < 3u; i++)
+        CHECK(der26_power_consumer_ingest(&consumer, (uint16_t)(DER26_POWER_DCL_ID + i),
+                                          false, false, 8u, payload[i], 300u + i));
+    CHECK(der26_power_consumer_get_immediate_authority(&consumer, 399u, &authority));
+    CHECK(authority.counter == 2u);
+    make_bundle(5u, payload, valid_flags, valid_flags);
+    ingest_bundle(&consumer, payload, 500u);
+    CHECK(der26_power_consumer_get_immediate_authority(&consumer, 504u, &authority));
+    CHECK(authority.counter == 5u);
+    CHECK(der26_power_consumer_get_immediate_authority(&consumer, 1500u, &authority));
+    CHECK(!der26_power_consumer_get_immediate_authority(&consumer, 1504u, &authority));
+    /* After expiry two bundles in a row are needed again. */
+    make_bundle(8u, payload, valid_flags, valid_flags);
+    ingest_bundle(&consumer, payload, 1600u);
+    CHECK(!der26_power_consumer_get_immediate_authority(&consumer, 1604u, &authority));
+    der26_power_consumer_init(&consumer);
 
     /* Two coherent bundles are required before scalar authority is exposed. */
     make_bundle(1u, payload, valid_flags, valid_flags);
@@ -348,8 +374,8 @@ int main(void)
      * metadata outside the same-cycle skew window is rejected. */
     make_strategy(2u, advisory);
     CHECK(der26_power_consumer_ingest(&consumer, DER26_POWER_STRATEGY_ID,
-                                      false, false, 8u, advisory, 260u));
-    CHECK(!der26_power_consumer_get_resource_state(&consumer, 261u,
+                                      false, false, 8u, advisory, 300u));
+    CHECK(!der26_power_consumer_get_resource_state(&consumer, 301u,
                                                     &resource));
 
     /* A newer valid zero-authority bundle immediately overrides the old
@@ -431,10 +457,10 @@ int main(void)
                                                        &authority));
 
     /* Staleness zeroes every getter output. */
-    CHECK(!der26_power_consumer_get_immediate_authority(&consumer, 1200u,
+    CHECK(!der26_power_consumer_get_immediate_authority(&consumer, 1950u,
                                                         &authority));
     CHECK(authority.discharge.current_limit_a == 0.0f);
-    CHECK(!der26_power_consumer_get_feasibility_envelope(&consumer, 1200u,
+    CHECK(!der26_power_consumer_get_feasibility_envelope(&consumer, 1950u,
                                                          &envelope));
     CHECK(envelope.discharge_constant_current_feasible_a[0] == 0.0f);
 

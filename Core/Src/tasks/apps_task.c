@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "ecu_pedal_event.h"
 #include "main.h"
 #include "tasks/apps_task.h"
 #include "ext_drivers/canbus.h"
@@ -66,6 +67,75 @@ TaskHandle_t apps_task_start(app_data_t *data)
     return apps_task_handle;
 }
 
+static bool torque_allowed_now(const app_data_t *data)
+{
+    const ecu_torque_inputs_t torque_inputs = {
+        .cascadia_ok = data->cascadia_ok,
+        .hard_fault = data->hard_fault || data->current_model_residual_fault,
+        .apps_fault = data->apps_fault,
+        .bppc_fault = data->bppc_fault,
+        .bse_fault = data->bse_fault,
+        .ams_fault = data->ams_fault,
+        .canbus_fault = (data->canbus_fault || data->canbus_hw_fault),
+        .canbus_rx_fault = data->canbus_rx_fault,
+        .canbus_tx_fault = data->canbus_tx_fault,
+        .imd_fail = data->imd_fail,
+        .bms_fail = data->bms_fail,
+        .bspd_fail = data->bspd_fail,
+        .cm200_fault = (data->cm200_fault || !data->cm200_ready),
+        .rtd_mode = data->rtd_mode,
+    };
+    return ecu_torque_allowed(&torque_inputs);
+}
+
+static int pedal_percent(const poten_t *apps1, const poten_t *apps2)
+{
+    /* Sensors that disagree: use the one that asks for less until the 90 ms are
+     * over, so a wire that breaks high cannot start the motor. */
+    const bool split = fabsf(apps1->percent - apps2->percent) > (float)PLAUSIBILITY_THRESH;
+    const float percent = 100.0f -
+        (split ? fmaxf(apps1->percent, apps2->percent) : ((apps1->percent + apps2->percent) / 2.0f));
+    const float dead = (float)ECU_PEDAL_DEADBAND_PERCENT;
+    const float scaled = (percent - dead) * 100.0f / (100.0f - dead);
+    return (scaled < 0.0f) ? 0 : (int)scaled;
+}
+
+/* Sleep until the next full cycle. In fast mode, sample the pedal every
+ * ECU_PEDAL_SAMPLE_MS meanwhile and return early when it moved or torque must be
+ * removed. Fault decisions stay in the full cycle: extra samples neither trip
+ * nor hide one, and an out-of-range sample is simply left out of the average. */
+static bool wait_for_cycle(app_data_t *data, uint32_t entry, const ecu_pedal_event_t *last)
+{
+#if ECU_PEDAL_EVENTS
+    poten_t *const apps1 = &data->board.apps1;
+    poten_t *const apps2 = &data->board.apps2;
+    for(uint32_t t = ECU_PEDAL_SAMPLE_MS; t < (1000u / APPS_FREQ); t += ECU_PEDAL_SAMPLE_MS)
+    {
+        osDelayUntil(entry + t);
+        const bool ok =
+            (stm32f767_adc_read_checked(apps1->handle, &apps1->count) == HAL_OK) &&
+            (stm32f767_adc_read_checked(apps2->handle, &apps2->count) == HAL_OK) &&
+            poten_check_failure(apps1->count, APPS1_FAULT_MAX, APPS1_FAULT_MIN) &&
+            poten_check_failure(apps2->count, APPS2_FAULT_MAX, APPS2_FAULT_MIN);
+        if(ok)
+        {
+            apps1->percent = poten_get_percent(apps1);
+            apps2->percent = poten_get_percent(apps2);
+        }
+        if(ecu_pedal_event(last, pedal_percent(apps1, apps2), torque_allowed_now(data),
+                           osKernelGetTickCount() - entry))
+        {
+            return true;
+        }
+    }
+#else
+    (void)data;
+    (void)last;
+#endif
+    osDelayUntil(entry + (1000u / APPS_FREQ));
+    return false;
+}
+
 void apps_task_fn(void *arg)
 {
     app_data_t *data = (app_data_t *)arg;
@@ -80,31 +150,23 @@ void apps_task_fn(void *arg)
     int16_t slew_torque_0p1nm = 0;
     uint8_t disable_unlock_cycles = ECU_CM200_DISABLE_UNLOCK_CYCLES;
     ecu_elapsed_fault_timer_t plausibility_timer = {0};
+    ecu_pedal_event_t last_cycle = {0};
+    uint32_t last_entry = osKernelGetTickCount() - (1000u / APPS_FREQ);
+    uint32_t cut_since = last_entry;
+    bool pedal_release_needed = true;
 
     for(;;)
     {
         const uint32_t entry = osKernelGetTickCount();
         data->apps_heartbeat_tick = entry;
+        const uint32_t cycle_ms = entry - last_entry;
+        last_entry = entry;
+        last_cycle.torque_active = false;
 
         const bool adc_ok =
             (stm32f767_adc_read_checked(apps1->handle, &apps1->count) == HAL_OK) &&
             (stm32f767_adc_read_checked(apps2->handle, &apps2->count) == HAL_OK);
 
-        const float apps1_raw_percent = poten_get_raw_percent(apps1);
-        const float apps2_raw_percent = poten_get_raw_percent(apps2);
-        apps1->percent = poten_get_percent(apps1);
-        apps2->percent = poten_get_percent(apps2);
-
-        float throttle_raw = 100.0f -
-            ((apps1->percent + apps2->percent) / 2.0f);
-        if(throttle_raw < 0.0f)
-        {
-            throttle_raw = 0.0f;
-        }
-        data->throttle = (int)throttle_raw;
-
-        /* T.4.2.5 (2022). Plausibility uses the current samples so the moving
-         * average cannot conceal a sensor split for the permitted interval. */
         const bool apps_range_ok = adc_ok &&
             poten_check_failure(apps1->count,
                                 APPS1_FAULT_MAX,
@@ -112,13 +174,26 @@ void apps_task_fn(void *arg)
             poten_check_failure(apps2->count,
                                 APPS2_FAULT_MAX,
                                 APPS2_FAULT_MIN);
-        const bool apps_split =
-            fabsf(apps1_raw_percent - apps2_raw_percent) >
-            (float)PLAUSIBILITY_THRESH;
-        const bool apps_split_timed_out = ecu_elapsed_fault_timer_update(
-            &plausibility_timer, apps_split, entry,
+        bool apps_split = false;
+        if(apps_range_ok)
+        {
+            /* T.4.2.5 (2022). Plausibility uses the current samples so the moving
+             * average cannot conceal a sensor split for the permitted interval. */
+            apps_split = fabsf(poten_get_raw_percent(apps1) - poten_get_raw_percent(apps2)) >
+                (float)PLAUSIBILITY_THRESH;
+            apps1->percent = poten_get_percent(apps1);
+            apps2->percent = poten_get_percent(apps2);
+            data->throttle = pedal_percent(apps1, apps2);
+        }
+        /* The averages catch up a few samples after a split ends. */
+        data->pedal_unproven = !apps_range_ok || apps_split ||
+            (fabsf(apps1->percent - apps2->percent) > (float)PLAUSIBILITY_THRESH);
+        /* Unreadable, out of range or split: 90 ms, then a fault that cuts
+         * torque. A bad sample never moves the throttle; the last good value
+         * stands until then. */
+        data->apps_fault = ecu_elapsed_fault_timer_update(
+            &plausibility_timer, !apps_range_ok || apps_split, entry,
             ECU_APPS_IMPLAUSIBILITY_LIMIT_MS);
-        data->apps_fault = !apps_range_ok || apps_split_timed_out;
 
         /* Diagnostics only: record the sweep range for characterization. */
         if(adc_ok)
@@ -136,24 +211,22 @@ void apps_task_fn(void *arg)
             if(apps2->count > data->apps2_count_max) data->apps2_count_max = apps2->count;
         }
 
-        const ecu_torque_inputs_t torque_inputs = {
-            .cascadia_ok = data->cascadia_ok,
-            .hard_fault = data->hard_fault || data->current_model_residual_fault,
-            .apps_fault = data->apps_fault,
-            .bppc_fault = data->bppc_fault,
-            .bse_fault = data->bse_fault,
-            .ams_fault = data->ams_fault,
-            .canbus_fault = (data->canbus_fault || data->canbus_hw_fault),
-            .canbus_rx_fault = data->canbus_rx_fault,
-            .canbus_tx_fault = data->canbus_tx_fault,
-            .imd_fail = data->imd_fail,
-            .bms_fail = data->bms_fail,
-            .bspd_fail = data->bspd_fail,
-            .cm200_fault = (data->cm200_fault || !data->cm200_ready),
-            .rtd_mode = data->rtd_mode,
-        };
-
-        const bool torque_allowed = ecu_torque_allowed(&torque_inputs);
+        /* See ECU_PEDAL_RELEASE_AFTER_MS. */
+        const bool torque_ok = torque_allowed_now(data);
+        if((data->throttle < BPPC_APPS_L_THRESH) && !data->pedal_unproven)
+        {
+            pedal_release_needed = false;
+            cut_since = entry;
+        }
+        else if(torque_ok && (data->cm200_command_torque_0p1nm != 0))
+        {
+            cut_since = entry;
+        }
+        else if((uint32_t)(entry - cut_since) >= ECU_PEDAL_RELEASE_AFTER_MS)
+        {
+            pedal_release_needed = true;
+        }
+        const bool torque_allowed = torque_ok && !pedal_release_needed;
         canbus_tx_request_t tx_request;
         memset(&tx_request, 0, sizeof(tx_request));
         tx_request.packet.id = CM_CANBUS_ID;
@@ -162,6 +235,7 @@ void apps_task_fn(void *arg)
         if(!ECU_OUTPUTS_INHIBITED &&
            ecu_cm200_update_unlock(torque_allowed, &disable_unlock_cycles))
         {
+            last_cycle.torque_active = true;
             const int16_t target_torque_0p1nm =
                 (int16_t)((data->throttle * MAXTRQ) / 10);
 
@@ -239,13 +313,10 @@ void apps_task_fn(void *arg)
 #if ECU_WHEELS_UP_CHARACTERIZATION
             const ecu_char_limiter_t char_limiter_snapshot = data->char_limiter;
             const bool char_current_fresh =
-                data->board.ams.current_valid &&
-                data->board.ams.compact_electrical_valid &&
-                data->board.ams.compact_electrical_sane &&
-                !data->board.ams.compact_electrical_stale &&
-                ((uint32_t)(snapshot_ms -
-                            data->board.ams.last_electrical_rx_tick) <=
-                 ECU_CHAR_MAX_MEASUREMENT_AGE_MS);
+                ams_slow_current_fresh(&data->board.ams, snapshot_ms,
+                                       ECU_CHAR_MAX_MEASUREMENT_AGE_MS) ||
+                ams_fast_current_fresh(&data->board.ams, snapshot_ms,
+                                       ECU_CHAR_MAX_FAST_AGE_MS);
 #endif
             taskEXIT_CRITICAL();
 
@@ -256,8 +327,8 @@ void apps_task_fn(void *arg)
             slew_torque_0p1nm = ecu_torque_slew_limit(
                 slew_torque_0p1nm,
                 capability_limited_0p1nm,
-                ECU_TORQUE_RISE_STEP_0P1NM,
-                ECU_TORQUE_FALL_STEP_0P1NM);
+                ecu_pedal_slew_step(ECU_TORQUE_RISE_STEP_0P1NM, cycle_ms),
+                ecu_pedal_slew_step(ECU_TORQUE_FALL_STEP_0P1NM, cycle_ms));
 
             const float zero_confirm_nm =
                 g_ecu_pack_current_calibration.zero_enter_nm;
@@ -466,6 +537,7 @@ void apps_task_fn(void *arg)
             data->canbus_tx_fault = true;
         }
 
-        osDelayUntil(entry + (1000u / APPS_FREQ));
+        last_cycle.commanded_percent = data->throttle;
+        last_cycle.was_event = wait_for_cycle(data, entry, &last_cycle);
     }
 }

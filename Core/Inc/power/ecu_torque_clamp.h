@@ -17,6 +17,8 @@
 #define ECU_CLAMP_MAX_COMMIT_MODEL_CALLS         0u
 #define ECU_CLAMP_CONTROL_PERIOD_US          10000u
 #define ECU_CLAMP_MAX_CONTRACT_AGE_US        10000u
+/* Characterization build: no model behind the command, so allow a late cycle. */
+#define ECU_CHAR_MAX_CONTRACT_AGE_US         30000u
 
 _Static_assert(ECU_CURRENT_MODEL_MAX_TORQUE_CELLS <= 20u,
                "Clamp WCET contract assumes at most 20 torque cells");

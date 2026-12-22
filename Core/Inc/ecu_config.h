@@ -374,7 +374,31 @@
 #define ECU_TSAL_ACTIVE_HIGH          1
 #define ECU_RTD_BUTTON_ACTIVE_LOW     1
 
-/* Faults assert immediately; recovery requires 250 ms of healthy 100 Hz reads. */
+/* A fault input must read bad this many times in a row, so one noise spike on
+ * the wiring does not count. The shutdown circuit itself does not wait for the
+ * ECU. ASSERT is at 100 Hz, RTD_ASSERT (TSAL, MTR_OK) at 50 Hz. */
+#define ECU_DISCRETE_ASSERT_SAMPLES   10u
+#define ECU_RTD_ASSERT_SAMPLES        5u
+/* Any fault cuts torque at once. Ready-to-drive (and with it the AIRs) is lost
+ * only when an AMS, CAN, CM200-feedback, APPS or BSE fault lasts this long. */
+#define ECU_RTD_FAULT_HOLD_MS         2000u
+/* Torque that was cut for this long with the pedal pressed stays off until the
+ * pedal is released, so the motor never starts again by itself. */
+#define ECU_PEDAL_RELEASE_AFTER_MS    500u
+/* The CAN controller does not repeat a frame that lost the bus (automatic
+ * retransmission is off), so the CAN task sends a lost command again, and only
+ * this many lost commands in a row (10 ms each) are a CAN fault. */
+#define ECU_CM200_COMMAND_RESENDS     3u
+#define ECU_CM200_COMMAND_LOST_LIMIT  5u
+/* Pedal travel at rest that counts as released. Above it the pedal is rescaled
+ * to 0-100 %, so a pedal that rests a little off zero neither creeps nor blocks
+ * the pedal-release checks. */
+#define ECU_PEDAL_DEADBAND_PERCENT    8
+/* Brake + throttle must read bad this many 100 Hz samples in a row. */
+#define ECU_BPPC_SAMPLES              5u
+#define ECU_RTD_FAULT_RECOVER_MS      100u
+
+/* Recovery requires 250 ms of healthy 100 Hz reads. */
 #define ECU_DISCRETE_CLEAR_SAMPLES    25u
 
 /* APPS and dual-brake plausibility are evaluated at 100 Hz. Using a 90 ms
@@ -392,6 +416,15 @@
  * rise and 2000 Nm/s fall; a safety fault still commands zero immediately. */
 #define ECU_TORQUE_RISE_STEP_0P1NM     100u
 #define ECU_TORQUE_FALL_STEP_0P1NM     200u
+/* Sample the pedal every 2 ms and command a change at once instead of at the
+ * next 10 ms cycle. The model clamp assumes a 10 ms command period, so only the
+ * characterization build (measured-current limiter) uses this. */
+#ifndef ECU_PEDAL_EVENTS
+#define ECU_PEDAL_EVENTS ECU_WHEELS_UP_CHARACTERIZATION
+#endif
+#if ECU_PEDAL_EVENTS && !ECU_WHEELS_UP_CHARACTERIZATION
+#error "ECU_PEDAL_EVENTS is only reviewed for the characterization build"
+#endif
 #define ECU_CM200_POWER_SEQUENCE_DELAY_MS 3000u
 /* Minimum time the CM200 stays unpowered before a new power-up sequence. */
 /* Fault classes (see error_task.c):
@@ -406,10 +439,10 @@
 #define ECU_CM200_POWER_ON_SOFT_FAULTS 0
 #endif
 #ifndef ECU_SDC_SOFT_FAULT_PERSIST_MS
-#define ECU_SDC_SOFT_FAULT_PERSIST_MS 1000u
+#define ECU_SDC_SOFT_FAULT_PERSIST_MS 2000u
 #endif
 #ifndef ECU_SDC_SOFT_FAULT_RECOVER_MS
-#define ECU_SDC_SOFT_FAULT_RECOVER_MS 250u
+#define ECU_SDC_SOFT_FAULT_RECOVER_MS 100u
 #endif
 #ifndef ECU_SDC_ON_PEDAL_FAULTS
 #define ECU_SDC_ON_PEDAL_FAULTS 0
@@ -426,7 +459,7 @@
  * period so a late nonzero command is converted to zero before publication. */
 #define ECU_TORQUE_CLAMP_SOFT_BUDGET_US 3000u
 #define ECU_TORQUE_CLAMP_HARD_BUDGET_US 8000u
-#define ECU_TORQUE_CLAMP_OVERRUN_TRIP_COUNT 2u
+#define ECU_TORQUE_CLAMP_OVERRUN_TRIP_COUNT 20u
 
 #if (ECU_TORQUE_CLAMP_SOFT_BUDGET_US >= ECU_TORQUE_CLAMP_HARD_BUDGET_US)
 #error "Torque-clamp soft WCET budget must be below the hard budget"

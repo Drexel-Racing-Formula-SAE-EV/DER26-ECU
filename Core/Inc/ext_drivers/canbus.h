@@ -39,7 +39,7 @@
  * longer than one 100-ms AMS protected bundle period. */
 #define CANBUS_RX_FAULT_HOLD_MS 200u
 #define CANBUS_CM200_TX_COMPLETE_TIMEOUT_MS 4u
-#define CANBUS_TX_ABORT_RECONCILE_MS 2u
+#define CANBUS_TX_ABORT_RECONCILE_MS 10u /* expiry stops all ECU sending until reset */
 
 typedef struct {
     uint32_t id;
@@ -73,6 +73,8 @@ typedef struct {
     volatile uint32_t feedback_pending;
     volatile uint32_t feedback_completed;
     volatile uint32_t feedback_failed;
+    volatile uint32_t link_pending; /* mailbox carrying an AMS CLI frame */
+    volatile bool link_sent;
     volatile uint32_t commit_rejections;
     volatile uint32_t last_rejection_tick;
     volatile uint32_t last_rejection_reason;
@@ -96,6 +98,7 @@ typedef struct {
      * enqueued because the physical outcome / CM200 rolling counter is
      * unknowable to the caller.  Cleared only by device reinitialization. */
     volatile bool tx_outcome_uncertain_latched;
+    volatile uint32_t tx_resend_count;
     /* Frames parsed successfully from FIFO0 (protected AMS + CM200 only). */
     volatile uint32_t rx0_accepted_count;
     /* FIFO1 (passive AMS detail range) frames drained. */

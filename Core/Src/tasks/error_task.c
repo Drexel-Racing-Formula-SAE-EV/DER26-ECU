@@ -9,6 +9,7 @@
  *
  */
 
+#include "dfu/ecu_dfu.h"
 #include "main.h"
 #include "tasks/error_task.h"
 #include "ecu_config.h"
@@ -72,14 +73,9 @@ void error_task_fn(void *arg)
     ecu_discrete_filter_init(&mtr_fault_filter);
     ecu_cm200_supervisor_init(&cm200_supervisor);
 
-    /* The minimum off time protects a CM200 that may still be powered when
-     * the ECU resets (pin/software/watchdog/brown-out). After a power-on
-     * reset the whole LV bus, CM200 included, was off: start the sequence
-     * at once instead of waiting another ECU_CM200_MIN_OFF_MS. */
-    if((data->reset_cause & RCC_CSR_PORRSTF) != 0u)
-    {
-        cascadia_off_tick = supervisor_start_tick - ECU_CM200_MIN_OFF_MS;
-    }
+    /* cascadia_off_tick stays 0: every boot, whatever the reset cause, holds
+     * the CM200 off for ECU_CM200_MIN_OFF_MS. The ECU's own power-on flag
+     * does not say how long the CM200 has been off (quick LV off/on). */
 
     for(;;)
     {
@@ -137,33 +133,37 @@ void error_task_fn(void *arg)
         if((uint32_t)(entry - supervisor_start_tick) >= 1000u)
         {
             data->task_heartbeat_fault =
-                ecu_heartbeat_expired(data->apps_heartbeat_tick, entry, 250u) ||
-                ecu_heartbeat_expired(data->bse_heartbeat_tick, entry, 250u) ||
-                ecu_heartbeat_expired(data->bppc_heartbeat_tick, entry, 250u) ||
-                ecu_heartbeat_expired(data->rtd_heartbeat_tick, entry, 250u) ||
-                ecu_heartbeat_expired(data->can_heartbeat_tick, entry, 250u) ||
-                ecu_heartbeat_expired(data->cool_heartbeat_tick, entry, 750u);
+                ecu_heartbeat_expired(data->apps_heartbeat_tick, entry, 500u) ||
+                ecu_heartbeat_expired(data->bse_heartbeat_tick, entry, 500u) ||
+                ecu_heartbeat_expired(data->bppc_heartbeat_tick, entry, 500u) ||
+                ecu_heartbeat_expired(data->rtd_heartbeat_tick, entry, 500u) ||
+                ecu_heartbeat_expired(data->can_heartbeat_tick, entry, 500u) ||
+                ecu_heartbeat_expired(data->cool_heartbeat_tick, entry, 1500u);
         }
         data->canbus_fault = (data->canbus_rx_fault || data->canbus_tx_fault || data->canbus_hw_fault);
 
         raw_high = (HAL_GPIO_ReadPin(MTR_Fault_GPIO_Port, MTR_Fault_Pin) == GPIO_PIN_SET);
         data->cascadia_error = ecu_discrete_fault_update(&mtr_fault_filter,
                                                          ECU_MTR_FAULT_ACTIVE_HIGH ? raw_high : !raw_high,
+                                                         ECU_DISCRETE_ASSERT_SAMPLES,
                                                          ECU_DISCRETE_CLEAR_SAMPLES);
 
         raw_high = (HAL_GPIO_ReadPin(IMD_Fail_GPIO_Port, IMD_Fail_Pin) == GPIO_PIN_SET);
 		data->imd_fail = ecu_discrete_fault_update(&imd_filter,
                                                     ECU_IMD_FAIL_ACTIVE_HIGH ? raw_high : !raw_high,
+                                                    ECU_DISCRETE_ASSERT_SAMPLES,
                                                     ECU_DISCRETE_CLEAR_SAMPLES);
 
         raw_high = (HAL_GPIO_ReadPin(BMS_Fail_GPIO_Port, BMS_Fail_Pin) == GPIO_PIN_SET);
 		data->bms_fail = ecu_discrete_fault_update(&bms_filter,
                                                     ECU_BMS_FAIL_ACTIVE_HIGH ? raw_high : !raw_high,
+                                                    ECU_DISCRETE_ASSERT_SAMPLES,
                                                     ECU_DISCRETE_CLEAR_SAMPLES);
 
         data->bspd_ok_raw = (HAL_GPIO_ReadPin(BSPD_OK_GPIO_Port, BSPD_OK_Pin) == GPIO_PIN_SET);
 		data->bspd_fail = ecu_discrete_fault_update(&bspd_filter,
                                                      ecu_bspd_raw_is_fault(data->bspd_ok_raw),
+                                                     ECU_DISCRETE_ASSERT_SAMPLES,
                                                      ECU_DISCRETE_CLEAR_SAMPLES);
 
 		if(!data->tsal && !data->imd_fail && !data->bms_fail && !data->bspd_fail) set_ssa(100);
@@ -329,6 +329,7 @@ void error_task_fn(void *arg)
         {
             ecu_watchdog_refresh();
         }
+        ecu_dfu_poll(data);
         osDelayUntil(entry + (1000 / ERR_FREQ));
     }
 }

@@ -51,7 +51,8 @@ if "pressure_sensor_check_failure" in bse_text:
     errors.append("BSE task must use the correctly named pressure_sensor_in_range helper")
 if "pressure_sensor_in_range" not in bse_text:
     errors.append("BSE task lost pressure sensor range plausibility checks")
-if bse_text.count("data->brake = 0;") < 2:
+if (bse_text.count("note_bad_sample(data, &plausibility_timer, entry);") < 3 or
+        "data->brake = 0;" not in bse_text):
     errors.append("BSE ADC/mutex failure paths must invalidate stale brake telemetry")
 
 if len(list(task_dir.glob("*_task.c"))) != len(expected):

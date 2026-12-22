@@ -9,6 +9,9 @@
 *
 */
 
+#include "dfu/ecu_ams_flash.h"
+#include "dfu/ecu_ams_link.h"
+#include "dfu/ecu_dfu.h"
 #include "tasks/cli_task.h"
 #include "main.h"
 #include <string.h>
@@ -57,6 +60,9 @@ int ssa(int argc, char *argv[]);
 int sd(int argc, char *argv[]);
 int sdcard(int argc, char *argv[]);
 int log_cmd(int argc, char *argv[]);
+int dfu_cmd(int argc, char *argv[]);
+
+static bool s_ams_session; /* every line typed goes to the AMS until `exit` */
 
 static bool cli_parse_int_range(const char *arg, int min_value, int max_value, int *value_out)
 {
@@ -158,7 +164,8 @@ command_t cmds[] =
 	{"id", &id, "identifies system"},
 	{"ver", &id, "firmware version, build profile, and output lock"},
 	{"status", &get_status, "critical ECU state and output summary"},
-	{"ams", &get_ams_status, "AMS compact-frame safety status; 'ams why' = BMS_OK blockers"},
+	{"ams", &get_ams_status, "AMS status: ams [why|fw|cli [command]|image|flash|rescue|rollback]"},
+	{"dfu", &dfu_cmd, "ECU update over USB (Tools/derflash.py): dfu [id]"},
 	{"can", &get_can_status, "CAN error and CM200 counter status"},
 	{"cm200", &get_cm200_status, "CM200 broadcasts, freshness, faults, and command integrity"},
 	{"tasks", &get_task_status, "task stack high-water marks in words"},
@@ -228,6 +235,21 @@ void cli_task_fn(void *arg)
 			cli->msg_pending = false;
 			taskEXIT_CRITICAL();
 			buf[len] = '\0';
+			if(s_ams_session)
+			{
+				if(!strcmp(buf, "exit"))
+				{
+					s_ams_session = false;
+					cli_printline(cli, "Back on the ECU CLI.");
+				}
+				else
+				{
+					(void)ecu_ams_cli(cli, buf);
+				}
+				cli->msg_proc++;
+				osDelayUntil(entry + (1000 / CLI_FREQ));
+				continue;
+			}
 			n = tokenize(buf, tokens, MAXTOKS, " \t");
 			ret = cli_handle_cmd(n, tokens);
 			data->cli_fault = ret;
@@ -395,6 +417,7 @@ static int ams_why(const ams_t *a)
 	{
 		cli_printline(cli, "AMS why: no AMS heartbeat (0x690) received yet");
 		cli_printline(cli, "  check AMS power, CAN wiring/termination, 1 Mbit/s on both");
+		ecu_ams_fw_print(cli);
 		return 0;
 	}
 	snprintf(outline, CLI_LINESZ,
@@ -530,6 +553,7 @@ static int ams_why(const ams_t *a)
 		}
 	}
 
+	ecu_ams_fw_print(cli);
 	if(ams_why_blockers == 0u)
 	{
 		cli_printline(cli, AMS_WHY_BIT(a->diag_hb_flags, 0) ?
@@ -546,6 +570,11 @@ static int ams_why(const ams_t *a)
 	return 0;
 }
 
+int dfu_cmd(int argc, char *argv[])
+{
+	return ecu_dfu_cmd(data, argc, argv);
+}
+
 int get_ams_status(int argc, char *argv[])
 {
 	ams_t snap;
@@ -555,6 +584,54 @@ int get_ams_status(int argc, char *argv[])
 	if((argc == 2) && !strcmp(argv[1], "why"))
 	{
 		return ams_why(&snap);
+	}
+	if((argc == 2) && !strcmp(argv[1], "image"))
+	{
+		return ecu_ams_image_print(cli);
+	}
+	if((argc >= 2) && !strcmp(argv[1], "flash"))
+	{
+		if(!ecu_ams_flash_agreed(cli, (argc == 3) && !strcmp(argv[2], "yes")))
+		{
+			return 0;
+		}
+		return ecu_ams_flash(data, ECU_AMS_FLASH_STORED);
+	}
+	if((argc == 2) && !strcmp(argv[1], "rescue"))
+	{
+		return ecu_ams_flash(data, ECU_AMS_FLASH_RESCUE);
+	}
+	if((argc == 2) && !strcmp(argv[1], "rollback"))
+	{
+		return ecu_ams_flash(data, ECU_AMS_FLASH_ROLLBACK);
+	}
+	if((argc == 2) && !strcmp(argv[1], "usb"))
+	{
+		return ecu_ams_flash(data, ECU_AMS_FLASH_USB);
+	}
+	if((argc == 2) && !strcmp(argv[1], "fw"))
+	{
+		ecu_ams_fw_print(cli);
+		return 0;
+	}
+	if((argc >= 2) && !strcmp(argv[1], "cli"))
+	{
+		static char line[CLI_LINESZ];
+		size_t used = 0u;
+		if(argc == 2)
+		{
+			s_ams_session = true;
+			cli_printline(cli, "Now talking to the AMS. Type `exit` to come back.");
+			return 0;
+		}
+		line[0] = '\0';
+		for(int i = 2; i < argc; i++)
+		{
+			used += (size_t)snprintf(&line[used], sizeof(line) - used, "%s%s",
+			                         (i == 2) ? "" : " ", argv[i]);
+			if(used >= sizeof(line)) return 1;
+		}
+		return ecu_ams_cli(cli, line);
 	}
 	(void)argv;
 
@@ -1098,6 +1175,9 @@ int char_cmd(int argc, char *argv[])
 	const bool auth_valid = ams_get_immediate_power_authority(&data->board.ams, now, &auth);
 	const uint32_t age = (uint32_t)(now - data->board.ams.last_electrical_rx_tick);
 	const int16_t meas = data->board.ams.pack_current_0p1a;
+	const int16_t fast = data->board.ams.fast_current_0p1a;
+	const uint32_t fast_rx = data->board.ams.fast_current_rx_count;
+	const uint32_t fast_age = (uint32_t)(now - data->board.ams.last_fast_current_rx_tick);
 	const int16_t cmd = data->cm200_command_torque_0p1nm;
 	const int16_t tgt = data->cm200_target_torque_0p1nm;
 	taskEXIT_CRITICAL();
@@ -1115,12 +1195,30 @@ int char_cmd(int argc, char *argv[])
 	         (unsigned)auth.discharge.authorized,
 	         (double)(eff * ECU_CHAR_BACKOFF_FRACTION));
 	cli_printline(cli, outline);
+	if(fast_rx == 0u)
+	{
+		cli_printline(cli, "CHAR fast current (0x68C): none, AMS older than r12; using the 100 ms average");
+	}
+	else
+	{
+		snprintf(outline, CLI_LINESZ, "CHAR fast I:%.1fA age:%lums rx:%lu %s",
+		         (double)fast * 0.1, (unsigned long)fast_age,
+		         (unsigned long)fast_rx,
+		         l.using_fast ? "in use" : "NOT in use, on the 100 ms average");
+		cli_printline(cli, outline);
+	}
+	snprintf(outline, CLI_LINESZ, "CHAR commands sent:%lu lost on the bus:%lu resent:%lu",
+	         (unsigned long)data->board.canbus.tx_complete_count,
+	         (unsigned long)data->board.canbus.tx_abort_count,
+	         (unsigned long)data->board.canbus.tx_resend_count);
+	cli_printline(cli, outline);
 	snprintf(outline, CLI_LINESZ,
-	         "CHAR trip:%u reason:%s trips:%lu backoffs:%lu over:%u (reset ECU to clear trip)",
+	         "CHAR trip:%u reason:%s trips:%lu lost:%lu backoffs:%lu over:%lums (reset ECU to clear trip)",
 	         (unsigned)l.fault_latched,
 	         ((unsigned)l.fault_reason < 4u) ? reasons[l.fault_reason] : "?",
-	         (unsigned long)l.trip_count, (unsigned long)l.backoff_count,
-	         (unsigned)l.over_limit_count);
+	         (unsigned long)l.trip_count, (unsigned long)l.lost_count,
+	         (unsigned long)l.backoff_count,
+	         (unsigned long)l.over_limit_ms);
 	cli_printline(cli, outline);
 #else
 	cli_printline(cli, "not a characterization build (ECU_WHEELS_UP_CHARACTERIZATION=0)");

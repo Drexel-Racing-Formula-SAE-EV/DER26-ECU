@@ -158,7 +158,10 @@ static void update_counter_integrity(cm200_t *dev)
 
     exact = (dev->inverter_expected_counter == dev->next_expected_counter);
     one_command_lag = (dev->inverter_expected_counter == dev->last_command_counter);
-    correlated = (exact || one_command_lag);
+    const bool pending_seen = dev->command_pending &&
+        (dev->inverter_expected_counter ==
+         (uint8_t)((dev->pending_command_counter + 1u) & 0x0Fu));
+    correlated = (exact || one_command_lag || pending_seen);
 
     if(correlated)
     {
@@ -203,11 +206,22 @@ static void update_torque_echo_integrity(cm200_t *dev)
         return;
     }
 
+    if(dev->command_tx_stale)
+    {
+        /* No command got out for CM200_COMMAND_STALE_TIMEOUT_MS: the inverter
+         * drops to zero by itself, which is not a wrong answer. Torque is off. */
+        dev->torque_echo_mismatch_count = 0u;
+        return;
+    }
+
     current_match = (dev->commanded_torque_0p1nm == dev->last_command_torque_0p1nm);
     previous_match = (dev->have_previous_command_tx &&
                       (dev->commanded_torque_0p1nm == dev->previous_command_torque_0p1nm));
 
-    if(current_match || (dev->torque_echo_synced && previous_match))
+    const bool pending_match = dev->command_pending &&
+        (dev->commanded_torque_0p1nm == dev->pending_command_torque_0p1nm);
+
+    if(current_match || (dev->torque_echo_synced && (previous_match || pending_match)))
     {
         dev->torque_echo_synced = true;
         dev->torque_echo_mismatch_count = 0u;
@@ -449,6 +463,16 @@ void cm200_update_stale(cm200_t *dev, uint32_t now_ms)
 
     dev->command_tx_stale = (!dev->have_command_tx ||
         ((uint32_t)(now_ms - dev->last_command_tx_tick) > CM200_COMMAND_STALE_TIMEOUT_MS));
+}
+
+void cm200_note_command_pending(cm200_t *dev, bool pending, uint8_t counter, int16_t torque_0p1nm)
+{
+    if(dev != NULL)
+    {
+        dev->command_pending = pending;
+        dev->pending_command_counter = counter;
+        dev->pending_command_torque_0p1nm = torque_0p1nm;
+    }
 }
 
 void cm200_note_command_tx(cm200_t *dev,

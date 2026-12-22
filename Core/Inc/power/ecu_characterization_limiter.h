@@ -6,10 +6,15 @@
  * replaces the model-based torque clamp and residual monitor with:
  *
  *   - a fixed motoring-only torque ceiling (no regen);
- *   - a measured-current limiter on AMS 0x681 pack current, targeting
- *     min(ECU_CHAR_CURRENT_LIMIT_A, AMS DCL);
- *   - a latched hard trip when |measured current| exceeds that limit, or when
- *     current data is invalid/stale while torque is active.
+ *   - a measured-current limiter on AMS pack current, targeting
+ *     min(ECU_CHAR_CURRENT_LIMIT_A, AMS DCL). It follows 0x68C (every 20 ms)
+ *     and falls back to 0x681 (100 ms average) when 0x68C is missing;
+ *   - a latched hard trip when |measured current| exceeds that limit for
+ *     300 ms: three 0x681 averages or fifteen 0x68C samples in a row. Torque
+ *     is cut at 500 Nm/s from the first sample over, so a trip means that
+ *     current stayed high after the torque was already gone;
+ *   - zero torque while neither message is usable. This is not latched: when
+ *     current data returns, torque ramps up again from zero;
  *
  * The latched fault is reported through current_model_residual_fault, so the
  * existing hard-fault, error-task and commit paths remove torque unchanged.
@@ -23,17 +28,25 @@
 
 /* Limiter begins backing off torque at this fraction of the active limit. */
 #define ECU_CHAR_BACKOFF_FRACTION       0.80f
-/* Torque-limit change per accepted current sample. */
-#define ECU_CHAR_LIMIT_STEP_UP_NM       2.0f   /* 20 Nm/s at 10 Hz */
-#define ECU_CHAR_LIMIT_STEP_DOWN_NM     10.0f
+/* Torque-limit rates. Each sample moves the limit by rate x its period. */
+#define ECU_CHAR_LIMIT_RATE_UP_NM_S     20.0f
+#define ECU_CHAR_LIMIT_RATE_DOWN_NM_S   100.0f
+/* Over the limit but not yet for ECU_CHAR_TRIP_TIME_MS. */
+#define ECU_CHAR_LIMIT_RATE_OVER_NM_S   500.0f
+#define ECU_CHAR_SLOW_PERIOD_MS         100u
+#define ECU_CHAR_FAST_PERIOD_MS         20u
 /* Anti-windup: the limit may lead the committed torque by at most this. */
 #define ECU_CHAR_LIMIT_HEADROOM_NM      10.0f
-/* Consecutive over-limit samples before the hard trip latches. One sample:
- * at the 10 Hz 0x681 rate a second sample would add 100 ms of exposure. */
-#define ECU_CHAR_TRIP_SAMPLES           1u
+/* A cut shorter than this resumes at the earlier limit instead of ramping up
+ * from zero again. */
+#define ECU_CHAR_RESUME_MS              500u
+/* Continuous time over the limit before the hard trip latches. */
+#define ECU_CHAR_TRIP_TIME_MS           300u
 /* Maximum age of the current sample used for nonzero torque. 0x681 is a
- * 10 Hz frame: one period plus the measured 49 ms worst protected latency. */
-#define ECU_CHAR_MAX_MEASUREMENT_AGE_MS 150u
+ * 10 Hz frame: three periods plus the measured 49 ms worst protected latency. */
+#define ECU_CHAR_MAX_MEASUREMENT_AGE_MS 400u
+/* 0x68C older than this (four in a row lost) hands over to 0x681. */
+#define ECU_CHAR_MAX_FAST_AGE_MS        100u
 
 typedef enum
 {
@@ -49,9 +62,17 @@ typedef struct
     float last_measured_a;
     uint32_t last_sample_tick_ms;
     uint32_t last_sequence;
-    uint16_t over_limit_count;
+    uint32_t last_fast_sequence;
+    uint32_t over_limit_ms;
+    uint32_t slow_over_limit_ms;    /* the same on 0x681 averages */
+    bool using_fast;
+    bool fast_seen;
     uint32_t backoff_count;
     uint32_t trip_count;
+    uint32_t lost_count;            /* times torque was cut for lost data */
+    bool data_lost;
+    float last_torque_nm;           /* highest in the last ECU_CHAR_RESUME_MS */
+    uint32_t last_torque_ms;
     ecu_char_fault_t fault_reason;
     bool sample_seen;
     bool fault_latched;
@@ -68,6 +89,10 @@ typedef struct
     uint32_t sample_sequence;
     uint32_t now_ms;
     bool measurement_valid;
+    float fast_current_a;           /* 0x68C */
+    uint32_t fast_sequence;
+    uint32_t fast_tick_ms;
+    bool fast_valid;
     bool authority_valid;
     bool discharge_authorized;
 } ecu_char_monitor_input_t;

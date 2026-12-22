@@ -28,14 +28,14 @@
 #define CM200_TORQUE_CAP_CAN_ID     0x0B1u
 
 /* Default broadcasts are 100 Hz (fast) and 10 Hz (slow).  These limits allow
- * scheduling jitter and occasional arbitration while still failing well before
- * the CM200 command watchdog's configurable 500 ms maximum. */
-#define CM200_FAST_STALE_TIMEOUT_MS       250u
-#define CM200_SLOW_STALE_TIMEOUT_MS       750u
+ * scheduling jitter and lost frames while still failing before the CM200
+ * command watchdog's configurable 500 ms maximum. */
+#define CM200_FAST_STALE_TIMEOUT_MS       400u
+#define CM200_SLOW_STALE_TIMEOUT_MS      1500u
 #define CM200_FIRMWARE_STALE_TIMEOUT_MS  2000u
-#define CM200_COMMAND_STALE_TIMEOUT_MS    100u
-#define CM200_INTEGRITY_MISMATCH_LIMIT      3u
-#define CM200_TIMER_REPEAT_LIMIT             5u
+#define CM200_COMMAND_STALE_TIMEOUT_MS    250u
+#define CM200_INTEGRITY_MISMATCH_LIMIT     10u
+#define CM200_TIMER_REPEAT_LIMIT            20u
 
 typedef enum
 {
@@ -143,6 +143,11 @@ typedef struct
     /* Command/broadcast integrity correlation. */
     bool have_command_tx;
     bool have_previous_command_tx;
+    /* Handed to the CAN controller, completion not yet noted by the CAN task.
+     * The inverter can answer it first. */
+    bool command_pending;
+    uint8_t pending_command_counter;
+    int16_t pending_command_torque_0p1nm;
     uint8_t last_command_counter;
     uint8_t next_expected_counter;
     int16_t last_command_torque_0p1nm;
@@ -175,6 +180,7 @@ bool cm200_parse_can_frame(cm200_t *dev,
                            const uint8_t *data,
                            uint32_t now_ms);
 void cm200_update_stale(cm200_t *dev, uint32_t now_ms);
+void cm200_note_command_pending(cm200_t *dev, bool pending, uint8_t counter, int16_t torque_0p1nm);
 void cm200_note_command_tx(cm200_t *dev,
                            uint8_t rolling_counter,
                            bool enabled,

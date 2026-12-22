@@ -43,6 +43,20 @@ TaskHandle_t bse_task_start(app_data_t *data)
     return bse_task_handle;
 }
 
+/* An unreadable or out-of-range sample gets the same 90 ms as a sensor split.
+ * The last good brake value stands until then; after that it reads zero, the
+ * brake light comes on and the fault cuts torque. */
+static void note_bad_sample(app_data_t *data, ecu_elapsed_fault_timer_t *timer,
+                            uint32_t now)
+{
+    if(ecu_elapsed_fault_timer_update(timer, true, now, ECU_BSE_IMPLAUSIBILITY_LIMIT_MS))
+    {
+        data->bse_fault = true;
+        data->brake = 0;
+        set_brakelight(true);
+    }
+}
+
 void bse_task_fn(void *arg)
 {
     app_data_t *data = (app_data_t *)arg;
@@ -74,22 +88,14 @@ void bse_task_fn(void *arg)
             osMutexRelease(data->board.stm32f767.adc3_mutex);
             if(!adc_ok)
             {
-                data->bse_fault = true;
-                /* Do not publish the last good brake percentage during an
-                 * ADC fault. bse_fault remains the validity/torque gate. */
-                data->brake = 0;
-                set_brakelight(true);
+                note_bad_sample(data, &plausibility_timer, entry);
                 osDelayUntil(entry + (1000 / BSE_FREQ));
                 continue;
             }
         }
         else
         {
-            data->bse_fault = true;
-            /* A mutex timeout is an invalid sample, not permission to keep
-             * replaying stale brake telemetry into BPPC/logging. */
-            data->brake = 0;
-            set_brakelight(true);
+            note_bad_sample(data, &plausibility_timer, entry);
             osDelayUntil(entry + (1000 / BSE_FREQ));
             continue;
         }
@@ -110,6 +116,13 @@ void bse_task_fn(void *arg)
         bse_range_ok = (pressure_sensor_in_range(bse1->count, BSE_IMPLAUSIBILITY_MAX, BSE_IMPLAUSIBILITY_MIN) &&
                         pressure_sensor_in_range(bse2->count, BSE_IMPLAUSIBILITY_MAX, BSE_IMPLAUSIBILITY_MIN));
 
+        if(!bse_range_ok)
+        {
+            note_bad_sample(data, &plausibility_timer, entry);
+            osDelayUntil(entry + (1000 / BSE_FREQ));
+            continue;
+        }
+
         bse1->percent = pressure_sensor_get_percent(bse1);
         bse2->percent = pressure_sensor_get_percent(bse2);
 
@@ -120,7 +133,7 @@ void bse_task_fn(void *arg)
         bse_plausible = !ecu_elapsed_fault_timer_update(
             &plausibility_timer, bse_split, entry,
             ECU_BSE_IMPLAUSIBILITY_LIMIT_MS);
-        data->bse_fault = (!bse_range_ok || !bse_plausible);
+        data->bse_fault = !bse_plausible;
 
         brake_raw = (bse1->percent + bse2->percent) / 2.0f;
         data->brake = (int)brake_raw;

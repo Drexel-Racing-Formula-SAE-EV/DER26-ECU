@@ -50,13 +50,14 @@ The ECU validates format/DLC/RTR, protocol version, sequence progression,
 physical plausibility, measurement validity, and freshness. Required compact
 data stale or malformed => battery-dependent torque authority is false.
 
-Freshness deadline: `AMS_COMPACT_STATUS_TIMEOUT_MS` = **300 ms** for `0x680`,
+Freshness deadline: `AMS_COMPACT_STATUS_TIMEOUT_MS` = **1000 ms** for `0x680`,
 `0x681` and `0x682`, per the AMS contract. Only a sequence-advancing `0x680`
-refreshes the heartbeat; a repeated sequence blocks torque immediately and does
-not extend the deadline. `0x683` and legacy telemetry keep the 500-ms
+refreshes the heartbeat; a repeated sequence does
+not extend the deadline. `0x683` and legacy telemetry use the 1000-ms
 `AMS_STALE_TIMEOUT_MS`. The ECU requires valid, sane health data with exactly
-the configured cell and temperature counts. The 300 ms heartbeat deadline
-remains independent of the 500 ms health deadline.
+the configured cell and temperature counts. The 1000 ms heartbeat deadline
+is separate from the health deadline. A skipped counter is only counted;
+the same counter five times in a row is a stuck sender and blocks torque.
 
 The final command check refreshes both AMS and CM200 ages under exclusion.
 Speed, DC voltage, the two clamp temperatures and torque caps have separate
@@ -81,9 +82,10 @@ It does not indicate torque permission.
 | `0x689` | advisory | strategy/resource state |
 | `0x68A` | advisory | binding metadata |
 | `0x68B` | advisory | current-source diagnostics |
+| `0x68C` | optional, wheels-up | pack current every 20 ms: i16 0.1 A big-endian, valid flag, sequence, 4 zeros |
 
-`0x684..0x687` retain ID-bound CRC, common modulo-16 counter, 50-ms maximum
-bundle skew, 250-ms maximum authority age, and two-consecutive-good-bundle
+`0x684..0x687` retain ID-bound CRC, common modulo-16 counter, 90-ms maximum
+bundle skew, 1000-ms maximum authority age, and two-consecutive-good-bundle
 recovery qualification. Optional advisory corruption/absence cannot revoke an
 otherwise valid scalar bundle.
 

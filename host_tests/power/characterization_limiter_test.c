@@ -62,24 +62,32 @@ int main(void)
     /* Back-off above 80 % of the limit (40 A), no trip. */
     in = sample(45.0f, committed, 201u, t += 100u);
     assert(!ecu_char_limiter_update(&l, &in));
-    assert(l.torque_limit_nm <= before - ECU_CHAR_LIMIT_STEP_DOWN_NM + 0.01f);
+    assert(l.torque_limit_nm <= before - 10.0f + 0.01f);
     assert(l.backoff_count == 1u);
 
     /* DCL below 50 A becomes the limit: 35 A > 0.8 * 30 A backs off. */
     in = sample(35.0f, committed, 202u, t += 100u);
-    in.dcl_a = 30.0f;
-    assert(ecu_char_limiter_update(&l, &in));   /* 35 A > 30 A DCL: trip */
+    in.dcl_a = 30.0f;                           /* 35 A > 30 A DCL */
+    const float start_nm = committed;
+    assert(!ecu_char_limiter_update(&l, &in));
+    assert(l.torque_limit_nm <= start_nm - 50.0f + 0.01f);   /* 500 Nm/s */
+    in.sample_sequence = 203u; in.committed_torque_nm = sel(&l, 100.0f);
+    assert(!ecu_char_limiter_update(&l, &in));
+    in.sample_sequence = 204u; in.committed_torque_nm = sel(&l, 100.0f);
+    assert(ecu_char_limiter_update(&l, &in));   /* still over after 300 ms: trip */
     assert(l.fault_reason == ECU_CHAR_FAULT_OVERCURRENT);
     assert(sel(&l, 100.0f) == 0.0f);
 
     /* Latched until reset, even after current returns to normal. */
-    in = sample(0.0f, 0.0f, 203u, t += 100u);
+    in = sample(0.0f, 0.0f, 205u, t += 100u);
     assert(ecu_char_limiter_update(&l, &in));
 
     /* Overcurrent trip at the fixed 50 A limit, sign ignored (regen side). */
     ecu_char_limiter_init(&l);
     in = sample(-50.5f, 20.0f, 1u, 100u);
-    assert(ecu_char_limiter_update(&l, &in));
+    assert(!ecu_char_limiter_update(&l, &in));
+    in.sample_sequence = 2u; assert(!ecu_char_limiter_update(&l, &in));
+    in.sample_sequence = 3u; assert(ecu_char_limiter_update(&l, &in));
     assert(l.fault_reason == ECU_CHAR_FAULT_OVERCURRENT);
 
     /* Exactly at the limit does not trip (strictly greater). */
@@ -87,12 +95,21 @@ int main(void)
     in = sample(50.0f, 20.0f, 1u, 100u);
     assert(!ecu_char_limiter_update(&l, &in));
 
-    /* Stale measurement with torque active: trip. */
+    /* Stale measurement with torque active: zero torque, counted once, no
+     * latch. Torque ramps up from zero when data returns. */
     ecu_char_limiter_init(&l);
     in = sample(10.0f, 20.0f, 1u, 100u);
+    assert(!ecu_char_limiter_update(&l, &in) && (l.torque_limit_nm > 0.0f));
     in.now_ms = 100u + ECU_CHAR_MAX_MEASUREMENT_AGE_MS + 1u;
-    assert(ecu_char_limiter_update(&l, &in));
-    assert(l.fault_reason == ECU_CHAR_FAULT_MEASUREMENT_LOST);
+    assert(!ecu_char_limiter_update(&l, &in) && !ecu_char_limiter_update(&l, &in));
+    /* For ECU_CHAR_RESUME_MS only the selection is zero; then the ramp restarts. */
+    assert((l.torque_limit_nm > 0.0f) && (l.lost_count == 1u) && !l.fault_latched);
+    assert(ecu_char_select_torque(&l, 60.0f, CEIL, 220.0f, true, true, 200.0f, false) == 0.0f);
+    in.committed_torque_nm = 0.0f; in.now_ms += ECU_CHAR_RESUME_MS + 1u;
+    assert(!ecu_char_limiter_update(&l, &in) && (l.torque_limit_nm == 0.0f));
+    in = sample(10.0f, 0.0f, 2u, 2000u);
+    assert(!ecu_char_limiter_update(&l, &in));
+    assert((l.torque_limit_nm > 0.0f) && (l.torque_limit_nm <= 2.01f));
 
     /* Stale measurement at zero torque: no trip, but no torque either. */
     ecu_char_limiter_init(&l);
@@ -119,7 +136,96 @@ int main(void)
     /* Non-finite current is treated as lost measurement. */
     ecu_char_limiter_init(&l);
     in = sample(NAN, 20.0f, 1u, 100u);
-    assert(ecu_char_limiter_update(&l, &in));
+    assert(!ecu_char_limiter_update(&l, &in) && (l.lost_count == 1u));
+
+    /* ---- 0x68C fast current ---- */
+    /* Same ramp rate as 0x681: 20 Nm/s. */
+    ecu_char_limiter_init(&l);
+    committed = 0.0f;
+    in = sample(10.0f, 0.0f, 1u, 1000u);
+    for(uint32_t k = 0u; k < 50u; k++)
+    {
+        in = sample(10.0f, committed, 1u + (k / 5u), 1000u + (k / 5u) * 100u);
+        in.now_ms = 1000u + k * 20u;
+        in.fast_current_a = 10.0f; in.fast_sequence = k + 1u;
+        in.fast_tick_ms = in.now_ms; in.fast_valid = true;
+        assert(!ecu_char_limiter_update(&l, &in));
+        committed = sel(&l, 200.0f);
+    }
+    assert(l.using_fast && (committed > 18.0f) && (committed <= 20.01f));
+
+    /* Each sample over the limit backs off 10 Nm, the fifteenth trips. */
+    ecu_char_limiter_init(&l);
+    l.torque_limit_nm = 108.0f;
+    in = sample(30.0f, 100.0f, 1u, 1000u);
+    in.fast_valid = true; in.fast_current_a = 60.0f;
+    for(uint32_t k = 1u; k <= 15u; k++)
+    {
+        in.sample_tick_ms = 1000u + k * 20u; in.fast_sequence = k; in.now_ms = in.fast_tick_ms = 1000u + k * 20u;
+        const bool tripped = ecu_char_limiter_update(&l, &in);
+        assert(tripped == (k == 15u));
+        if(k == 1u) assert(fabsf(l.torque_limit_nm - 90.0f) < 0.01f);
+        if(k == 11u) assert(l.torque_limit_nm == 0.0f);  /* torque gone well before the trip */
+        in.committed_torque_nm = sel(&l, 100.0f);
+    }
+    assert(l.fault_reason == ECU_CHAR_FAULT_OVERCURRENT);
+
+    /* One good sample restarts the count; a repeated sequence adds nothing. */
+    ecu_char_limiter_init(&l);
+    in = sample(30.0f, 50.0f, 1u, 1000u);
+    in.fast_valid = true;
+    for(uint32_t k = 1u; k <= 40u; k++)
+    {
+        in.fast_current_a = ((k % 5u) == 0u) ? 20.0f : 60.0f;
+        in.fast_sequence = k; in.sample_sequence = k;
+        in.now_ms = in.fast_tick_ms = in.sample_tick_ms = 1000u + k * 20u;
+        assert(!ecu_char_limiter_update(&l, &in));
+        assert(!ecu_char_limiter_update(&l, &in));
+    }
+
+    /* Three averages over the limit trip even if every fast sample is low. */
+    ecu_char_limiter_init(&l);
+    in = sample(60.0f, 20.0f, 1u, 1000u);
+    in.fast_valid = true; in.fast_current_a = 10.0f;
+    in.fast_sequence = 1u; in.fast_tick_ms = 1000u;
+    assert(!ecu_char_limiter_update(&l, &in));
+    in.sample_sequence = 2u; assert(!ecu_char_limiter_update(&l, &in));
+    in.sample_sequence = 3u; assert(ecu_char_limiter_update(&l, &in));
+
+    /* Either message alone is enough; losing both cuts torque. */
+    ecu_char_limiter_init(&l);
+    in = sample(10.0f, 20.0f, 1u, 1000u);
+    in.fast_valid = true; in.fast_current_a = 10.0f;
+    in.fast_sequence = 1u; in.fast_tick_ms = 1290u; in.now_ms = 1300u;
+    assert(!ecu_char_limiter_update(&l, &in) && l.using_fast);
+    in.sample_tick_ms = 1300u; in.sample_sequence = 2u; in.now_ms = 1391u;
+    assert(!ecu_char_limiter_update(&l, &in) && !l.using_fast);
+    in.now_ms = 1701u;
+    assert(!ecu_char_limiter_update(&l, &in));
+    assert(l.lost_count == 1u);
+
+    /* A 100 ms cut resumes at the earlier limit, a 600 ms cut ramps from zero. */
+    for(uint32_t cut = 100u; cut <= 600u; cut += 500u)
+    {
+        ecu_char_limiter_init(&l);
+        uint32_t seq = 1u, now = 1000u;
+        float nm = 0.0f;
+        for(; now < 7000u; now += 20u, seq++)
+        {
+            in = sample(10.0f, nm, 1u + now / 100u, now);
+            in.fast_valid = true; in.fast_current_a = 10.0f; in.fast_sequence = seq; in.fast_tick_ms = now;
+            assert(!ecu_char_limiter_update(&l, &in));
+            nm = sel(&l, 80.0f);
+        }
+        assert(nm == 80.0f);
+        for(const uint32_t end = now + cut; now <= end; now += 20u, seq++)
+        {
+            in = sample(5.0f, 0.0f, 1u + now / 100u, now);
+            in.fast_valid = true; in.fast_current_a = 5.0f; in.fast_sequence = seq; in.fast_tick_ms = now;
+            assert(!ecu_char_limiter_update(&l, &in));
+        }
+        assert((cut == 100u) ? (sel(&l, 80.0f) == 80.0f) : (sel(&l, 80.0f) <= 11.0f));
+    }
 
     puts("PASS characterization limiter");
     return 0;

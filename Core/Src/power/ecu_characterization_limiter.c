@@ -58,35 +58,43 @@ bool ecu_char_limiter_update(ecu_char_limiter_t *lim,
     }
 
     const bool torque_active = (in->committed_torque_nm != 0.0f);
-    const uint32_t age_ms = (uint32_t)(in->now_ms - in->sample_tick_ms);
-    const bool fresh = in->measurement_valid &&
+    /* Highest torque applied in the last ECU_CHAR_RESUME_MS. */
+    if((fabsf(in->committed_torque_nm) >= lim->last_torque_nm) ||
+       ((uint32_t)(in->now_ms - lim->last_torque_ms) > ECU_CHAR_RESUME_MS))
+    {
+        lim->last_torque_nm = fabsf(in->committed_torque_nm);
+        lim->last_torque_ms = in->now_ms;
+    }
+    const bool short_cut = (lim->last_torque_nm > 0.0f);
+    const bool slow_fresh = in->measurement_valid &&
         isfinite(in->measured_pack_current_a) &&
-        (age_ms <= ECU_CHAR_MAX_MEASUREMENT_AGE_MS);
+        ((uint32_t)(in->now_ms - in->sample_tick_ms) <=
+         ECU_CHAR_MAX_MEASUREMENT_AGE_MS);
+    const bool fast_fresh = in->fast_valid && isfinite(in->fast_current_a) &&
+        ((uint32_t)(in->now_ms - in->fast_tick_ms) <= ECU_CHAR_MAX_FAST_AGE_MS);
 
-    if(!fresh)
+    if(!slow_fresh && !fast_fresh)
     {
-        /* Without a trustworthy measurement the limiter is blind. With torque
-         * active that is a trip; at zero torque it only withholds torque. */
-        if(torque_active)
+        /* Blind: no torque until data returns, then ramp up from zero. */
+        if(torque_active && !lim->data_lost)
         {
-            latch(lim, ECU_CHAR_FAULT_MEASUREMENT_LOST);
-            return true;
+            lim->data_lost = true;
+            if(lim->lost_count != UINT32_MAX)
+            {
+                lim->lost_count++;
+            }
         }
-        lim->torque_limit_nm = 0.0f;
+        /* Torque selection already returns zero without fresh data. */
+        if(!short_cut)
+        {
+            lim->torque_limit_nm = 0.0f;
+        }
+        lim->over_limit_ms = 0u;
+        lim->slow_over_limit_ms = 0u;
         return false;
     }
 
-    /* Act once per physical sample, not once per task cycle. */
-    if(lim->sample_seen && (in->sample_sequence == lim->last_sequence))
-    {
-        return false;
-    }
-    lim->sample_seen = true;
-    lim->last_sequence = in->sample_sequence;
-    lim->last_sample_tick_ms = in->sample_tick_ms;
-
-    const float magnitude_a = fabsf(in->measured_pack_current_a);
-    lim->last_measured_a = in->measured_pack_current_a;
+    lim->data_lost = false;
 
     /* Hard trip uses the fixed limit AND the AMS DCL when authority is valid.
      * Lost authority is handled by torque selection (forced zero), not as an
@@ -102,26 +110,69 @@ bool ecu_char_limiter_update(ecu_char_limiter_t *lim,
         }
     }
 
+    /* Act once per physical sample, not once per task cycle. */
+    const bool new_slow = slow_fresh &&
+        (!lim->sample_seen || (in->sample_sequence != lim->last_sequence));
+    const bool new_fast = fast_fresh &&
+        (!lim->fast_seen || (in->fast_sequence != lim->last_fast_sequence));
+    if(new_slow)
+    {
+        lim->sample_seen = true;
+        lim->last_sequence = in->sample_sequence;
+        /* The averages are checked whichever message steers the torque limit. */
+        lim->slow_over_limit_ms = (fabsf(in->measured_pack_current_a) > trip_a) ?
+            (lim->slow_over_limit_ms + ECU_CHAR_SLOW_PERIOD_MS) : 0u;
+        if(lim->slow_over_limit_ms >= ECU_CHAR_TRIP_TIME_MS)
+        {
+            lim->last_measured_a = in->measured_pack_current_a;
+            lim->last_sample_tick_ms = in->sample_tick_ms;
+            lim->over_limit_ms = ECU_CHAR_TRIP_TIME_MS;
+            latch(lim, ECU_CHAR_FAULT_OVERCURRENT);
+            return true;
+        }
+    }
+    if(new_fast)
+    {
+        lim->fast_seen = true;
+        lim->last_fast_sequence = in->fast_sequence;
+    }
+    lim->using_fast = fast_fresh;
+    if(fast_fresh ? !new_fast : !new_slow)
+    {
+        return false;
+    }
+
+    const float current_a = fast_fresh ? in->fast_current_a :
+                                         in->measured_pack_current_a;
+    const uint32_t period_ms = fast_fresh ? ECU_CHAR_FAST_PERIOD_MS :
+                                            ECU_CHAR_SLOW_PERIOD_MS;
+    const float period_s = (float)period_ms * 0.001f;
+    const float magnitude_a = fabsf(current_a);
+    lim->last_measured_a = current_a;
+    lim->last_sample_tick_ms = fast_fresh ? in->fast_tick_ms : in->sample_tick_ms;
+
+    float limit = lim->torque_limit_nm;
     if(magnitude_a > trip_a)
     {
-        if(lim->over_limit_count < UINT16_MAX)
-        {
-            lim->over_limit_count++;
-        }
-        lim->torque_limit_nm = 0.0f;
-        if(lim->over_limit_count >= ECU_CHAR_TRIP_SAMPLES)
+        lim->over_limit_ms += period_ms;
+        if(lim->over_limit_ms >= ECU_CHAR_TRIP_TIME_MS)
         {
             latch(lim, ECU_CHAR_FAULT_OVERCURRENT);
             return true;
         }
-        return false;
+        /* Start from the torque being applied, not the headroom above it. */
+        const float committed = fabsf(in->committed_torque_nm);
+        limit = ((limit < committed) ? limit : committed) -
+                (ECU_CHAR_LIMIT_RATE_OVER_NM_S * period_s);
+        if(lim->backoff_count != UINT32_MAX)
+        {
+            lim->backoff_count++;
+        }
     }
-    lim->over_limit_count = 0u;
-
-    float limit = lim->torque_limit_nm;
-    if(magnitude_a > (ECU_CHAR_BACKOFF_FRACTION * trip_a))
+    else if(magnitude_a > (ECU_CHAR_BACKOFF_FRACTION * trip_a))
     {
-        limit -= ECU_CHAR_LIMIT_STEP_DOWN_NM;
+        lim->over_limit_ms = 0u;
+        limit -= ECU_CHAR_LIMIT_RATE_DOWN_NM_S * period_s;
         if(lim->backoff_count != UINT32_MAX)
         {
             lim->backoff_count++;
@@ -129,9 +180,10 @@ bool ecu_char_limiter_update(ecu_char_limiter_t *lim,
     }
     else
     {
-        limit += ECU_CHAR_LIMIT_STEP_UP_NM;
+        lim->over_limit_ms = 0u;
+        limit += ECU_CHAR_LIMIT_RATE_UP_NM_S * period_s;
         const float windup_cap =
-            fabsf(in->committed_torque_nm) + ECU_CHAR_LIMIT_HEADROOM_NM;
+            lim->last_torque_nm + ECU_CHAR_LIMIT_HEADROOM_NM;
         if(limit > windup_cap)
         {
             limit = windup_cap;
