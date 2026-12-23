@@ -40,7 +40,7 @@ void ecu_dfu_poll(app_data_t *data)
 #if !ECU_ENABLE_IWDG
     IWDG->KR = 0xAAAAu; /* started by the bootloader for a new image */
 #endif
-    if(data->startup_fault || data->task_heartbeat_fault)
+    if(data->startup_fault || data->can_start_pending || data->task_heartbeat_fault)
     {
         return;
     }

@@ -182,6 +182,7 @@ void error_task_fn(void *arg)
                            data->torque_clamp_overrun_fault ||
                            data->cascadia_error ||
                            data->startup_fault ||
+                           data->can_start_pending ||
                            data->task_heartbeat_fault);
 
         /* Missing CM200 feedback cannot prevent the ECU from initially

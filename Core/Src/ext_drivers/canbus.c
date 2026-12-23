@@ -190,6 +190,38 @@ void canbus_device_init(canbus_t *dev, CAN_HandleTypeDef *hcan, CAN_TxHeaderType
                     (HAL_CAN_Start(hcan) == HAL_OK));
 }
 
+bool canbus_restart(canbus_t *dev)
+{
+    if((dev == NULL) || (dev->hcan == NULL) || (dev->tx_queue == NULL))
+    {
+        return false;
+    }
+
+    taskENTER_CRITICAL();
+    dev->started = false;
+#ifndef ECU_HOST_TEST
+    /* Reset the whole controller, so that a torque frame still waiting in a
+     * mailbox can never be sent later. */
+    __HAL_RCC_CAN1_FORCE_RESET();
+    __HAL_RCC_CAN1_RELEASE_RESET();
+#endif
+    dev->tx_pending_mailbox_mask = 0u;
+    dev->tx_complete_mailbox_mask = 0u;
+    dev->tx_abort_mailbox_mask = 0u;
+    dev->feedback_pending = 0u;
+    dev->link_pending = 0u;
+    taskEXIT_CRITICAL();
+
+    dev->filters_configured = (HAL_CAN_Init(dev->hcan) == HAL_OK) &&
+                              (canbus_configure_rx_filters(dev->hcan) == HAL_OK);
+    if(dev->filters_configured && (HAL_CAN_Start(dev->hcan) == HAL_OK))
+    {
+        dev->tx_outcome_uncertain_latched = false;
+        dev->started = true;
+    }
+    return dev->started;
+}
+
 HAL_StatusTypeDef canbus_queue_tx(canbus_t *dev, const canbus_tx_request_t *request)
 {
     if((dev == NULL) || (request == NULL) || (dev->tx_queue == NULL))
@@ -421,8 +453,8 @@ HAL_StatusTypeDef canbus_wait_tx_complete(canbus_t *dev, uint32_t mailbox,
                      * not to advance the CM200 rolling counter.  Latch the
                      * uncertainty and prohibit every future enqueue until a
                      * deliberate CAN/device reinitialization resets state.
-                     * This sacrifices liveness, but never allows a second
-                     * ambiguously-countered command onto the bus. */
+                     * The CAN task does that with canbus_restart(), at zero
+                     * torque and with a fresh ready-to-drive. */
                     taskENTER_CRITICAL();
                     dev->tx_outcome_uncertain_latched = true;
                     taskEXIT_CRITICAL();

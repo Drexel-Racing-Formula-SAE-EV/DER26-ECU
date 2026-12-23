@@ -20,6 +20,7 @@ require(main_c, "hspi6.Init.DataSize = SPI_DATASIZE_8BIT;", "SPI6 must use 8-bit
 require(main_c, "hspi6.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_256;", "SPI6 startup prescaler must be /256")
 require(main_c, "HAL_GPIO_WritePin(SPI6_NSS_GPIO_Port, SPI6_NSS_Pin, GPIO_PIN_SET);", "SD CS must initialize high")
 require(ioc, "SPI6.BaudRatePrescaler=SPI_BAUDRATEPRESCALER_256", ".ioc must retain SPI6 /256 startup rate")
+require(ioc, "PG12.GPIO_PuPd=GPIO_PULLUP", ".ioc must keep the SD data line pull-up")
 require(ioc, "SPI6.DataSize=SPI_DATASIZE_8BIT", ".ioc must retain 8-bit SPI6")
 require(spi, "SPI_BAUDRATEPRESCALER_256", "low-level SD driver must retain /256 slow clock")
 require(spi, "SPI_BAUDRATEPRESCALER_8", "low-level SD driver must retain /8 fast clock")

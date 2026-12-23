@@ -1,4 +1,5 @@
 #include "storage/fake_storage.h"
+#include "cmsis_os.h"
 #include "fatfs.h"
 
 #include <string.h>
@@ -196,4 +197,9 @@ FRESULT f_read(FIL *fp, void *buff, UINT btr, UINT *br)
         ((uint8_t *)buff)[0] ^= 0x01u;
     if(br != NULL) *br = (UINT)n;
     return FR_OK;
+}
+
+void osDelay(uint32_t ms)
+{
+    if(ms != 0u) fake_storage.pauses++;
 }

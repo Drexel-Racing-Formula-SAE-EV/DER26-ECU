@@ -164,6 +164,14 @@ HAL_StatusTypeDef HAL_CAN_ConfigFilter(CAN_HandleTypeDef *hcan,
     return host_hal.can_filter_status;
 }
 
+HAL_StatusTypeDef HAL_CAN_Init(CAN_HandleTypeDef *hcan)
+{
+    (void)hcan;
+    host_hal.can_init_calls++;
+    host_hal.can_filter_count = 0u;
+    return HAL_OK;
+}
+
 HAL_StatusTypeDef HAL_CAN_Start(CAN_HandleTypeDef *hcan)
 {
     (void)hcan;

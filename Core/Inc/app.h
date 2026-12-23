@@ -157,6 +157,8 @@ typedef struct {
 	volatile bool bspd_fail;
 	volatile bool bspd_ok_raw;
 	volatile bool startup_fault;
+	volatile bool can_start_pending; /* CAN has not started since power-up: the CAN task keeps trying */
+	volatile bool rtd_rearm_required; /* CAN was restarted: no torque until ready-to-drive is done again */
 	volatile bool task_heartbeat_fault;
 	volatile bool rtd_trip_pulse_requested;
 	volatile uint32_t can_error_code;
@@ -170,6 +172,7 @@ typedef struct {
 	volatile uint32_t can_rx_isr_max_cycles;
 	volatile uint32_t can_rx_isr_budget_exhaust_count;
 	volatile uint32_t can_recovery_count;
+	volatile uint32_t can_restart_count;
 	/* RX0 fault recovery bookkeeping (written by CAN ISRs, cleared by the
 	 * CAN task under a critical section). */
 	volatile uint32_t can_rx_fault_tick;
@@ -263,6 +266,7 @@ void app_create();
 void cli_putline(char *line);
 HAL_StatusTypeDef read_time();
 HAL_StatusTypeDef write_time();
+bool ecu_can_enable_interrupts(void);
 void set_ecu_ok(bool state);
 void set_buzzer(bool state);
 void set_cascadia_enable(bool state);

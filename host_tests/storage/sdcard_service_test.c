@@ -151,6 +151,7 @@ static void test_soak_bounds_and_first_failure(void)
     reset_service();
     EXPECT_EQ_I32(sdcard_service_soak(100u, &passed), FR_OK);
     EXPECT_EQ_U32(passed, 100u);
+    EXPECT_TRUE(fake_storage.pauses >= 100u); /* lower tasks run between passes */
     d = diag();
     EXPECT_EQ_U32(d.write_pass, 100u);
     EXPECT_EQ_U32(d.read_pass, 100u);

@@ -128,6 +128,7 @@ HAL_StatusTypeDef HAL_I2C_Mem_Read(I2C_HandleTypeDef *hi2c,
 
 HAL_StatusTypeDef HAL_CAN_ConfigFilter(CAN_HandleTypeDef *hcan,
                                        CAN_FilterTypeDef *filter);
+HAL_StatusTypeDef HAL_CAN_Init(CAN_HandleTypeDef *hcan);
 HAL_StatusTypeDef HAL_CAN_Start(CAN_HandleTypeDef *hcan);
 uint32_t HAL_CAN_GetTxMailboxesFreeLevel(CAN_HandleTypeDef *hcan);
 HAL_StatusTypeDef HAL_CAN_AddTxMessage(CAN_HandleTypeDef *hcan,

@@ -40,7 +40,8 @@
  * longer than one 100-ms AMS protected bundle period. */
 #define CANBUS_RX_FAULT_HOLD_MS 200u
 #define CANBUS_CM200_TX_COMPLETE_TIMEOUT_MS 4u
-#define CANBUS_TX_ABORT_RECONCILE_MS 10u /* expiry stops all ECU sending until reset */
+#define CANBUS_TX_ABORT_RECONCILE_MS 10u /* expiry restarts CAN */
+#define CANBUS_RESTART_PERIOD_MS 100u
 
 typedef struct {
     uint32_t id;
@@ -97,7 +98,8 @@ typedef struct {
     /* Latched when a bounded abort-reconcile window expires without a
      * hardware terminal callback.  Once set, no further frame may be
      * enqueued because the physical outcome / CM200 rolling counter is
-     * unknowable to the caller.  Cleared only by device reinitialization. */
+     * unknowable to the caller.  Cleared only by device reinitialization or
+     * canbus_restart(). */
     volatile bool tx_outcome_uncertain_latched;
     volatile uint32_t tx_resend_count;
     /* Frames parsed successfully from FIFO0 (protected AMS + CM200 only). */
@@ -109,6 +111,9 @@ typedef struct {
 } canbus_t;
 
 void canbus_device_init(canbus_t *dev, CAN_HandleTypeDef *hcan, CAN_TxHeaderTypeDef *tx_header);
+/* Resets and starts the CAN controller again. The caller must enable the CAN
+ * interrupts after it returns true. */
+bool canbus_restart(canbus_t *dev);
 HAL_StatusTypeDef canbus_wait_tx_ready(canbus_t *dev, uint32_t timeout_ms);
 HAL_StatusTypeDef canbus_transmit_ready(canbus_t *dev, const canbus_packet_t *packet);
 HAL_StatusTypeDef canbus_transmit_ready_tracked(canbus_t *dev,
