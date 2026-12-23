@@ -180,4 +180,8 @@ bool ecu_can_rx_fault_may_clear(bool fault_active,
 /* HV present, from the inverter bus voltage. Old or missing data means no. */
 bool ecu_hv_active(bool was_active, int16_t bus_0p1v, uint32_t age_ms);
 
+/* Warning only: HV at the inverter for ECU_HV_BMS_WARN_MS with BMS_OK low. */
+bool ecu_hv_bms_warning(ecu_persistent_fault_t *filter, bool bms_ok_low,
+                        int16_t bus_0p1v, uint32_t age_ms, uint32_t now);
+
 #endif /* __ECU_SAFETY_H_ */

@@ -15,6 +15,8 @@
 
 #include "app.h"
 #include "cmsis_os.h"
+#include "dfu/ecu_ams_link.h"
+#include "dfu/ecu_dfu.h"
 #include "ext_drivers/sdcard_service.h"
 #include "fatfs.h"
 
@@ -26,7 +28,7 @@
 #define LOGGER_RETRY_PERIOD_MS 5000u
 #define LOGGER_TASK_PERIOD_MS 20u
 #define LOGGER_MAX_CONSECUTIVE_ERROR_CYCLES 3u
-#define LOGGER_FILE_SCHEMA 2u
+#define LOGGER_FILE_SCHEMA 3u
 #define LOGGER_RAW_SCHEMA 1u
 
 _Static_assert((LOGGER_RAW_RING_CAPACITY & LOGGER_RAW_RING_MASK) == 0u,
@@ -93,6 +95,8 @@ typedef struct
     uint32_t last_reported_ams_incomplete;
     uint16_t last_reported_ams_source_superseded;
     uint16_t last_reported_ams_source_deadline;
+    bool ams_fw_reported;
+    uint32_t last_reported_ams_crc;
 } logger_state_t;
 
 static logger_state_t g_logger;
@@ -140,7 +144,9 @@ static const char decoded_header[] =
     "cm200_moduleB_0p1C,cm200_moduleC_0p1C,cm200_gate_0p1C,"
     "cm200_motor_0p1C,cm200_state,cm200_post_faults,cm200_run_faults,"
     "brake_warn,bse1_pct,bse2_pct,apps_warn,apps1_pct,apps2_pct,"
-    "cm200_warn,echo_mismatches\r\n";
+    "cm200_warn,echo_mismatches,"
+    "apps1_raw,apps2_raw,bse1_raw,bse2_raw,can_soft_errors,can_resends,"
+    "reset_cause,hv_bms_warn\r\n";
 
 static void compiler_barrier(void)
 {
@@ -321,10 +327,12 @@ static void event_locked(const char *event, uint32_t value, const char *detail)
     }
 }
 
-static bool open_session(void)
+static bool open_session(const app_data_t *app)
 {
     uint8_t raw_header[32] = {0};
-    char meta[768];
+    char meta[1024];
+    char ecu_fw[80];
+    char ams_fw[80];
     int n;
     FRESULT r;
 
@@ -381,9 +389,12 @@ static bool open_session(void)
     raw_header[13] = (uint8_t)VER_MINOR;
     raw_header[14] = (uint8_t)VER_BUG;
 
+    ecu_dfu_image_text(ecu_fw, sizeof(ecu_fw));
+    (void)ecu_ams_fw_text(ams_fw, sizeof(ams_fw), NULL);
     n = snprintf(meta, sizeof(meta),
         "DER26 ECU SD/CAN logger\r\n"
         "schema=%u\r\nfirmware=%u.%u.%u\r\nprofile=%s\r\n"
+        "ecu_image=%s\r\nams_image=%s\r\nreset_cause=0x%08lX\r\n"
         "source_revision=%s\r\nconfig_fingerprint=0x%08lX\r\n"
         "can_contract=%s\r\nlogger_schema=%s\r\nbuild_date=%s\r\nbuild_time=%s\r\n"
         "session=%u\r\ndecoded=%s\r\nraw=%s\r\nevents=%s\r\n"
@@ -392,6 +403,7 @@ static bool open_session(void)
         "decoded_units=encoded_in_column_names\r\n",
         LOGGER_FILE_SCHEMA, VER_MAJOR, VER_MINOR, VER_BUG,
         ECU_BUILD_PROFILE_NAME,
+        ecu_fw, ams_fw, (unsigned long)app->reset_cause,
         ECU_BUILD_SOURCE_REVISION,
         (unsigned long)ECU_BUILD_CONFIG_FINGERPRINT,
         DER26_CAN_CONTRACT_NAME, ECU_CAN_LOGGER_SCHEMA_REVISION,
@@ -419,6 +431,8 @@ static bool open_session(void)
     g_logger.diag.last_sync_tick = HAL_GetTick();
     g_logger.last_decoded_tick = 0u;
     event_locked("START", g_logger.diag.session_index, "logger_active");
+    event_locked("ECU_FW", 0u, ecu_fw);
+    g_logger.ams_fw_reported = false;
     (void)logger_sync_locked();
     sdcard_service_unlock();
     return true;
@@ -732,6 +746,12 @@ static void write_decoded_locked(const app_data_t *app)
     U(s.brake_warn); I(s.bse1_pct); I(s.bse2_pct);
     U(s.apps_warn); I(s.apps1_pct); I(s.apps2_pct);
     U(s.cm200_warn); U(s.echo_mismatches);
+    /* Single words, each read in one access: no need for the snapshot, which
+     * is at its size limit. */
+    U(app->board.apps1.count); U(app->board.apps2.count);
+    U(app->board.bse1.count); U(app->board.bse2.count);
+    U(app->can_soft_error_count); U(app->board.canbus.tx_resend_count);
+    U(app->reset_cause); U(app->hv_bms_warning);
     FMT("\r\n");
 #undef I
 #undef U
@@ -755,7 +775,7 @@ static void handle_request(const app_data_t *app)
     {
     case LOGGER_REQUEST_START:
         g_logger.diag.auto_start = false;
-        if(!g_logger.diag.active) (void)open_session();
+        if(!g_logger.diag.active) (void)open_session(app);
         break;
     case LOGGER_REQUEST_STOP:
         g_logger.diag.auto_start = false;
@@ -785,7 +805,7 @@ static void handle_request(const app_data_t *app)
                 break;
             }
         }
-        (void)open_session();
+        (void)open_session(app);
         break;
     case LOGGER_REQUEST_NONE:
     default:
@@ -809,7 +829,7 @@ static void logger_task_fn(void *arg)
            ((uint32_t)(now - g_logger.last_retry_tick) >= LOGGER_RETRY_PERIOD_MS))
         {
             g_logger.last_retry_tick = now;
-            (void)open_session();
+            (void)open_session(app);
         }
 
         uint32_t write_errors_before = g_logger.diag.write_errors;
@@ -842,6 +862,19 @@ static void logger_task_fn(void *arg)
                 g_logger.last_reported_drop = g_logger.ring.dropped;
                 event_locked("RAW_DROP", g_logger.last_reported_drop,
                              "ISR_ring_overflow");
+            }
+
+            /* The AMS reports its firmware once a second, so it may arrive
+             * after the session opened. Logged again if it changes. */
+            char ams_fw[80];
+            uint32_t ams_crc = 0u;
+            if(ecu_ams_fw_text(ams_fw, sizeof(ams_fw), &ams_crc) &&
+               (!g_logger.ams_fw_reported ||
+                (ams_crc != g_logger.last_reported_ams_crc)))
+            {
+                g_logger.ams_fw_reported = true;
+                g_logger.last_reported_ams_crc = ams_crc;
+                event_locked("AMS_FW", 0u, ams_fw);
             }
 
             /* Detail-loss provenance is eventized as absolute saturating

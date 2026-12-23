@@ -6,6 +6,8 @@
 #ifndef ECU_USB_BOOT
 #define ECU_USB_BOOT 0
 #endif
+/* CRC and version of the running image, for the SD log. */
+void ecu_dfu_image_text(char *out, size_t size);
 /* Supervisor task: confirm a healthy new image once. */
 void ecu_dfu_poll(app_data_t *data);
 /* `dfu`, `dfu id` */

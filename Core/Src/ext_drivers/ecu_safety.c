@@ -549,3 +549,11 @@ bool ecu_hv_active(bool was_active, int16_t bus_0p1v, uint32_t age_ms)
     }
     return bus_0p1v >= (was_active ? ECU_HV_OFF_0P1V : ECU_HV_ON_0P1V);
 }
+
+bool ecu_hv_bms_warning(ecu_persistent_fault_t *filter, bool bms_ok_low,
+                        int16_t bus_0p1v, uint32_t age_ms, uint32_t now)
+{
+    return ecu_persistent_fault_update(filter,
+        bms_ok_low && (age_ms <= ECU_HV_MAX_AGE_MS) && (bus_0p1v > ECU_HV_BMS_WARN_0P1V),
+        now, ECU_HV_BMS_WARN_MS, 0u);
+}

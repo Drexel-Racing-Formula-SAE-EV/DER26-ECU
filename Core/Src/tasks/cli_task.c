@@ -11,6 +11,7 @@
 */
 
 #include "dfu/ecu_ams_flash.h"
+#include "dfu/dfu_shared.h"
 #include "dfu/ecu_ams_link.h"
 #include "dfu/ecu_dfu.h"
 #include "tasks/cli_task.h"
@@ -1204,6 +1205,19 @@ int rtd_cmd(int argc, char *argv[])
 	{
 		snprintf(outline, CLI_LINESZ, "  warning only: brake sensors %d%% / %d%% disagree or one is out of range",
 		         (int)data->board.bse1.percent, (int)data->board.bse2.percent);
+		cli_printline(cli, outline);
+	}
+	unsigned ams_contract;
+	if(ecu_ams_contract_mismatch(&ams_contract))
+	{
+		snprintf(outline, CLI_LINESZ, "  warning only: AMS speaks CAN contract V%u, ECU V%u. Update both boards.",
+		         ams_contract, (unsigned)DFU_CAN_CONTRACT);
+		cli_printline(cli, outline);
+	}
+	if(data->hv_bms_warning)
+	{
+		snprintf(outline, CLI_LINESZ, "  warning only: inverter reads %d V while BMS_OK is low. A contactor may be stuck closed.",
+		         (int)data->board.cm200.dc_bus_voltage_0p1v / 10);
 		cli_printline(cli, outline);
 	}
 	if(data->board.cm200.torque_echo_warning)
