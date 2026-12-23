@@ -224,6 +224,8 @@ typedef struct {
 	volatile bool rtd_brake_applied;
 	/* Brake sensors disagree or one is out of range. Logged, blocks nothing. */
 	volatile bool bse_warning;
+	/* The inverter still reads high voltage while BMS_OK is low. Blocks nothing. */
+	volatile bool hv_bms_warning;
 	/* Pedal sensors disagree. Logged, blocks nothing: the lower one is used. */
 	volatile bool apps_warning;
 

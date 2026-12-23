@@ -33,6 +33,17 @@ static void confirm_image(void)
 }
 #endif
 
+void ecu_dfu_image_text(char *out, size_t size)
+{
+#if ECU_USB_BOOT
+    const dfu_header_t *const h = (const dfu_header_t *)DFU_APP_SLOT;
+    (void)snprintf(out, size, "crc=%08lX version=%.35s",
+                   (unsigned long)h->payload_crc, h->version);
+#else
+    (void)snprintf(out, size, "no bootloader");
+#endif
+}
+
 void ecu_dfu_poll(app_data_t *data)
 {
 #if ECU_USB_BOOT

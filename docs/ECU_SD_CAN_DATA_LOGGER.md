@@ -21,8 +21,8 @@ Each new session uses the first free index from `000` through `999` and creates 
 |---|---|
 | `ECU###.CSV` | Decoded 1-100 Hz ECU snapshot; default 10 Hz. |
 | `CAN###.BIN` | Raw CAN records captured at receive time. |
-| `EVT###.CSV` | Start, stop, operator marker, and raw-ring drop events. |
-| `META###.TXT` | Firmware/profile/schema and matching file names. |
+| `EVT###.CSV` | Start, stop, operator marker, raw-ring drop, and both boards' firmware (`ECU_FW`, `AMS_FW`). |
+| `META###.TXT` | Firmware/profile/schema, both boards' image CRC, reset cause, and matching file names. |
 
 The bench build attempts to start a session automatically after startup and retries every five seconds when no usable card is available. Manual `log start`, `log stop`, or `log new` disables that runtime auto-start behavior until the next reset.
 
@@ -40,6 +40,9 @@ The bench build attempts to start a session automatically after startup and retr
 - ADBMS2950 current channels, voltage channels, health flags, stage, and reason from `0x6AE-0x6B0`, V4 scheduler/voltage-product diagnostics at `0x6B3-0x6B4`, and passive DADEKF/SoP/fuse tuning at `0x6B5-0x6C0`.
 - AMS dynamic DCL/CCL and discharge/charge power authority.
 - CM200 readiness/fault, speed, DC voltage/current, commanded/feedback torque, temperatures, state, and fault words.
+- Raw ADC counts of both pedal and both brake sensors, CAN soft errors (lost arbitration included), torque command resends, the reset cause (`RCC_CSR`), and `hv_bms_warn`: the inverter reads high voltage while BMS_OK is low.
+
+The AMS sends its image CRC, CAN contract and bootloader version, but not its version text.
 
 Column names include the stored engineering scale, such as `_0p1V`, `_0p1A`, `_mV`, or `_0p1C`.
 
@@ -77,6 +80,8 @@ Decode a raw file on a computer with:
 ```bash
 python Tools/decode_can_log.py CAN000.BIN
 ```
+
+`python Tools/decode_can_log.py ECU000.CSV` prints a summary of the session: firmware, reset cause, CAN errors and raw sensor ranges.
 
 The generated CSV includes identifier names for the compact AMS, dynamic power, current-source, and `0x690-0x6C0` passive V4 telemetry streams, relocated estimator/compatibility IDs `0x6B1/0x6B2`, and ECU→AMS feedback `0x6F0`; historical pre-V4 `0x069/0x421` names remain available for old-log decoding. Derived tables include separate EKF, covariance, SoH, SoP, and fuse CSVs while `CAN###.BIN` remains the source of truth.
 

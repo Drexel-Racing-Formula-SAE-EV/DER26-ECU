@@ -206,6 +206,34 @@ bool ecu_ams_running_crc(uint32_t *crc)
     return known;
 }
 
+bool ecu_ams_fw_text(char *out, size_t size, uint32_t *crc)
+{
+    uint8_t d[8];
+    taskENTER_CRITICAL();
+    const bool seen = s_fw.seen;
+    memcpy(d, s_fw.d, sizeof(d));
+    taskEXIT_CRITICAL();
+    if(!seen)
+    {
+        (void)snprintf(out, size, "unknown");
+        return false;
+    }
+    if(crc != NULL)
+    {
+        *crc = dfu_get32(&d[4]);
+    }
+    (void)snprintf(out, size, "crc=%08lX can_contract=V%u boot=v%u",
+                   (unsigned long)dfu_get32(&d[4]), (unsigned)(d[0] >> 4),
+                   (unsigned)(d[0] & 15u));
+    return true;
+}
+
+bool ecu_ams_contract_mismatch(unsigned *ams_contract)
+{
+    *ams_contract = (unsigned)(s_fw.d[0] >> 4);
+    return s_fw.seen && (*ams_contract != DFU_CAN_CONTRACT);
+}
+
 void ecu_ams_fw_print(cli_t *cli)
 {
     static char out[160];

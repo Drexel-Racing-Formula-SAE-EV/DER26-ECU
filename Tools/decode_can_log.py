@@ -4,6 +4,8 @@
 The primary CSV preserves every raw record.  Additional long-form AMS files are
 created for cell voltages, temperatures, snapshot metadata, and ADBMS2950/APM
 telemetry so the phased logger stream can be analyzed without custom parsing.
+
+Given an ECU###.CSV file instead, it prints a short summary of the session.
 """
 from __future__ import annotations
 
@@ -446,6 +448,40 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
     return {}
 
 
+# RCC_CSR reset flags, as stored in the reset_cause column.
+RESET_FLAGS = {
+    25: "brown-out", 26: "reset pin", 27: "power-on", 28: "software",
+    29: "watchdog", 30: "window watchdog", 31: "low power",
+}
+
+
+def summarize_session(path: Path) -> None:
+    """Print firmware, reset cause, CAN errors and raw sensor ranges."""
+    number = path.stem[3:]
+    for name, wanted in ((f"META{number}.TXT", ("ecu_image=", "ams_image=")),
+                         (f"EVT{number}.CSV", (",AMS_FW,",))):
+        side = path.with_name(name)
+        if side.exists():
+            for line in side.read_text(errors="replace").splitlines():
+                if any(key in line for key in wanted):
+                    print(line)
+    with path.open(newline="", errors="replace") as stream:
+        # A row cut short by a power loss is left out.
+        rows = [row for row in csv.DictReader(stream) if None not in row.values()]
+    print(f"rows: {len(rows)}")
+    if not rows or "reset_cause" not in rows[0]:
+        return
+    cause = int(rows[0]["reset_cause"])
+    names = [text for bit, text in RESET_FLAGS.items() if cause >> bit & 1]
+    print(f"reset cause: {', '.join(names) or 'none'} (0x{cause:08X})")
+    for key in ("can_soft_errors", "can_resends"):
+        print(f"{key}: {rows[0][key]} at the start, {rows[-1][key]} at the end")
+    for key in ("apps1_raw", "apps2_raw", "bse1_raw", "bse2_raw"):
+        values = [int(row[key]) for row in rows]
+        print(f"{key}: {min(values)} to {max(values)}")
+    print(f"rows with HV while BMS_OK is low: {sum(row['hv_bms_warn'] == '1' for row in rows)}")
+
+
 def iter_records(raw: bytes) -> Iterable[tuple[int, int, int, int, int, bytes]]:
     payload_bytes = len(raw) - HEADER_SIZE
     complete_records = payload_bytes // RECORD.size
@@ -464,6 +500,10 @@ def main() -> int:
         help="only write the one-row-per-CAN-frame CSV"
     )
     args = parser.parse_args()
+
+    if args.input.suffix.lower() == ".csv":
+        summarize_session(args.input)
+        return 0
 
     output = args.output or args.input.with_suffix(".csv")
     raw = args.input.read_bytes()

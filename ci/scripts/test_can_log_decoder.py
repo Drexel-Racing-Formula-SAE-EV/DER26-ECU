@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import re
 import struct
 import subprocess
 import sys
@@ -130,5 +131,25 @@ with tempfile.TemporaryDirectory() as td:
     assert len(fuse) == 2
     assert fuse[0]["utilization_1e4"] == "4321"
     assert fuse[1]["hardware_cap_0p1A"] == "800"
+
+    # The ECU###.CSV summary, with the column names the firmware writes.
+    source = (ROOT / "Core/Src/ext_drivers/ecu_data_logger.c").read_text()
+    text = source.split("decoded_header[] =", 1)[1].split(";", 1)[0]
+    names = "".join(re.findall(r'"([^"]*)"', text)).replace("\\r\\n", "").split(",")
+    assert names[-8:] == ["apps1_raw", "apps2_raw", "bse1_raw", "bse2_raw",
+                          "can_soft_errors", "can_resends", "reset_cause", "hv_bms_warn"]
+    session = directory / "ECU007.CSV"
+    lines = [names]
+    for tail in (["3900", "3300", "421", "420", "2", "1", str(0x24000000), "0"],
+                 ["3200", "2200", "900", "800", "5", "3", str(0x24000000), "1"]):
+        lines.append(["0"] * (len(names) - 8) + tail)
+    session.write_text("\r\n".join(",".join(line) for line in lines) + "\r\n12,3")
+    (directory / "META007.TXT").write_text("ecu_image=crc=ED6803AD version=r24\r\n")
+    shown = subprocess.run([sys.executable, str(DECODER), str(session)], check=True,
+                           capture_output=True, text=True).stdout
+    for wanted in ("crc=ED6803AD", "rows: 2", "reset cause: reset pin, watchdog (0x24000000)",
+                   "can_resends: 1 at the start, 3 at the end", "apps1_raw: 3200 to 3900",
+                   "HV while BMS_OK is low: 1"):
+        assert wanted in shown, (wanted, shown)
 
 print("PASS raw CAN decoder and derived AMS tables")

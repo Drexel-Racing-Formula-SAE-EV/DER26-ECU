@@ -56,6 +56,17 @@ int main(void)
     ecu_fault_inputs_t f = { .ams_fault = true };
     ecu_fault_inputs_t o = ecu_rtd_hold_faults(&hold, &f, true, false, 0u);
     assert(o.ams_fault && o.cm200_fault);
+    /* HV with BMS_OK low warns after 5 s, not while the bus discharges. */
+    ecu_persistent_fault_t hv = {0};
+    for(uint32_t t = 0u; t <= 6000u; t += 10u)
+        assert(ecu_hv_bms_warning(&hv, true, 2200, 10u, t) == (t >= ECU_HV_BMS_WARN_MS));
+    assert(!ecu_hv_bms_warning(&hv, false, 2200, 10u, 6010u));
+    for(uint32_t t = 6020u; t <= 20000u; t += 10u)
+    {
+        const int16_t volts = (t < 9000u) ? 2200 : 400;
+        assert(!ecu_hv_bms_warning(&hv, true, volts, 10u, t));
+        assert(!ecu_hv_bms_warning(&(ecu_persistent_fault_t){0}, true, 2200, ECU_HV_MAX_AGE_MS + 1u, t));
+    }
     puts("PASS ready-to-drive fault hold");
     return 0;
 }

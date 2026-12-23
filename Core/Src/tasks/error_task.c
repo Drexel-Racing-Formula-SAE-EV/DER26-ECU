@@ -67,6 +67,7 @@ void error_task_fn(void *arg)
     ecu_persistent_fault_t sdc_soft_filter;
     ecu_persistent_fault_init(&sdc_soft_filter, supervisor_start_tick);
     bool sdc_soft_tripped = true;
+    ecu_persistent_fault_t hv_bms_filter = {0};
 
     ecu_discrete_filter_init(&imd_filter);
     ecu_discrete_filter_init(&bms_filter);
@@ -166,6 +167,11 @@ void error_task_fn(void *arg)
                                                      ecu_bspd_raw_is_fault(data->bspd_ok_raw),
                                                      ECU_DISCRETE_ASSERT_SAMPLES,
                                                      ECU_DISCRETE_CLEAR_SAMPLES);
+
+        data->hv_bms_warning = ecu_hv_bms_warning(&hv_bms_filter, data->bms_fail,
+            data->board.cm200.dc_bus_voltage_0p1v,
+            cm200_frame_age_ms(&data->board.cm200, CM200_FRAME_VOLTAGE, comms_now_ms),
+            entry);
 
 		/* No recent bus voltage is not proof that HV is off. */
 		if(!data->tsal &&

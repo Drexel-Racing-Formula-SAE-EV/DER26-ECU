@@ -380,6 +380,10 @@
  * voltage. 60S runs from 150 V (empty) to 252 V (full). */
 #define ECU_HV_ON_0P1V                1500
 #define ECU_HV_OFF_0P1V               1200
+/* Warning only: more than this at the inverter for this long after BMS_OK went
+ * low. The time leaves room for the DC bus to discharge. */
+#define ECU_HV_BMS_WARN_0P1V          1000
+#define ECU_HV_BMS_WARN_MS            5000u
 #if ECU_WHEELS_UP_60S
 #define ECU_HV_MAX_AGE_MS 5000u
 #else
