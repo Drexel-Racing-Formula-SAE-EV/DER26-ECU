@@ -54,10 +54,12 @@ void rtd_task_fn(void *arg)
     uint32_t buzz_start_tick = 0u;
     ecu_discrete_filter_t tsal_filter = {0};
     ecu_discrete_filter_t motor_ok_filter = {0};
+    ecu_discrete_filter_t button_filter = {0};
     ecu_persistent_fault_t rtd_hold = {0};
 
     ecu_discrete_filter_init(&tsal_filter);
     ecu_discrete_filter_init(&motor_ok_filter);
+    ecu_discrete_filter_init(&button_filter);
 
     for(;;)
     {
@@ -83,7 +85,11 @@ void rtd_task_fn(void *arg)
                                                  !tsal_decoded,
                                                  ECU_RTD_ASSERT_SAMPLES,
                                                  3u);
-        data->rtd_button = ECU_RTD_BUTTON_ACTIVE_LOW ? !button_raw : button_raw;
+        const bool button_decoded = ECU_RTD_BUTTON_ACTIVE_LOW ? !button_raw : button_raw;
+        /* Three samples in a row either way. Starts as pressed, so a button
+         * held at power-up still has to be released first. */
+        data->rtd_button = ecu_discrete_fault_update(&button_filter,
+                                                     button_decoded, 3u, 3u);
         data->cascadia_ok = !ecu_discrete_fault_update(&motor_ok_filter,
                                                         !motor_ok_decoded,
                                                         ECU_RTD_ASSERT_SAMPLES,
