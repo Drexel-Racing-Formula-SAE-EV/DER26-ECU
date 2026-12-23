@@ -37,7 +37,7 @@ That target runs 250,000 system fault/fuzz iterations and 2,000,000 cross-module
 - **Storage fault injection:** executes production `sdcard_service.c` against scripted FatFs/disk responses for no-card, geometry, mount, short write, corrupt readback, and soak interruption paths.
 - **System SIL:** RTD sequencing, BSPD and discrete recovery, AMS/CM200 faults, stale data, malformed/random frames, heartbeat, torque slew, and wraparound behavior.
 - **Cross-module stress:** randomized analog inputs, NaN/Inf PWM requests, timer captures, torque-gate combinations, CAN latest-value behavior, CM200 counters, and AMS parser invariants.
-- **Static/evidence gates:** all 40 `Core/Src` files must have an explicit host/static/target-build coverage classification; all ten tasks must remain static and startup-gated; CPU fault handlers must force safe outputs; SD and vehicle evidence contracts remain fail-closed.
+- **Static/evidence gates:** all firmware source files must have an explicit host/static/target-build coverage classification; all ten tasks must remain static and startup-gated; CPU fault handlers must force safe outputs; SD and vehicle evidence contracts remain fail-closed.
 
 The suite currently contains 79 named test functions plus protocol probes, differential vectors, integration runners, and deterministic stress loops. See [TEST_MATRIX.md](docs/TEST_MATRIX.md).
 

@@ -13,7 +13,7 @@
 | Cross-module stress | `cross-stress`, `stress-long` | analog/PWM/flow/CLI/CAN/AMS/CM200/safety combination | Deterministic randomized invariants across 200k normal or 2M long cycles |
 | Sanitizers | `asan`, `ubsan` | all major host-executed groups | Address, bounds, lifetime, integer/undefined behavior; includes 25k cross-module cycles |
 | Static analyzers | `analyze`, `clang-analyze` | host-testable production and tests | GCC analyzer plus Clang analyzer with bounded path-node budget |
-| Coverage/evidence gates | manifest/task/fault/SD/profile/static gates | all 40 `Core/Src` files and configuration | No unclassified source, ten static tasks, safe fault handlers, FAT32/no-card contract, vehicle evidence locks |
+| Coverage/evidence gates | manifest/task/fault/SD/profile/static gates | all firmware source files and configuration | No unclassified source, ten static tasks, safe fault handlers, FAT32/no-card contract, vehicle evidence locks |
 | Target build | GitHub `stm32-headless-build` | complete STM32 source, FatFs, FreeRTOS, HAL/CMSIS | ARM compile/link and firmware size limits |
 
 ## Determinism

@@ -1,6 +1,6 @@
-#include "sop/ams_power_can.h"
-#include "ext_drivers/ams_power_consumer.h"
-#include "ecu_config.h"
+#include "logic/power_limit/ams_power_can.h"
+#include "drivers/ams_link/ams_power_consumer.h"
+#include "config/ecu_config.h"
 
 #include <math.h>
 #include <stdio.h>

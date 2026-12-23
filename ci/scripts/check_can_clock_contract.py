@@ -11,9 +11,9 @@ def r(rel):
         raise SystemExit(f"FAIL missing {rel}")
     return p.read_text(errors="replace")
 
-app=r("Core/Inc/app.h")
-main=r("Core/Src/main.c")
-ioc=r("DER26-ECU.ioc")
+app=r("app/app.h")
+main=r("board/Core/Src/main.c")
+ioc=r("board/DER26-ECU.ioc")
 
 checks = {
     "default vehicle bitrate 1000 kbps": "#define DER26_CAN_BITRATE_KBPS 1000u" in app,

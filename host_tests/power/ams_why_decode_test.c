@@ -2,7 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include "ext_drivers/ams.h"
+#include "drivers/ams_link/ams.h"
 
 int main(void)
 {

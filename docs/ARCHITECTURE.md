@@ -71,7 +71,7 @@ The application uses FreeRTOS with task ownership split by functional responsibi
 
 ## Power-model boundary
 
-`Core/Src/power/` is deliberately separated from task scheduling and device drivers. It owns:
+`logic/torque/` is deliberately separated from task scheduling and device drivers. It owns:
 
 - calibrated pack-current prediction surfaces;
 - bounded torque-to-current reasoning;

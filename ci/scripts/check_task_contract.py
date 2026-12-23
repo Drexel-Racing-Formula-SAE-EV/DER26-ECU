@@ -4,8 +4,8 @@ import re
 import sys
 
 root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
-app = (root / "Core/Src/app.c").read_text()
-task_dir = root / "Core/Src/tasks"
+app = (root / "app/app.c").read_text()
+task_dir = root / "app/tasks"
 expected = ["cli", "rtd", "error", "canbus", "bse", "apps", "bppc", "acc", "dashboard", "cool"]
 best_effort = ["logger"]
 errors = []
@@ -36,9 +36,9 @@ for name in best_effort:
         errors.append(f"app.c must start best-effort {name} exactly once")
     if f"(app.{name}_task == NULL)" in app:
         errors.append(f"best-effort {name} must not gate startup_fault")
-logger_src = root / "Core/Src/ext_drivers/ecu_data_logger.c"
+logger_src = root / "app/logging/ecu_data_logger.c"
 if not logger_src.exists():
-    errors.append("missing Core/Src/ext_drivers/ecu_data_logger.c")
+    errors.append("missing app/logging/ecu_data_logger.c")
 else:
     logger_text = logger_src.read_text()
     if logger_text.count("xTaskCreateStatic(") != 1:

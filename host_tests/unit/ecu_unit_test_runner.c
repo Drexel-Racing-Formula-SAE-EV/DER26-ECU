@@ -1,5 +1,5 @@
-#include "ext_drivers/ams.h"
-#include "ext_drivers/cm200.h"
+#include "drivers/ams_link/ams.h"
+#include "drivers/cm200.h"
 
 #include <math.h>
 #include <stdbool.h>

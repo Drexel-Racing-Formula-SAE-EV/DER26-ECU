@@ -1,14 +1,14 @@
 #include "support/fake_hal.h"
 
-#include "ext_drivers/ams.h"
-#include "ext_drivers/canbus.h"
-#include "ext_drivers/cli.h"
-#include "ext_drivers/cm200.h"
-#include "ext_drivers/ecu_safety.h"
-#include "ext_drivers/flow_sensor.h"
-#include "ext_drivers/poten.h"
-#include "ext_drivers/pressure_sensor.h"
-#include "ext_drivers/pwm.h"
+#include "drivers/ams_link/ams.h"
+#include "drivers/canbus.h"
+#include "app/cli.h"
+#include "drivers/cm200.h"
+#include "logic/faults/ecu_safety.h"
+#include "drivers/sensors/flow_sensor.h"
+#include "drivers/sensors/poten.h"
+#include "drivers/sensors/pressure_sensor.h"
+#include "drivers/outputs/pwm.h"
 
 #include <math.h>
 #include <stdint.h>

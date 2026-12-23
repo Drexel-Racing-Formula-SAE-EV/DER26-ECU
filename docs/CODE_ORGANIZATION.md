@@ -1,60 +1,54 @@
 # Code Organization
 
-This map focuses on project-authored code. STM32 HAL/CMSIS, FreeRTOS, FatFs, and other generated/vendor support remain in their standard directories.
+Each source file sits next to its header, in the folder for its layer. Includes use the path from the repo root, such as `#include "logic/torque/ecu_torque_clamp.h"`, so an include shows which layer it reaches into. DER26-AMS uses the same layers.
 
-## `Core/Src/tasks/`
+## Layers
 
-FreeRTOS task entry points and periodic state machines:
+| Folder | Job | May use |
+| --- | --- | --- |
+| `app/` | Decides when things run: tasks, app state, command line, logging, updates | everything |
+| `logic/` | Decides what to do: numbers in, numbers out | `config/` |
+| `drivers/` | Talks to one part each and reports what it sees | `board/`, `shared/`, `config/` |
+| `board/` | Pins, clocks, startup, ST and FreeRTOS code | `shared/`, `config/` |
+| `shared/` | Files kept identical in DER26-AMS and DER26-ECU | `config/` |
+| `config/` | Build settings and limits | nothing |
 
-- `apps_task.c` — accelerator sensing and plausibility.
-- `bse_task.c` — brake sensing and plausibility.
-- `bppc_task.c` — protected inputs / supporting vehicle state.
-- `rtd_task.c` — ready-to-drive state machine.
-- `canbus_task.c` — CAN RX/TX supervision and final command publication.
-- `cool_task.c` — cooling acquisition/control cadence.
-- `dashboard_task.c` — dashboard state publication.
-- `cli_task.c` — service interface.
-- `error_task.c` — fault aggregation/safety supervision.
-- `acc_task.c` — supporting acquisition/state path.
+`logic/` also stays free of ST and FreeRTOS headers, so it can run on a PC.
 
-## `Core/Src/power/`
+`ci/scripts/check_layers.py` checks these rules in CI. The few files that still break them are listed in `ci/scripts/layer_exceptions.txt`. Remove lines from that list as files get split. Don't add any.
 
-Battery/current-constrained torque authority:
+## `app/`
 
-- `ecu_pack_current_model.c` — bounded pack-current prediction.
-- `ecu_pack_current_calibration.c` — calibration artifact/interface.
-- `ecu_torque_clamp.c` — torque/current envelope and clamp state.
-- `ecu_current_residual_monitor.c` — measured-current residual supervision.
+- `app.c`, `app.h`: shared app state, startup and the safe-output function.
+- `board.c`, `board.h`: creates every device the ECU uses, with its pins and pedal calibration.
+- `cli.c`: serial terminal input and output. The commands are in `tasks/cli_task.c`.
+- `tasks/`: one file per FreeRTOS task: `apps`, `bse`, `bppc`, `rtd`, `canbus`, `cool`, `dashboard`, `cli`, `error` and `acc`.
+- `logging/`: the SD card log.
+- `update/`: flashing the ECU, and flashing the AMS through the ECU.
 
-## `Core/Src/ext_drivers/`
+## `logic/`
 
-Historical directory name retained for build compatibility. It now contains board-facing adapters and services, including:
+- `pedals/`: pedal events.
+- `torque/`: pack-current model and calibration, torque clamp, characterization limiter, residual monitor.
+- `faults/`: safety checks and fault timing.
+- `cooling/`: pump control.
 
-- `ams.c`, `ams_power_consumer.c` — AMS protocol/state consumers.
-- `cm200.c` — inverter interface and supervision.
-- `canbus.c` — bxCAN service and notification handling.
-- `ecu_safety.c` — direct safe-output helpers.
-- `cooling_control.c`, `flow_sensor.c`, `pressure_sensor.c`, `ntc.c` — cooling/sensor support.
-- `sdcard_service.c`, `ecu_data_logger.c` — storage and logger.
-- `dashboard.c`, `cli.c` — service/user interfaces.
-- `mpu6050.c`, `pwm.c`, `poten.c`, `map.c`, `stm32f767.c` — board/device utilities.
+## `drivers/`
 
-## `Core/Inc/`
+- `cm200.c`: inverter messages.
+- `canbus.c`: the CAN peripheral.
+- `ams_link/`: what the ECU receives from the AMS.
+- `sensors/`: pedals and brakes (`poten`, `pressure_sensor`, `map`), coolant (`ntc`, `flow_sensor`) and the IMU (`mpu6050`).
+- `outputs/`: PWM and dashboard.
+- `storage/`: SD card service and clock.
 
-Application interfaces, configuration macros, build profiles, type contracts, and matching module headers.
+## `board/`
 
-## `host_tests/`
+STM32CubeIDE and CubeMX own this folder. Open or import `board/` itself, not the repo root. The code folders above show up in the project as linked folders. `stm32f767.c` holds the peripheral handles and mutexes.
 
-Host-compiled unit/SIL/fault-injection/stress/sanitizer harness. `host_tests/docs/TEST_MATRIX.md` maps major tests to behavior.
+## `shared/`
 
-## `ci/`
+- `boot/`: the bootloader, the image format and the update link.
+- `hw/`: the tick used before FreeRTOS starts, and the macro for code in fast memory.
 
-Static/source-contract checks plus the headless STM32 ARM-GCC build. These gates protect structural properties that are easy to regress accidentally, including expected project files, evidence locks, CAN contracts, storage ownership, and source coverage.
-
-## `Tools/`
-
-Offline utilities for CAN-log decoding and other calibration/analysis workflows.
-
-## Why `ext_drivers` is not renamed now
-
-The directory is broader than its name suggests, but CubeIDE metadata, Makefiles, test harnesses, and CI scripts reference the existing paths. A cosmetic mass rename would create a large nonfunctional diff and unnecessary build risk. If reorganized later, migrate modules incrementally with build/test changes in the same commit.
+DER26-AMS holds the master copy. `ci/sync_shared.sh <DER26-AMS>` copies it here, and `--check` only compares.

@@ -1,4 +1,4 @@
-#include "ext_drivers/ams_power_consumer.h"
+#include "drivers/ams_link/ams_power_consumer.h"
 
 #include <stdio.h>
 #include <stdlib.h>

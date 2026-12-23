@@ -1,5 +1,5 @@
-#include "power/ecu_pack_current_calibration.h"
-#include "power/ecu_pack_current_model.h"
+#include "logic/torque/ecu_pack_current_calibration.h"
+#include "logic/torque/ecu_pack_current_model.h"
 
 #include <stdint.h>
 #include <stdio.h>

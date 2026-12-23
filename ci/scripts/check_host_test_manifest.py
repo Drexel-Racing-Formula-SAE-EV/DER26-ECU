@@ -8,8 +8,10 @@ manifest_path = root / "ci" / "host_test_manifest.json"
 manifest = json.loads(manifest_path.read_text())
 actual = {
     p.relative_to(root).as_posix()
-    for p in (root / "Core" / "Src").rglob("*.c")
-}
+    for folder in ("app", "logic", "drivers", "config", "shared", "board/Core/Src")
+    for p in (root / folder).rglob("*.c")
+    if not p.name.startswith("boot_")  # bootloader only, tested with the AMS sources
+} | {p.relative_to(root).as_posix() for p in (root / "board").glob("*.c")}
 listed = set(manifest)
 missing = sorted(actual - listed)
 extra = sorted(listed - actual)
@@ -40,7 +42,7 @@ for entry in manifest.values():
     counts[entry["status"]] += 1
 print(
     "PASS host-test manifest covers all "
-    f"{len(actual)} Core/Src files: "
+    f"{len(actual)} source files: "
     f"host-executed={counts['host-executed']} "
     f"target-and-static={counts['target-and-static']} "
     f"target-build={counts['target-build']}"

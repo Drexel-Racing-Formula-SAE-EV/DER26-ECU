@@ -1,5 +1,5 @@
 #include <stdio.h>
-#include "ext_drivers/ecu_safety.h"
+#include "logic/faults/ecu_safety.h"
 static int fails;
 #define CHECK(c,msg) do{ if(!(c)){printf("FAIL %s\n",msg);fails++;} }while(0)
 static bool run(ecu_persistent_fault_t *f, uint32_t *t, uint32_t ms, bool fault){ bool r=true; for(uint32_t i=0;i<ms;i+=10){ r=ecu_persistent_fault_update(f,fault,*t,1000,250); *t+=10;} return r; }

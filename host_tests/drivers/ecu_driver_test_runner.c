@@ -1,16 +1,16 @@
 #include "support/fake_hal.h"
 
-#include "ext_drivers/canbus.h"
-#include "ext_drivers/cooling_control.h"
-#include "ext_drivers/cli.h"
-#include "ext_drivers/dashboard.h"
-#include "ext_drivers/flow_sensor.h"
-#include "ext_drivers/map.h"
-#include "ext_drivers/mpu6050.h"
-#include "ext_drivers/ntc.h"
-#include "ext_drivers/poten.h"
-#include "ext_drivers/pressure_sensor.h"
-#include "ext_drivers/pwm.h"
+#include "drivers/canbus.h"
+#include "logic/cooling/cooling_control.h"
+#include "app/cli.h"
+#include "drivers/outputs/dashboard.h"
+#include "drivers/sensors/flow_sensor.h"
+#include "drivers/sensors/map.h"
+#include "drivers/sensors/mpu6050.h"
+#include "drivers/sensors/ntc.h"
+#include "drivers/sensors/poten.h"
+#include "drivers/sensors/pressure_sensor.h"
+#include "drivers/outputs/pwm.h"
 
 #include <math.h>
 #include <stdint.h>

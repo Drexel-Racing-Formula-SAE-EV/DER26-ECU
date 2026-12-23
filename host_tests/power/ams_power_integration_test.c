@@ -1,4 +1,4 @@
-#include "ext_drivers/ams.h"
+#include "drivers/ams_link/ams.h"
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -10,16 +10,16 @@
 #define main unused_consumer_main
 #include "../power/ams_power_consumer_test.c"
 #undef main
-#include "app.h"
-#include "ecu_config.h"
-#include "tasks/bse_task.h"
-#include "tasks/rtd_task.h"
-#include "tasks/error_task.h"
-#include "tasks/bppc_task.h"
-#include "tasks/apps_task.h"
-#include "tasks/canbus_task.h"
-#include "ext_drivers/ecu_safety.h"
-#include "power/ecu_pack_current_calibration.h"
+#include "app/app.h"
+#include "config/ecu_config.h"
+#include "app/tasks/bse_task.h"
+#include "app/tasks/rtd_task.h"
+#include "app/tasks/error_task.h"
+#include "app/tasks/bppc_task.h"
+#include "app/tasks/apps_task.h"
+#include "app/tasks/canbus_task.h"
+#include "logic/faults/ecu_safety.h"
+#include "logic/torque/ecu_pack_current_calibration.h"
 
 app_data_t app;
 GPIO_TypeDef rig_port[8];
@@ -122,7 +122,7 @@ static bool abort_req;
 HAL_StatusTypeDef HAL_CAN_AbortTxRequest(CAN_HandleTypeDef *h, uint32_t m) { (void)h; (void)m; abort_req = true; return HAL_OK; }
 bool ecu_ams_link_tx_poll(canbus_t *c) { (void)c; return false; }
 void ecu_dfu_poll(app_data_t *d) { (void)d; }
-#include "ext_drivers/ecu_data_logger.h"
+#include "app/logging/ecu_data_logger.h"
 void ecu_data_logger_get_diag(ecu_data_logger_diag_t *out) { memset(out, 0, sizeof *out); }
 void ecu_data_logger_can_tx(uint32_t a, const uint8_t *b, bool c) { (void)a; (void)b; (void)c; }
 
