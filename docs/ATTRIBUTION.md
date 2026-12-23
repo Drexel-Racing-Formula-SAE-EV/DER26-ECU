@@ -2,6 +2,18 @@
 
 DER26 ECU firmware is a team vehicle software project. This repository combines project-authored application code with vendor-generated/support code.
 
+## Who wrote what
+
+**Mahad Faisal** wrote most of the current application code (2026): about 91% of its code lines at release r24. That covers torque control and limits, fault handling, ready-to-drive logic, CAN, diagnostics, logging and firmware updates.
+
+**Cole Bardin** wrote the first DER ECU that it grew from, including the first version of every task and most sensor drivers, with **Azmain Yousuf** on the accelerometer.
+
+**Logan Sauerwald** added the CAN receive recovery and the 1 Mbit/s bus speed in December 2026. **Ian Kennedy** did the June 2026 calibrations, and **Alex Pylaras** added the first SD card support.
+
+File headers list the latest author first: "current implementation" where they wrote most of the file, "2026 changes" where they did not. Whoever wrote the first version is named below.
+
+Counted with `git blame -w -M -C -C` on `wheels-up-60s`, December 23, 2026, leaving out comments, blank lines and CubeMX-generated files.
+
 ## Project-authored / team-maintained areas
 
 Primarily:

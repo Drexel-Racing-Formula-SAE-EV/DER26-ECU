@@ -138,7 +138,7 @@ Power-sequence capture:
 4. Healthy CM200 communications arrive within 5 s.
 5. Missing feedback times out, latches, and drops both outputs.
 
-Confirm healthy feedback during precharge can permit `Firmware_OK`, but RTD/torque remain blocked until VSM state 5 or 6 and forward direction are reported. Characterize the diagnostic AMS-pack/CM200-bus voltage delta through precharge; it is not yet a torque gate.
+Confirm healthy feedback during precharge can permit `Firmware_OK`, but RTD/torque remain blocked until VSM state 4, 5 or 6 and forward direction are reported. Characterize the diagnostic AMS-pack/CM200-bus voltage delta through precharge; it is not yet a torque gate.
 
 Only after retaining the parameter export, raw traces, test results, and reviewer approval may `ECU_CM200_CAN_CONTRACT_VALIDATED=1` be used.
 

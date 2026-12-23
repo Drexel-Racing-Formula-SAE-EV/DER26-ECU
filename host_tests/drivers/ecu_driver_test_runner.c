@@ -347,7 +347,7 @@ static void test_canbus_contract(void)
             for(size_t s = 0u; s < 4u; s++)
             {
                 const uint32_t id = slots[s] >> 5u;
-                EXPECT_TRUE(((id >= 0x680u) && (id <= 0x68Bu)) ||
+                EXPECT_TRUE(((id >= 0x680u) && (id <= 0x68Cu)) ||
                             ((id >= 0x0A0u) && (id <= 0x0B1u)));
             }
         }

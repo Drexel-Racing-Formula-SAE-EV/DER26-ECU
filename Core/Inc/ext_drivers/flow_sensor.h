@@ -2,7 +2,8 @@
  * flow_sensor.h
  *
  *  Created on: Mar 26, 2024
- *      Author: cole
+ *      Author: Mahad Faisal* (2026 changes)
+ *      First version by: Cole Bardin
  */
 
 #ifndef __FLOW_SENSOR_H_

@@ -13,7 +13,7 @@ int main(void){
   run(&f,&t,300,false);
   CHECK(run(&f,&t,1010,true)==true,"1 s persistent fault trips");
   run(&f,&t,300,false);
-  bool tripped=false; for(int k=0;k<8;k++){ run(&f,&t,200,false); tripped|=run(&f,&t,200,true);}
+  bool tripped=false; for(int k=0;k<8;k++){ run(&f,&t,200,false); tripped|=run(&f,&t,200,true);} 
   CHECK(tripped,"200/200 ms flapping fault trips");
   CHECK(run(&f,&t,100,false)==true,"flapping: still tripped inside recovery window");
   printf(fails?"SDC FILTER TEST FAILED\n":"SDC FILTER TEST PASSED\n"); return fails!=0; }

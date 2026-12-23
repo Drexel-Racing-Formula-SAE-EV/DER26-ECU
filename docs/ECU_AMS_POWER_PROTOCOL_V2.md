@@ -6,6 +6,8 @@ The ECU stages IDs `0x684` through `0x687` atomically. Each frame must be a stan
 
 Authority becomes usable only after two consecutive complete valid bundles. Any malformed required frame, duplicate, skew violation, CRC failure, version failure, semantic failure, or counter discontinuity clears authority. A completed bundle older than 250 ms is unavailable and getters return zeroed outputs.
 
+Since r13: once authority is held, a lost frame or skipped counter does not revoke it. The last complete bundle stays in force for up to 1000 ms, and a newer complete bundle applies at once. CRC, version, duplicate and semantic failures still revoke immediately.
+
 ## Typed API boundary
 
 - `ams_get_immediate_power_authority()` is the only interface intended for the final torque-transmit clamp.
@@ -22,7 +24,7 @@ Authority becomes usable only after two consecutive complete valid bundles. Any 
 Optional `0x689` and `0x68A` frames may arrive before or after the final required
 core frame. They are usable when their rolling counter matches the active bundle,
 their age is valid, and the shortest modular distance between their receive
-timestamp and the active bundle receive timestamp is no greater than 50 ms. This
+timestamp and the active bundle receive timestamp is no greater than 90 ms. This
 keeps advisory association order-independent and correct across the 32-bit RTOS
 tick wrap. Advisory corruption or excess skew still invalidates only the affected
 optional cache.

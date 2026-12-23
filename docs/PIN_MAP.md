@@ -5,7 +5,7 @@ IMD_Fail       PF14  active high; internal pull-up (disconnected = fault)
 BMS_Fail       PF15  active high; internal pull-up (disconnected = fault)
 BSPD_OK        PE13  active high at protected 3.3 V interface; internal pull-down
 Firmware_Ok    PA7   active high output; initializes low
-TSAL_HV_SIG    PC5   active high; internal pull-down
+TSAL_HV_SIG    PC5   not used (HV present comes from the CM200 bus voltage)
 RTD_Go         PE4   active-low button; internal pull-up
 
 /* Motor controller */

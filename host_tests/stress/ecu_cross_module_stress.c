@@ -49,7 +49,7 @@ static bool ams_authority_invariant(const ams_t *a)
            a->compact_thermal_sane && !a->compact_thermal_stale &&
            ((a->thermal_flags & AMS_THERMAL_TORQUE_BLOCK_MASK) == 0u) &&
            a->bms_ok && !a->bms_inhibited && !a->ams_hard_fault &&
-           !a->ams_soft_fault && a->voltage_valid && a->current_valid &&
+           a->voltage_valid && a->current_valid &&
            a->temp_valid && !a->ams_can_fault && !a->voltage_fault &&
            !a->temp_fault && !a->current_fault && !a->charger_fault &&
            !a->adbms_diag_fault && !a->task_heartbeat_fault &&

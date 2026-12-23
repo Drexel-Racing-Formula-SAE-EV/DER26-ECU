@@ -90,7 +90,7 @@ static ecu_rtd_inputs_t rtd_good_inputs(void)
     in.tsal = true;
     in.rtd_button = true;
     in.cascadia_ok = true;
-    in.brakelight = true;
+    in.brake_applied = true;
     return in;
 }
 
@@ -125,7 +125,6 @@ static void test_ams_fault_matrix_blocks_torque(void)
         0x01u, /* BMS_OK absent */
         0x02u, /* BMS inhibited */
         0x04u, /* AMS hard fault */
-        0x08u, /* AMS soft fault */
         0x10u, /* voltage valid absent */
         0x20u, /* current valid absent */
         0x40u, /* temp valid absent */
@@ -169,6 +168,10 @@ static void test_ams_fault_matrix_blocks_torque(void)
     EXPECT_TRUE(parse_status(&ams, seq++, 0x71u, 0x00u, 100u));
     EXPECT_TRUE(ams_allows_torque(&ams));
 
+    /* A warning alone (pack above 45 C or below 0 C, fan, low stack) drives on. */
+    EXPECT_TRUE(parse_status(&ams, seq++, 0x79u, 0x00u, 110u));
+    EXPECT_TRUE(ams_allows_torque(&ams));
+
     for(size_t i = 0u; i < sizeof(fault_block_bits); i++)
     {
         EXPECT_TRUE(parse_status(&ams, seq++, 0x71u, fault_block_bits[i], (uint32_t)(120u + i)));
@@ -204,27 +207,30 @@ static void test_ams_protocol_and_sequence_guards(void)
     EXPECT_FALSE(ams.compact_sequence_fault);
     EXPECT_TRUE(ams_allows_torque(&ams));
 
-    /* Repeated/stuck status frame must block torque. */
-    EXPECT_TRUE(ams_parse_can_frame(&ams, AMS_ECU_STATUS_CANBUS_ID, true, 8u, frame, 1030u));
-    EXPECT_TRUE(ams.compact_sequence_repeated);
-    EXPECT_TRUE(ams.compact_sequence_fault);
-    EXPECT_FALSE(ams_allows_torque(&ams));
+    /* One or two repeated copies are tolerated; a stuck sender blocks torque. */
+    for(uint32_t k = 1u; k <= AMS_SEQUENCE_STUCK_COUNT; k++)
+    {
+        EXPECT_TRUE(ams_parse_can_frame(&ams, AMS_ECU_STATUS_CANBUS_ID, true, 8u, frame, 1020u + k));
+        EXPECT_TRUE(ams.compact_sequence_repeated);
+        EXPECT_TRUE(ams.compact_sequence_fault == (k == AMS_SEQUENCE_STUCK_COUNT));
+        EXPECT_TRUE(ams_allows_torque(&ams) == (k != AMS_SEQUENCE_STUCK_COUNT));
+    }
 
-    /* A jump/missed sequence also blocks until the next coherent frame. */
+    /* Missed messages are counted and do not block by themselves. */
     frame[1] = 15u;
     EXPECT_TRUE(ams_parse_can_frame(&ams, AMS_ECU_STATUS_CANBUS_ID, true, 8u, frame, 1040u));
-    EXPECT_TRUE(ams.compact_sequence_fault);
-    EXPECT_FALSE(ams_allows_torque(&ams));
+    EXPECT_FALSE(ams.compact_sequence_fault);
+    EXPECT_TRUE(ams_allows_torque(&ams));
     frame[1] = 16u;
     EXPECT_TRUE(ams_parse_can_frame(&ams, AMS_ECU_STATUS_CANBUS_ID, true, 8u, frame, 1050u));
     EXPECT_TRUE(parse_good_summaries(&ams, 1050u));
     EXPECT_FALSE(ams.compact_sequence_fault);
     EXPECT_TRUE(ams_allows_torque(&ams));
 
-    /* AMS_ECU_CAN_CONTRACT: 300-ms 0x680 heartbeat deadline. */
-    ams_update_stale(&ams, 1350u);
+    /* AMS_ECU_CAN_CONTRACT: 1000-ms 0x680 heartbeat deadline. */
+    ams_update_stale(&ams, 2050u);
     EXPECT_FALSE(ams.stale);
-    ams_update_stale(&ams, 1351u);
+    ams_update_stale(&ams, 2051u);
     EXPECT_TRUE(ams.stale);
     EXPECT_FALSE(ams_allows_torque(&ams));
 }
@@ -389,10 +395,10 @@ static void test_rtd_early_or_stuck_press_cannot_auto_arm(void)
     ecu_rtd_inputs_t in = rtd_good_inputs();
     ecu_rtd_step_t step;
 
-    in.brakelight = false;
+    in.brake_applied = false;
     step = ecu_rtd_step(RTD_AWAIT_CONDITIONS, 0u, &in, 10u);
     EXPECT_EQ_U8(step.state, RTD_AWAIT_BUTTON_FALSE);
-    in.brakelight = true;
+    in.brake_applied = true;
     step = ecu_rtd_step(step.state, step.buzz_start_tick, &in, 20u);
     EXPECT_EQ_U8(step.state, RTD_AWAIT_BUTTON_FALSE);
     in.rtd_button = false;
@@ -477,7 +483,14 @@ static void test_cm200_supervisor_startup_runtime_and_wraparound(void)
     EXPECT_TRUE(ecu_cm200_supervisor_update(&supervisor, true, false, false, 200u));
     EXPECT_FALSE(ecu_cm200_supervisor_update(&supervisor, true, true, false, 300u));
     EXPECT_TRUE(supervisor.ever_ready);
-    EXPECT_TRUE(ecu_cm200_supervisor_update(&supervisor, true, false, false, 301u));
+    /* A short dropout is ridden through, a new one starts the time again, and
+     * a lasting one latches. */
+    EXPECT_FALSE(ecu_cm200_supervisor_update(&supervisor, true, false, false, 301u));
+    EXPECT_FALSE(ecu_cm200_supervisor_update(&supervisor, true, false, false, 300u + ECU_CM200_FEEDBACK_HOLD_MS));
+    EXPECT_FALSE(ecu_cm200_supervisor_update(&supervisor, true, true, false, 3000u));
+    EXPECT_FALSE(ecu_cm200_supervisor_update(&supervisor, true, false, false, 3010u));
+    EXPECT_FALSE(ecu_cm200_supervisor_update(&supervisor, true, false, false, 3009u + ECU_CM200_FEEDBACK_HOLD_MS));
+    EXPECT_TRUE(ecu_cm200_supervisor_update(&supervisor, true, false, false, 3010u + ECU_CM200_FEEDBACK_HOLD_MS));
     EXPECT_TRUE(supervisor.runtime_fault_latched);
     EXPECT_TRUE(ecu_cm200_supervisor_update(&supervisor, false, false, false, 302u));
     EXPECT_TRUE(supervisor.runtime_fault_latched);
@@ -560,14 +573,21 @@ static void test_bspd_semantics_and_discrete_recovery_filter(void)
     EXPECT_TRUE(filter.faulted);
     for(uint8_t i = 0u; i < (ECU_DISCRETE_CLEAR_SAMPLES - 1u); i++)
     {
-        EXPECT_TRUE(ecu_discrete_fault_update(&filter, false, ECU_DISCRETE_CLEAR_SAMPLES));
+        EXPECT_TRUE(ecu_discrete_fault_update(&filter, false, ECU_DISCRETE_ASSERT_SAMPLES, ECU_DISCRETE_CLEAR_SAMPLES));
     }
-    EXPECT_FALSE(ecu_discrete_fault_update(&filter, false, ECU_DISCRETE_CLEAR_SAMPLES));
+    EXPECT_FALSE(ecu_discrete_fault_update(&filter, false, ECU_DISCRETE_ASSERT_SAMPLES, ECU_DISCRETE_CLEAR_SAMPLES));
 
-    /* Assertion is immediate; clearing is delayed again. */
-    EXPECT_TRUE(ecu_discrete_fault_update(&filter, true, ECU_DISCRETE_CLEAR_SAMPLES));
-    EXPECT_TRUE(ecu_discrete_fault_update(&filter, false, ECU_DISCRETE_CLEAR_SAMPLES));
-    EXPECT_TRUE(ecu_discrete_fault_update(NULL, false, ECU_DISCRETE_CLEAR_SAMPLES));
+    /* Short bursts are noise; ASSERT bad reads in a row count. */
+    for(uint8_t burst = 0u; burst < 2u; burst++)
+    {
+        for(uint8_t k = 1u; k < ECU_DISCRETE_ASSERT_SAMPLES; k++)
+            EXPECT_FALSE(ecu_discrete_fault_update(&filter, true, ECU_DISCRETE_ASSERT_SAMPLES, ECU_DISCRETE_CLEAR_SAMPLES));
+        if(burst == 0u)
+            EXPECT_FALSE(ecu_discrete_fault_update(&filter, false, ECU_DISCRETE_ASSERT_SAMPLES, ECU_DISCRETE_CLEAR_SAMPLES));
+    }
+    EXPECT_TRUE(ecu_discrete_fault_update(&filter, true, ECU_DISCRETE_ASSERT_SAMPLES, ECU_DISCRETE_CLEAR_SAMPLES));
+    EXPECT_TRUE(ecu_discrete_fault_update(&filter, false, ECU_DISCRETE_ASSERT_SAMPLES, ECU_DISCRETE_CLEAR_SAMPLES));
+    EXPECT_TRUE(ecu_discrete_fault_update(NULL, false, ECU_DISCRETE_ASSERT_SAMPLES, ECU_DISCRETE_CLEAR_SAMPLES));
 }
 
 static void test_heartbeat_timeout_and_wraparound(void)

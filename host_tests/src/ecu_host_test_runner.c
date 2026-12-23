@@ -123,7 +123,7 @@ static void test_stale_logic(void)
 
     ams_update_stale(&ams, 1200u);
     EXPECT_FALSE(ams.stale);
-    ams_update_stale(&ams, 1601u);
+    ams_update_stale(&ams, 1001u + AMS_STALE_TIMEOUT_MS);
     EXPECT_TRUE(ams.stale);
 }
 

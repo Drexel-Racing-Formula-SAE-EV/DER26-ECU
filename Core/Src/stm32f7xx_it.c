@@ -18,6 +18,7 @@
 /* USER CODE END Header */
 
 /* Includes ------------------------------------------------------------------*/
+#include "dfu/ecu_ams_link.h"
 #include "main.h"
 #include "stm32f7xx_it.h"
 /* Private includes ----------------------------------------------------------*/
@@ -439,6 +440,11 @@ static uint8_t ecu_can_drain_fifo(CAN_HandleTypeDef *hcan, uint32_t fifo,
         is_standard = (rx_header.IDE == CAN_ID_STD);
         is_data = (rx_header.RTR == CAN_RTR_DATA);
         std_id = rx_header.StdId;
+        if(is_standard && is_data &&
+           ecu_ams_link_rx_isr(std_id, (uint8_t)rx_header.DLC, rx_data, HAL_GetTick()))
+        {
+            continue;
+        }
         known_ams = (is_standard && ams_is_known_can_id(std_id));
         known_cm200 = (is_standard && cm200_is_known_can_id(std_id));
 

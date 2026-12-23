@@ -8,6 +8,40 @@
     "status": "host-executed",
     "target": "board-integration"
   },
+  "Core/Src/dfu/dfu_link.c": {
+    "status": "target-and-static",
+    "target": "core-host-syntax/headless-build",
+    "rationale": "USB frame format shared with the bootloader. Exercised by the flashing emulator and simulation kept with the AMS sources; no test in this repository."
+  },
+  "Core/Src/dfu/dfu_sender.c": {
+    "status": "target-and-static",
+    "target": "core-host-syntax/headless-build",
+    "rationale": "CAN update sender. Exercised by the flashing emulator and simulation kept with the AMS sources; no test in this repository."
+  },
+  "Core/Src/dfu/dfu_shared.c": {
+    "status": "target-and-static",
+    "target": "core-host-syntax/headless-build",
+    "rationale": "Image checks shared with the bootloader. Exercised by the flashing emulator and simulation kept with the AMS sources; no test in this repository."
+  },
+  "Core/Src/dfu/ecu_ams_flash.c": {
+    "status": "target-and-static",
+    "target": "core-host-syntax/headless-build",
+    "rationale": "AMS update over CAN; takes over the CAN peripheral and resets."
+  },
+  "Core/Src/dfu/ecu_ams_link.c": {
+    "status": "target-and-static",
+    "target": "core-host-syntax/headless-build",
+    "rationale": "Carries AMS CLI text over CAN."
+  },
+  "Core/Src/dfu/ecu_dfu.c": {
+    "status": "target-and-static",
+    "target": "core-host-syntax/headless-build",
+    "rationale": "Restart into the bootloader and flash confirmation; writes target flash."
+  },
+  "Core/Src/ecu_pedal_event.c": {
+    "status": "host-executed",
+    "target": "unit/fault-rig"
+  },
   "Core/Src/ext_drivers/ams.c": {
     "status": "host-executed",
     "target": "unit/system-sil/cross-stress"
@@ -28,6 +62,10 @@
     "status": "host-executed",
     "target": "unit/system-sil/cross-stress"
   },
+  "Core/Src/ext_drivers/cooling_control.c": {
+    "status": "host-executed",
+    "target": "drivers/board-integration"
+  },
   "Core/Src/ext_drivers/dashboard.c": {
     "status": "host-executed",
     "target": "drivers/board-integration"
@@ -44,10 +82,6 @@
   "Core/Src/ext_drivers/flow_sensor.c": {
     "status": "host-executed",
     "target": "drivers/board-integration/cross-stress"
-  },
-  "Core/Src/ext_drivers/cooling_control.c": {
-    "status": "host-executed",
-    "target": "drivers/board-integration"
   },
   "Core/Src/ext_drivers/map.c": {
     "status": "host-executed",
@@ -111,6 +145,11 @@
   "Core/Src/power/ecu_torque_clamp.c": {
     "status": "host-executed",
     "target": "torque-clamp/rev7-invariants"
+  },
+  "Core/Src/pre_kernel_tick.c": {
+    "status": "target-and-static",
+    "target": "core-host-syntax/headless-build",
+    "rationale": "Pre-scheduler HAL timebase uses Cortex-M DWT and interrupt mask registers."
   },
   "Core/Src/stm32f7xx_hal_msp.c": {
     "status": "target-build",

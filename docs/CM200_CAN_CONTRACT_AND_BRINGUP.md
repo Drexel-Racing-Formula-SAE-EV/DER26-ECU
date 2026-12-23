@@ -42,7 +42,7 @@ Temperature, torque, current, and high-voltage values use the manual's signed 16
 The implementation separates two states to avoid a precharge deadlock:
 
 1. **Feedback healthy** permits `Firmware_OK` and the shutdown/precharge sequence to progress. It requires all required broadcasts, command freshness, rolling-counter correlation, torque echo, advancing power-on timer, CAN torque mode, no enable lockout, and zero fault words.
-2. **Torque ready** additionally requires VSM state 5 (Ready) or 6 (Motor Running) and the commanded forward direction. RTD and enabled torque packets require this state.
+2. **Torque ready** additionally requires VSM state 4 (Wait: precharged, waiting for enable), 5 (Ready) or 6 (Motor Running) and the commanded forward direction. RTD and enabled torque packets require this state.
 
 Thus a healthy controller in a precharge state can allow the hardware sequence to continue, but it cannot authorize RTD or torque.
 

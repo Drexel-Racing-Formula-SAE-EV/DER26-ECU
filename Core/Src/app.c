@@ -1,6 +1,7 @@
 /**
 * @file app.c
-* @author Cole Bardin (cab572@drexel.edu)
+* @author Mahad Faisal* (current implementation, 2026)
+* @note First version by Cole Bardin (cab572@drexel.edu)
 * @brief
 * @version 0.1
 * @date 2023-03-19
@@ -173,6 +174,9 @@ void app_create()
 		&app.pack_current_calibration_runtime);
 
 	app.brakelight = false;
+	app.rtd_brake_applied = false;
+	app.bse_warning = false;
+	app.apps_warning = false;
 
 	app.coolant_pressure = 0.0;
 	app.coolant_flow = 0.0;

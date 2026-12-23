@@ -1,6 +1,7 @@
 /**
  * @file cli.c
- * @author Cole Bardin (cab572@drexel.edu)
+ * @author Mahad Faisal* (2026 changes)
+ * @note First version by Cole Bardin (cab572@drexel.edu)
  * @brief 
  * @version 0.1
  * @date 2023-10-19

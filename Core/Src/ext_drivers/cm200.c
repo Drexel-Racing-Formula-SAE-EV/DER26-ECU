@@ -158,7 +158,10 @@ static void update_counter_integrity(cm200_t *dev)
 
     exact = (dev->inverter_expected_counter == dev->next_expected_counter);
     one_command_lag = (dev->inverter_expected_counter == dev->last_command_counter);
-    correlated = (exact || one_command_lag);
+    const bool pending_seen = dev->command_pending &&
+        (dev->inverter_expected_counter ==
+         (uint8_t)((dev->pending_command_counter + 1u) & 0x0Fu));
+    correlated = (exact || one_command_lag || pending_seen);
 
     if(correlated)
     {
@@ -189,11 +192,18 @@ static void update_counter_integrity(cm200_t *dev)
      * expecting a counter left by an earlier sender.  The startup grace allows
      * one full 0..15 acquisition sweep; mismatch becomes a runtime fault only
      * after correlation has first been established. */
+#if CM200_INTEGRITY_WARN_ONLY
+    dev->counter_warning = dev->counter_warning ||
+        (dev->counter_mismatch_count >= CM200_INTEGRITY_MISMATCH_LIMIT);
+    dev->counter_synced = true;
+    dev->counter_fault = false;
+#else
     dev->counter_fault = (dev->counter_synced &&
                           (dev->counter_mismatch_count >= CM200_INTEGRITY_MISMATCH_LIMIT));
+#endif
 }
 
-static void update_torque_echo_integrity(cm200_t *dev)
+static void update_torque_echo_integrity(cm200_t *dev, uint32_t now_ms)
 {
     bool current_match;
     bool previous_match;
@@ -203,11 +213,22 @@ static void update_torque_echo_integrity(cm200_t *dev)
         return;
     }
 
+    if(dev->command_tx_stale)
+    {
+        /* No command got out for CM200_COMMAND_STALE_TIMEOUT_MS: the inverter
+         * drops to zero by itself, which is not a wrong answer. Torque is off. */
+        dev->torque_echo_mismatch_count = 0u;
+        return;
+    }
+
     current_match = (dev->commanded_torque_0p1nm == dev->last_command_torque_0p1nm);
     previous_match = (dev->have_previous_command_tx &&
                       (dev->commanded_torque_0p1nm == dev->previous_command_torque_0p1nm));
 
-    if(current_match || (dev->torque_echo_synced && previous_match))
+    const bool pending_match = dev->command_pending &&
+        (dev->commanded_torque_0p1nm == dev->pending_command_torque_0p1nm);
+
+    if(current_match || (dev->torque_echo_synced && (previous_match || pending_match)))
     {
         dev->torque_echo_synced = true;
         dev->torque_echo_mismatch_count = 0u;
@@ -219,9 +240,22 @@ static void update_torque_echo_integrity(cm200_t *dev)
     {
         dev->torque_echo_mismatch_count++;
     }
-    dev->torque_echo_fault =
-        (dev->torque_echo_synced &&
-         (dev->torque_echo_mismatch_count >= CM200_INTEGRITY_MISMATCH_LIMIT));
+    dev->echo_log[dev->torque_echo_mismatch_total % CM200_ECHO_LOG_LEN] = (cm200_echo_sample_t){
+        .ms = now_ms,
+        .echo_0p1nm = dev->commanded_torque_0p1nm,
+        .last_0p1nm = dev->last_command_torque_0p1nm,
+        .previous_0p1nm = dev->previous_command_torque_0p1nm,
+        .pending_0p1nm = dev->pending_command_torque_0p1nm,
+        .feedback_0p1nm = dev->torque_feedback_0p1nm};
+    dev->torque_echo_mismatch_total++;
+    const bool limit_reached = dev->torque_echo_mismatch_count >= CM200_INTEGRITY_MISMATCH_LIMIT;
+    dev->torque_echo_warning = dev->torque_echo_warning || limit_reached;
+#if CM200_INTEGRITY_WARN_ONLY
+    dev->torque_echo_synced = true;
+    dev->torque_echo_fault = false;
+#else
+    dev->torque_echo_fault = dev->torque_echo_synced && limit_reached;
+#endif
 }
 
 static void update_power_on_timer(cm200_t *dev, uint32_t timer)
@@ -248,6 +282,7 @@ static void update_power_on_timer(cm200_t *dev, uint32_t timer)
              * uint32_t wrap produces a small positive modular delta. */
             dev->timer_reset_fault = true;
             dev->timer_repeat_count = 0u;
+            dev->restart_count++;
         }
         else
         {
@@ -257,6 +292,12 @@ static void update_power_on_timer(cm200_t *dev, uint32_t timer)
     }
 
     dev->power_on_timer = timer;
+#if CM200_INTEGRITY_WARN_ONLY
+    /* A controller that really restarted reports enable lockout, which still
+     * blocks torque until it has been cleared. */
+    dev->timer_warning = dev->timer_warning || dev->timer_reset_fault;
+    dev->timer_reset_fault = false;
+#endif
 }
 
 static uint32_t frame_timeout(cm200_frame_index_t frame)
@@ -388,7 +429,7 @@ bool cm200_parse_can_frame(cm200_t *dev,
             dev->commanded_torque_0p1nm = s16_le(&data[0]);
             dev->torque_feedback_0p1nm = s16_le(&data[2]);
             update_power_on_timer(dev, u32_le(&data[4]));
-            update_torque_echo_integrity(dev);
+            update_torque_echo_integrity(dev, now_ms);
             break;
 
         case CM200_FIRMWARE_CAN_ID:
@@ -449,6 +490,16 @@ void cm200_update_stale(cm200_t *dev, uint32_t now_ms)
 
     dev->command_tx_stale = (!dev->have_command_tx ||
         ((uint32_t)(now_ms - dev->last_command_tx_tick) > CM200_COMMAND_STALE_TIMEOUT_MS));
+}
+
+void cm200_note_command_pending(cm200_t *dev, bool pending, uint8_t counter, int16_t torque_0p1nm)
+{
+    if(dev != NULL)
+    {
+        dev->command_pending = pending;
+        dev->pending_command_counter = counter;
+        dev->pending_command_torque_0p1nm = torque_0p1nm;
+    }
 }
 
 void cm200_note_command_tx(cm200_t *dev,
@@ -521,6 +572,8 @@ bool cm200_feedback_healthy(const cm200_t *dev)
             (dev->run_faults == 0u));
 }
 
+/* VSM 4 (Wait) is where a precharged, healthy CM200 sits until it receives an
+ * enable. Requiring 5 or 6 first is a deadlock: it only leaves 4 when enabled. */
 bool cm200_allows_torque(const cm200_t *dev)
 {
     if(dev == NULL)
@@ -529,7 +582,7 @@ bool cm200_allows_torque(const cm200_t *dev)
     }
 
     return (cm200_feedback_healthy(dev) &&
-            ((dev->vsm_state == 5u) || (dev->vsm_state == 6u)) &&
+            (dev->vsm_state >= 4u) && (dev->vsm_state <= 6u) &&
             dev->forward_direction);
 }
 

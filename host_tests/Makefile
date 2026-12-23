@@ -163,9 +163,11 @@ help:
 make-build-dir:
 	mkdir -p $(BUILD_DIR)
 
-unit: make-build-dir
+unit: make-build-dir fast-current characterization-limiter
 	$(CC) $(CFLAGS_COMMON) $(LEGACY_AMS_GATE_FLAG) $(UNIT_SRC) -o $(UNIT_BIN) $(LDLIBS)
 	$(UNIT_BIN)
+	$(CC) $(CFLAGS_COMMON) $(HOST_STUB_CFLAGS) unit/pedal_event_test.c ../Core/Src/ecu_pedal_event.c ../Core/Src/ext_drivers/poten.c ../Core/Src/ext_drivers/map.c ../Core/Src/ext_drivers/ecu_safety.c -o build/pedal_event_test $(LDLIBS)
+	build/pedal_event_test
 
 drivers: make-build-dir
 	$(CC) $(CFLAGS_COMMON) $(HOST_STUB_CFLAGS) $(DRIVER_SRC) -o $(DRIVER_BIN) $(LDLIBS)
@@ -201,6 +203,18 @@ bundle-availability: make-build-dir
 ams-why-decode: make-build-dir
 	$(CC) $(CFLAGS_COMMON) power/ams_why_decode_test.c $(CORE_SRC) -o $(BUILD_DIR)/ams_why_decode_tests $(LDLIBS)
 	$(BUILD_DIR)/ams_why_decode_tests
+
+.PHONY: fault-rig
+fault-rig: make-build-dir
+	bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/ecu_rig
+	python3 rig/run_rig.py $(BUILD_DIR)/ecu_rig 300
+
+.PHONY: fast-current
+fast-current: make-build-dir
+	$(CC) $(CFLAGS_COMMON) power/fast_current_test.c $(CORE_SRC) -o $(BUILD_DIR)/fast_current_tests $(LDLIBS)
+	$(BUILD_DIR)/fast_current_tests
+	$(CC) $(CFLAGS_COMMON) power/rtd_hold_test.c $(ECU_ROOT)/Core/Src/ext_drivers/ecu_safety.c -o $(BUILD_DIR)/rtd_hold_tests $(LDLIBS)
+	$(BUILD_DIR)/rtd_hold_tests
 
 characterization-limiter: make-build-dir
 	$(CC) $(CFLAGS_COMMON) power/characterization_limiter_test.c $(ECU_ROOT)/Core/Src/power/ecu_characterization_limiter.c -o $(BUILD_DIR)/characterization_limiter_tests $(LDLIBS)

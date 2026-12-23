@@ -141,3 +141,7 @@ The checked-in `.project`, `.cproject`, `.ioc`, linker scripts, STM32 support, F
 The historical `Core/Src/ext_drivers/` name is broader than its current contents. It is intentionally retained because CubeIDE metadata, host tests, and CI source-contract gates reference those paths. A future path refactor should be done incrementally with build/test updates rather than as a cosmetic mass rename.
 
 Repository status, known target-validation gaps, and version notes are kept in maintained documents under `docs/` rather than accumulating one-off patch/review files at the repository root.
+
+---
+
+\* Next to Mahad's name in the code: Mahad abused TF out of AI.

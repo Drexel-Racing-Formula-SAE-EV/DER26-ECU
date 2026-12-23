@@ -285,6 +285,13 @@ static void test_sequence_fault_and_recovery(void)
     status[1] = 9u;
     CHECK(ams_parse_can_frame(&a, AMS_ECU_STATUS_CANBUS_ID,
                               true, 8u, status, 240u));
+    /* Missed messages: counted, still authorized. */
+    CHECK(!a.compact_sequence_fault);
+    CHECK(a.compact_sequence_error_count == 1u);
+    CHECK(ams_allows_torque(&a));
+    /* Stuck sender: blocked. */
+    for(uint32_t k = 0u; k < AMS_SEQUENCE_STUCK_COUNT; k++)
+        CHECK(ams_parse_can_frame(&a, AMS_ECU_STATUS_CANBUS_ID, true, 8u, status, 241u + k));
     CHECK(a.compact_sequence_fault);
     CHECK(!ams_allows_torque(&a));
 
@@ -304,12 +311,12 @@ static void test_tick_wrap_staleness(void)
     ingest_power_bundle(&a, 0u, base + 10u, true);
     ingest_power_bundle(&a, 1u, base + 20u, true);
 
-    /* Wrap by 250 ms: compact data remains within its 300 ms bound. */
+    /* Wrap by 250 ms: compact data remains within its 1000 ms bound. */
     ams_update_stale(&a, (uint32_t)(base + 250u));
     CHECK(!a.compact_status_stale);
 
-    /* Wrap by 700 ms: the unsigned subtraction must classify stale. */
-    ams_update_stale(&a, (uint32_t)(base + 700u));
+    /* Wrap by 1200 ms: the unsigned subtraction must classify stale. */
+    ams_update_stale(&a, (uint32_t)(base + 1200u));
     CHECK(a.compact_status_stale);
     CHECK(!ams_allows_torque(&a));
 }

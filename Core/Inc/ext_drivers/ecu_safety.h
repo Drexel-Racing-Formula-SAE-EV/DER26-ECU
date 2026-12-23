@@ -14,7 +14,15 @@
 
 #define ECU_CM200_DATALEN 8u
 #define ECU_CM200_DISABLE_UNLOCK_CYCLES 5u
-#define ECU_CM200_STARTUP_GRACE_MS 5000u
+#define ECU_CM200_STARTUP_GRACE_MS 10000u
+/* Lost or bad CM200 feedback cuts torque at once (cm200_allows_torque). It
+ * becomes a latched fault, which opens the AIRs and powers the inverter down,
+ * only after this long. A fault the inverter itself reports still latches. */
+#if defined(ECU_WHEELS_UP_60S) && ECU_WHEELS_UP_60S
+#define ECU_CM200_FEEDBACK_HOLD_MS 5000u
+#else
+#define ECU_CM200_FEEDBACK_HOLD_MS 2000u
+#endif
 #define ECU_RTD_BUZZ_TIME_MS 2000u
 #define ECU_RTD_TRIP_PULSE_MS 100u
 
@@ -47,7 +55,7 @@ typedef struct
     bool tsal;
     bool rtd_button;
     bool cascadia_ok;
-    bool brakelight;
+    bool brake_applied;
     ecu_fault_inputs_t faults;
 } ecu_rtd_inputs_t;
 
@@ -82,6 +90,7 @@ typedef struct
     bool initialized;
     bool faulted;
     uint8_t healthy_samples;
+    uint8_t bad_samples;
 } ecu_discrete_filter_t;
 
 typedef struct
@@ -90,6 +99,8 @@ typedef struct
     bool ever_ready;
     bool startup_timeout_latched;
     bool runtime_fault_latched;
+    bool feedback_lost;
+    uint32_t feedback_lost_tick;
     uint32_t controller_power_tick;
 } ecu_cm200_supervisor_t;
 
@@ -122,7 +133,19 @@ bool ecu_persistent_fault_update(ecu_persistent_fault_t *filter,
 
 bool ecu_discrete_fault_update(ecu_discrete_filter_t *filter,
                                bool raw_fault,
+                               uint8_t assert_samples,
                                uint8_t clear_samples);
+
+/* Faults as ready-to-drive should see them while it is active. Torque does not
+ * use this: every fault still cuts torque at once.
+ * - hard, IMD, BMS, BSPD and latched CM200 faults: passed through;
+ * - AMS, CAN, CM200 feedback, APPS, BSE: only after ECU_RTD_FAULT_HOLD_MS;
+ * - BPPC: never. It holds zero torque until the pedal is released. */
+ecu_fault_inputs_t ecu_rtd_hold_faults(ecu_persistent_fault_t *hold,
+                                       const ecu_fault_inputs_t *faults,
+                                       bool cm200_not_ready,
+                                       bool rtd_active,
+                                       uint32_t now);
 bool ecu_bspd_raw_is_fault(bool raw_pin_high);
 void ecu_cm200_build_disable_packet(uint8_t data[ECU_CM200_DATALEN]);
 void ecu_cm200_build_torque_packet(uint8_t data[ECU_CM200_DATALEN], int16_t torque_cmd);
@@ -153,5 +176,8 @@ bool ecu_can_rx_fault_may_clear(bool fault_active,
                                 uint32_t hold_ms,
                                 uint32_t accepted_at_fault,
                                 uint32_t accepted_now);
+
+/* HV present, from the inverter bus voltage. Old or missing data means no. */
+bool ecu_hv_active(bool was_active, int16_t bus_0p1v, uint32_t age_ms);
 
 #endif /* __ECU_SAFETY_H_ */

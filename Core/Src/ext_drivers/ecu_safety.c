@@ -43,7 +43,7 @@ bool ecu_rtd_conditions_met(const ecu_rtd_inputs_t *inputs)
 
     return (inputs->tsal &&
             inputs->cascadia_ok &&
-            inputs->brakelight &&
+            inputs->brake_applied &&
             inputs->rtd_button &&
             ecu_faults_clear(&inputs->faults));
 }
@@ -60,7 +60,7 @@ static bool ecu_rtd_buzz_conditions_met(const ecu_rtd_inputs_t *inputs)
      * but holding the button is not required. */
     return (inputs->tsal &&
             inputs->cascadia_ok &&
-            inputs->brakelight &&
+            inputs->brake_applied &&
             ecu_faults_clear(&inputs->faults));
 }
 
@@ -206,10 +206,12 @@ void ecu_discrete_filter_init(ecu_discrete_filter_t *filter)
     filter->initialized = true;
     filter->faulted = true;
     filter->healthy_samples = 0u;
+    filter->bad_samples = 0u;
 }
 
 bool ecu_discrete_fault_update(ecu_discrete_filter_t *filter,
                                bool raw_fault,
+                               uint8_t assert_samples,
                                uint8_t clear_samples)
 {
     if(filter == NULL)
@@ -224,10 +226,18 @@ bool ecu_discrete_fault_update(ecu_discrete_filter_t *filter,
 
     if(raw_fault || (clear_samples == 0u))
     {
-        filter->faulted = true;
         filter->healthy_samples = 0u;
-        return true;
+        if(filter->bad_samples < UINT8_MAX)
+        {
+            filter->bad_samples++;
+        }
+        if(filter->bad_samples >= assert_samples)
+        {
+            filter->faulted = true;
+        }
+        return filter->faulted;
     }
+    filter->bad_samples = 0u;
 
     if(filter->healthy_samples < clear_samples)
     {
@@ -388,6 +398,7 @@ bool ecu_cm200_supervisor_update(ecu_cm200_supervisor_t *supervisor,
         {
             supervisor->controller_power_seen = false;
             supervisor->ever_ready = false;
+            supervisor->feedback_lost = false;
             supervisor->controller_power_tick = now_ms;
         }
         return true;
@@ -406,10 +417,20 @@ bool ecu_cm200_supervisor_update(ecu_cm200_supervisor_t *supervisor,
     else if(feedback_ready)
     {
         supervisor->ever_ready = true;
+        supervisor->feedback_lost = false;
     }
     else if(supervisor->ever_ready)
     {
-        supervisor->runtime_fault_latched = true;
+        if(!supervisor->feedback_lost)
+        {
+            supervisor->feedback_lost = true;
+            supervisor->feedback_lost_tick = now_ms;
+        }
+        if((uint32_t)(now_ms - supervisor->feedback_lost_tick) >=
+           ECU_CM200_FEEDBACK_HOLD_MS)
+        {
+            supervisor->runtime_fault_latched = true;
+        }
     }
     else if((uint32_t)(now_ms - supervisor->controller_power_tick) >
             ECU_CM200_STARTUP_GRACE_MS)
@@ -417,7 +438,7 @@ bool ecu_cm200_supervisor_update(ecu_cm200_supervisor_t *supervisor,
         supervisor->startup_timeout_latched = true;
     }
 
-    return (!feedback_ready ||
+    return (!supervisor->ever_ready ||
             supervisor->startup_timeout_latched ||
             supervisor->runtime_fault_latched);
 }
@@ -480,4 +501,51 @@ bool ecu_persistent_fault_update(ecu_persistent_fault_t *filter,
         filter->tripped = false;
     }
     return filter->tripped;
+}
+
+ecu_fault_inputs_t ecu_rtd_hold_faults(ecu_persistent_fault_t *hold,
+                                       const ecu_fault_inputs_t *faults,
+                                       bool cm200_not_ready,
+                                       bool rtd_active,
+                                       uint32_t now)
+{
+    if((hold == NULL) || (faults == NULL))
+    {
+        return (ecu_fault_inputs_t){ .hard_fault = true };
+    }
+
+    ecu_fault_inputs_t out = *faults;
+    if(!rtd_active)
+    {
+        /* Arming needs everything clean, as before. */
+        out.cm200_fault = faults->cm200_fault || cm200_not_ready;
+        hold->active = false;
+        hold->tripped = false;
+        hold->clear_since = now;
+        return out;
+    }
+
+    const bool transient = faults->ams_fault || faults->canbus_fault ||
+        faults->canbus_rx_fault || faults->canbus_tx_fault ||
+        faults->apps_fault || faults->bse_fault || cm200_not_ready;
+    const bool lost = ecu_persistent_fault_update(hold, transient, now,
+                                                  ECU_RTD_FAULT_HOLD_MS,
+                                                  ECU_RTD_FAULT_RECOVER_MS);
+    out.ams_fault = lost;
+    out.canbus_fault = false;
+    out.canbus_rx_fault = false;
+    out.canbus_tx_fault = false;
+    out.apps_fault = false;
+    out.bse_fault = false;
+    out.bppc_fault = false;
+    return out;
+}
+
+bool ecu_hv_active(bool was_active, int16_t bus_0p1v, uint32_t age_ms)
+{
+    if(age_ms > ECU_HV_MAX_AGE_MS)
+    {
+        return false;
+    }
+    return bus_0p1v >= (was_active ? ECU_HV_OFF_0P1V : ECU_HV_ON_0P1V);
 }

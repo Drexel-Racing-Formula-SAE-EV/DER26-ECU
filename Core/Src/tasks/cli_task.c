@@ -1,6 +1,7 @@
 /**
 * @file cli_task.c
-* @author Cole Bardin (cab572@drexel.edu)
+* @author Mahad Faisal* (current implementation, 2026)
+* @note First version by Cole Bardin (cab572@drexel.edu)
 * @brief
 * @version 0.1
 * @date 2023-10-24
@@ -9,6 +10,9 @@
 *
 */
 
+#include "dfu/ecu_ams_flash.h"
+#include "dfu/ecu_ams_link.h"
+#include "dfu/ecu_dfu.h"
 #include "tasks/cli_task.h"
 #include "main.h"
 #include <string.h>
@@ -57,6 +61,9 @@ int ssa(int argc, char *argv[]);
 int sd(int argc, char *argv[]);
 int sdcard(int argc, char *argv[]);
 int log_cmd(int argc, char *argv[]);
+int dfu_cmd(int argc, char *argv[]);
+
+static bool s_ams_session; /* every line typed goes to the AMS until `exit` */
 
 static bool cli_parse_int_range(const char *arg, int min_value, int max_value, int *value_out)
 {
@@ -158,9 +165,10 @@ command_t cmds[] =
 	{"id", &id, "identifies system"},
 	{"ver", &id, "firmware version, build profile, and output lock"},
 	{"status", &get_status, "critical ECU state and output summary"},
-	{"ams", &get_ams_status, "AMS compact-frame safety status; 'ams why' = BMS_OK blockers"},
+	{"ams", &get_ams_status, "AMS status: ams [why|fw|cli [command]|image|flash|rescue|rollback]"},
+	{"dfu", &dfu_cmd, "ECU update over USB (Tools/derflash.py): dfu [id]"},
 	{"can", &get_can_status, "CAN error and CM200 counter status"},
-	{"cm200", &get_cm200_status, "CM200 broadcasts, freshness, faults, and command integrity"},
+	{"cm200", &get_cm200_status, "CM200 broadcasts, freshness, faults, and command integrity. cm200 echo: torque echo mismatches"},
 	{"tasks", &get_task_status, "task stack high-water marks in words"},
 	{"bspd", &get_bspd_status, "BSPD raw-OK and decoded fault status"},
 	{"power", &get_power_status, "torque clamp, current model, and residual-monitor status"},
@@ -228,6 +236,21 @@ void cli_task_fn(void *arg)
 			cli->msg_pending = false;
 			taskEXIT_CRITICAL();
 			buf[len] = '\0';
+			if(s_ams_session)
+			{
+				if(!strcmp(buf, "exit"))
+				{
+					s_ams_session = false;
+					cli_printline(cli, "Back on the ECU CLI.");
+				}
+				else
+				{
+					(void)ecu_ams_cli(cli, buf);
+				}
+				cli->msg_proc++;
+				osDelayUntil(entry + (1000 / CLI_FREQ));
+				continue;
+			}
 			n = tokenize(buf, tokens, MAXTOKS, " \t");
 			ret = cli_handle_cmd(n, tokens);
 			data->cli_fault = ret;
@@ -395,6 +418,7 @@ static int ams_why(const ams_t *a)
 	{
 		cli_printline(cli, "AMS why: no AMS heartbeat (0x690) received yet");
 		cli_printline(cli, "  check AMS power, CAN wiring/termination, 1 Mbit/s on both");
+		ecu_ams_fw_print(cli);
 		return 0;
 	}
 	snprintf(outline, CLI_LINESZ,
@@ -530,6 +554,7 @@ static int ams_why(const ams_t *a)
 		}
 	}
 
+	ecu_ams_fw_print(cli);
 	if(ams_why_blockers == 0u)
 	{
 		cli_printline(cli, AMS_WHY_BIT(a->diag_hb_flags, 0) ?
@@ -546,6 +571,11 @@ static int ams_why(const ams_t *a)
 	return 0;
 }
 
+int dfu_cmd(int argc, char *argv[])
+{
+	return ecu_dfu_cmd(data, argc, argv);
+}
+
 int get_ams_status(int argc, char *argv[])
 {
 	ams_t snap;
@@ -555,6 +585,54 @@ int get_ams_status(int argc, char *argv[])
 	if((argc == 2) && !strcmp(argv[1], "why"))
 	{
 		return ams_why(&snap);
+	}
+	if((argc == 2) && !strcmp(argv[1], "image"))
+	{
+		return ecu_ams_image_print(cli);
+	}
+	if((argc >= 2) && !strcmp(argv[1], "flash"))
+	{
+		if(!ecu_ams_flash_agreed(cli, (argc == 3) && !strcmp(argv[2], "yes")))
+		{
+			return 0;
+		}
+		return ecu_ams_flash(data, ECU_AMS_FLASH_STORED);
+	}
+	if((argc == 2) && !strcmp(argv[1], "rescue"))
+	{
+		return ecu_ams_flash(data, ECU_AMS_FLASH_RESCUE);
+	}
+	if((argc == 2) && !strcmp(argv[1], "rollback"))
+	{
+		return ecu_ams_flash(data, ECU_AMS_FLASH_ROLLBACK);
+	}
+	if((argc == 2) && !strcmp(argv[1], "usb"))
+	{
+		return ecu_ams_flash(data, ECU_AMS_FLASH_USB);
+	}
+	if((argc == 2) && !strcmp(argv[1], "fw"))
+	{
+		ecu_ams_fw_print(cli);
+		return 0;
+	}
+	if((argc >= 2) && !strcmp(argv[1], "cli"))
+	{
+		static char line[CLI_LINESZ];
+		size_t used = 0u;
+		if(argc == 2)
+		{
+			s_ams_session = true;
+			cli_printline(cli, "Now talking to the AMS. Type `exit` to come back.");
+			return 0;
+		}
+		line[0] = '\0';
+		for(int i = 2; i < argc; i++)
+		{
+			used += (size_t)snprintf(&line[used], sizeof(line) - used, "%s%s",
+			                         (i == 2) ? "" : " ", argv[i]);
+			if(used >= sizeof(line)) return 1;
+		}
+		return ecu_ams_cli(cli, line);
 	}
 	(void)argv;
 
@@ -681,11 +759,28 @@ int get_cm200_status(int argc, char *argv[])
 {
 	cm200_t snap;
 	ams_t ams_snap;
-	(void)argc;
-	(void)argv;
 
 	taskENTER_CRITICAL();
 	memcpy(&snap, &data->board.cm200, sizeof(snap));
+	taskEXIT_CRITICAL();
+	if((argc > 1) && (strcmp(argv[1], "echo") == 0))
+	{
+		const uint32_t total = snap.torque_echo_mismatch_total;
+		snprintf(outline, CLI_LINESZ, "CM echo mismatches:%lu warning:%u (0.1 Nm, oldest first)",
+		         (unsigned long)total, (unsigned)snap.torque_echo_warning);
+		cli_printline(cli, outline);
+		for(uint32_t i = (total > CM200_ECHO_LOG_LEN) ? (total - CM200_ECHO_LOG_LEN) : 0u; i < total; i++)
+		{
+			const cm200_echo_sample_t *e = &snap.echo_log[i % CM200_ECHO_LOG_LEN];
+			snprintf(outline, CLI_LINESZ, "  %lums echo:%d last:%d prev:%d pending:%d fb:%d",
+			         (unsigned long)e->ms, (int)e->echo_0p1nm, (int)e->last_0p1nm,
+			         (int)e->previous_0p1nm, (int)e->pending_0p1nm, (int)e->feedback_0p1nm);
+			cli_printline(cli, outline);
+		}
+		return 0;
+	}
+
+	taskENTER_CRITICAL();
 	memcpy(&ams_snap, &data->board.ams, sizeof(ams_snap));
 	taskEXIT_CRITICAL();
 
@@ -1030,14 +1125,14 @@ static void rtd_why_item(bool ok, const char *what)
 int rtd_cmd(int argc, char *argv[])
 {
 	static const char *const names[] = {
-		"AWAIT_TSAL", "AWAIT_BUTTON_RELEASE", "AWAIT_CONDITIONS",
+		"AWAIT_HV", "AWAIT_BUTTON_RELEASE", "AWAIT_CONDITIONS",
 		"BUZZING", "ENABLED"};
 	(void)argc;
 	(void)argv;
 	const unsigned st = (unsigned)data->rtd_mode;
-	snprintf(outline, CLI_LINESZ, "RTD state:%s tsal:%u button:%u brake:%u mtr_ok:%u cm200_ready:%u",
+	snprintf(outline, CLI_LINESZ, "RTD state:%s hv:%u button:%u brake:%u mtr_ok:%u cm200_ready:%u",
 	         (st < 5u) ? names[st] : "?", (unsigned)data->tsal,
-	         (unsigned)data->rtd_button, (unsigned)data->brakelight,
+	         (unsigned)data->rtd_button, (unsigned)data->rtd_brake_applied,
 	         (unsigned)data->cascadia_ok, (unsigned)data->cm200_ready);
 	cli_printline(cli, outline);
 	snprintf(outline, CLI_LINESZ,
@@ -1052,12 +1147,12 @@ int rtd_cmd(int argc, char *argv[])
 	cli_printline(cli, outline);
 
 	rtd_why_count = 0u;
-	rtd_why_item(data->tsal, "TSAL off: tractive system not active (HV not up)");
+	rtd_why_item(data->tsal, "HV not up: CM200 bus voltage below 150 V or no CM200 data");
 	if(st == (unsigned)RTD_AWAIT_BUTTON_FALSE)
 		rtd_why_item(!data->rtd_button, "RTD button held: release it first");
 	if(st != (unsigned)RTD_ENABLED)
 	{
-		rtd_why_item(data->brakelight, "brake not pressed (brakelight off)");
+		rtd_why_item(data->rtd_brake_applied, ECU_BSE_MISMATCH_WARN_ONLY ? "press the brake: neither sensor is at 30%" : "RTD requires both brake sensors at 30% or more");
 		rtd_why_item(data->cascadia_ok, "MTR_OK from CM200 not asserted");
 	}
 	rtd_why_item(!data->hard_fault, "ECU hard fault (see 'fault', 'status')");
@@ -1071,7 +1166,62 @@ int rtd_cmd(int argc, char *argv[])
 	rtd_why_item(!data->bms_fail, "BMS fail input (AMS BMS_OK low)");
 	rtd_why_item(!data->bspd_fail, "BSPD fail input");
 	rtd_why_item(!(data->cm200_fault || !data->cm200_ready),
-	             "CM200 not ready/faulted (see 'cm200')");
+	             "CM200 not ready/faulted, because:");
+	if(data->cm200_fault || !data->cm200_ready)
+	{
+		static cm200_t cm;
+		static const struct { uint8_t frame; const char *name; } need[] = {
+			{CM200_FRAME_MOTOR_POSITION, "CM200 speed message missing/old/bad"},
+			{CM200_FRAME_VOLTAGE, "CM200 voltage message missing/old/bad"},
+			{CM200_FRAME_INTERNAL_STATES, "CM200 state message missing/old/bad"},
+			{CM200_FRAME_FAULTS, "CM200 fault message missing/old/bad"},
+			{CM200_FRAME_TORQUE_TIMER, "CM200 torque/timer message missing/old/bad"},
+			{CM200_FRAME_TORQUE_CAPABILITY, "CM200 torque capability message missing/old/bad"}};
+		taskENTER_CRITICAL();
+		cm = data->board.cm200;
+		taskEXIT_CRITICAL();
+		for(unsigned i = 0u; i < sizeof(need) / sizeof(need[0]); i++)
+		{
+			const cm200_frame_health_t *f = &cm.frame[need[i].frame];
+			rtd_why_item(f->valid && f->sane && !f->stale, need[i].name);
+		}
+		rtd_why_item(!data->cm200_startup_timeout, "CM200 startup timeout latched: reset the ECU");
+		rtd_why_item(!data->cm200_runtime_fault_latched, "CM200 fault latched: reset the ECU");
+		rtd_why_item((cm.vsm_state >= 4u) && (cm.vsm_state <= 6u), "CM200 VSM state is not 4, 5 or 6");
+		rtd_why_item(cm.forward_direction, "CM200 direction is not forward");
+		rtd_why_item(cm.command_mode_can, "CM200 not in CAN command mode");
+		rtd_why_item(cm.torque_mode, "CM200 not in torque mode");
+		rtd_why_item(!cm.inverter_enable_lockout, "CM200 enable lockout");
+		rtd_why_item((cm.post_faults == 0u) && (cm.run_faults == 0u), "CM200 POST/RUN fault");
+		rtd_why_item(!cm.command_tx_stale, "ECU torque commands not going out");
+		rtd_why_item(cm.counter_synced && !cm.counter_fault, "CM200 command counter not matching");
+		rtd_why_item(cm.torque_echo_synced && !cm.torque_echo_fault, "CM200 torque echo not matching");
+		rtd_why_item(cm.timer_observed_progress && !cm.timer_reset_fault, "CM200 timer not running/was reset");
+	}
+	if(data->bse_warning)
+	{
+		snprintf(outline, CLI_LINESZ, "  warning only: brake sensors %d%% / %d%% disagree or one is out of range",
+		         (int)data->board.bse1.percent, (int)data->board.bse2.percent);
+		cli_printline(cli, outline);
+	}
+	if(data->board.cm200.torque_echo_warning)
+	{
+		cli_printline(cli, "  warning only: CM200 torque echo did not match (see 'cm200 echo')");
+	}
+	if(data->board.cm200.counter_warning)
+	{
+		cli_printline(cli, "  warning only: CM200 command counter did not match");
+	}
+	if(data->board.cm200.timer_warning)
+	{
+		cli_printline(cli, "  warning only: CM200 timer stopped or the CM200 restarted");
+	}
+	if(data->apps_warning)
+	{
+		snprintf(outline, CLI_LINESZ, "  warning only: pedal sensors %d%% / %d%% disagree, using the lower",
+		         (int)(100.0f - data->board.apps1.percent), (int)(100.0f - data->board.apps2.percent));
+		cli_printline(cli, outline);
+	}
 	if(rtd_why_count == 0u)
 	{
 		cli_printline(cli, (st == (unsigned)RTD_ENABLED) ? "RTD: ready to drive" :
@@ -1098,6 +1248,9 @@ int char_cmd(int argc, char *argv[])
 	const bool auth_valid = ams_get_immediate_power_authority(&data->board.ams, now, &auth);
 	const uint32_t age = (uint32_t)(now - data->board.ams.last_electrical_rx_tick);
 	const int16_t meas = data->board.ams.pack_current_0p1a;
+	const int16_t fast = data->board.ams.fast_current_0p1a;
+	const uint32_t fast_rx = data->board.ams.fast_current_rx_count;
+	const uint32_t fast_age = (uint32_t)(now - data->board.ams.last_fast_current_rx_tick);
 	const int16_t cmd = data->cm200_command_torque_0p1nm;
 	const int16_t tgt = data->cm200_target_torque_0p1nm;
 	taskEXIT_CRITICAL();
@@ -1115,12 +1268,30 @@ int char_cmd(int argc, char *argv[])
 	         (unsigned)auth.discharge.authorized,
 	         (double)(eff * ECU_CHAR_BACKOFF_FRACTION));
 	cli_printline(cli, outline);
+	if(fast_rx == 0u)
+	{
+		cli_printline(cli, "CHAR fast current (0x68C): none, AMS older than r12; using the 100 ms average");
+	}
+	else
+	{
+		snprintf(outline, CLI_LINESZ, "CHAR fast I:%.1fA age:%lums rx:%lu %s",
+		         (double)fast * 0.1, (unsigned long)fast_age,
+		         (unsigned long)fast_rx,
+		         l.using_fast ? "in use" : "NOT in use, on the 100 ms average");
+		cli_printline(cli, outline);
+	}
+	snprintf(outline, CLI_LINESZ, "CHAR commands sent:%lu lost on the bus:%lu resent:%lu",
+	         (unsigned long)data->board.canbus.tx_complete_count,
+	         (unsigned long)data->board.canbus.tx_abort_count,
+	         (unsigned long)data->board.canbus.tx_resend_count);
+	cli_printline(cli, outline);
 	snprintf(outline, CLI_LINESZ,
-	         "CHAR trip:%u reason:%s trips:%lu backoffs:%lu over:%u (reset ECU to clear trip)",
+	         "CHAR trip:%u reason:%s trips:%lu lost:%lu backoffs:%lu over:%lums (reset ECU to clear trip)",
 	         (unsigned)l.fault_latched,
 	         ((unsigned)l.fault_reason < 4u) ? reasons[l.fault_reason] : "?",
-	         (unsigned long)l.trip_count, (unsigned long)l.backoff_count,
-	         (unsigned)l.over_limit_count);
+	         (unsigned long)l.trip_count, (unsigned long)l.lost_count,
+	         (unsigned long)l.backoff_count,
+	         (unsigned long)l.over_limit_ms);
 	cli_printline(cli, outline);
 #else
 	cli_printline(cli, "not a characterization build (ECU_WHEELS_UP_CHARACTERIZATION=0)");

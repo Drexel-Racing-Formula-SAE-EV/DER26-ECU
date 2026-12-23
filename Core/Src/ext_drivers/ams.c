@@ -2,7 +2,8 @@
  * ams.c
  *
  *  Created on: Mar 28, 2024
- *      Author: cole
+ *      Author: Mahad Faisal* (current implementation, 2026)
+ *      First version by: Cole Bardin
  */
 
 #include <math.h>
@@ -240,6 +241,9 @@ void ams_invalidate_can_frame(ams_t *dev, uint32_t std_id)
              * revoke an otherwise coherent AMS authority bundle. */
             dev->current_diag_valid = false;
             dev->current_diag_sane = false;
+            break;
+        case AMS_ECU_FAST_CURRENT_CANBUS_ID:
+            dev->fast_current_valid = false;
             break;
         case DER26_POWER_DCL_ID:
         case DER26_POWER_CCL_ID:
@@ -490,8 +494,17 @@ static bool ams_parse_compact_status_frame(ams_t *dev, const uint8_t *data, uint
     {
         expected = (uint8_t)(dev->compact_sequence + 1u);
         dev->compact_sequence_repeated = (sequence == dev->compact_sequence);
-        dev->compact_sequence_fault = (sequence != expected);
-        if(dev->compact_sequence_fault)
+        if(!dev->compact_sequence_repeated)
+        {
+            dev->compact_sequence_repeats = 0u;
+        }
+        else if(dev->compact_sequence_repeats < UINT8_MAX)
+        {
+            dev->compact_sequence_repeats++;
+        }
+        dev->compact_sequence_fault =
+            (dev->compact_sequence_repeats >= AMS_SEQUENCE_STUCK_COUNT);
+        if(sequence != expected)
         {
             dev->compact_sequence_error_count++;
         }
@@ -499,6 +512,7 @@ static bool ams_parse_compact_status_frame(ams_t *dev, const uint8_t *data, uint
     else
     {
         dev->compact_sequence_repeated = false;
+        dev->compact_sequence_repeats = 0u;
         dev->compact_sequence_fault = false;
     }
 
@@ -533,7 +547,7 @@ static bool ams_parse_compact_status_frame(ams_t *dev, const uint8_t *data, uint
     dev->compact_status_valid = true;
     dev->compact_status_rx_count++;
     /* Only a sequence-advancing 0x680 is a fresh heartbeat; a repeated copy
-     * must not extend the 300-ms authority deadline. */
+     * must not extend the status timeout. */
     if(!dev->compact_sequence_repeated)
     {
         dev->last_status_rx_tick = now_ms;
@@ -890,6 +904,19 @@ static bool ams_parse_logger_frame(ams_t *dev,
     return true;
 }
 
+bool ams_slow_current_fresh(const ams_t *dev, uint32_t now_ms, uint32_t max_age_ms)
+{
+    return (dev != NULL) && dev->current_valid && dev->compact_electrical_valid &&
+        dev->compact_electrical_sane && !dev->compact_electrical_stale &&
+        ((uint32_t)(now_ms - dev->last_electrical_rx_tick) <= max_age_ms);
+}
+
+bool ams_fast_current_fresh(const ams_t *dev, uint32_t now_ms, uint32_t max_age_ms)
+{
+    return (dev != NULL) && dev->current_valid && dev->fast_current_valid &&
+        ((uint32_t)(now_ms - dev->last_fast_current_rx_tick) <= max_age_ms);
+}
+
 bool ams_is_known_can_id(uint32_t std_id)
 {
     return ((std_id == AMS_TELEM_CANBUS_ID) ||
@@ -899,6 +926,7 @@ bool ams_is_known_can_id(uint32_t std_id)
             (std_id == AMS_ECU_THERMAL_CANBUS_ID) ||
             (std_id == AMS_ECU_HEALTH_CANBUS_ID) ||
             (std_id == AMS_ECU_CURRENT_DIAG_CANBUS_ID) ||
+            (std_id == AMS_ECU_FAST_CURRENT_CANBUS_ID) ||
             ams_is_logger_can_id(std_id) ||
             (std_id == DER26_POWER_DCL_ID) ||
             (std_id == DER26_POWER_CCL_ID) ||
@@ -959,6 +987,19 @@ bool ams_parse_can_frame(ams_t *dev, uint32_t std_id, bool is_standard, uint8_t 
     if(std_id == AMS_ECU_CURRENT_DIAG_CANBUS_ID)
     {
         return ams_parse_current_diag_frame(dev, data, dlc, now_ms);
+    }
+
+    if(std_id == AMS_ECU_FAST_CURRENT_CANBUS_ID)
+    {
+        /* No mark_rx(): see fast_current_0p1a. */
+        dev->fast_current_0p1a = s16_be(&data[0]);
+        dev->fast_current_valid = ((data[2] & 1u) != 0u) &&
+            (dev->fast_current_0p1a >= AMS_CURRENT_VALID_MIN_0P1A) &&
+            (dev->fast_current_0p1a <= AMS_CURRENT_VALID_MAX_0P1A);
+        dev->fast_current_sequence = data[3];
+        dev->fast_current_rx_count++;
+        dev->last_fast_current_rx_tick = now_ms;
+        return true;
     }
 
     if(ams_is_logger_can_id(std_id))
@@ -1074,6 +1115,10 @@ bool ams_power_authority_allows_torque_command(
     return direction_authority_is_usable(direction);
 }
 
+/* ams_soft_fault is deliberately not checked. The AMS sets it for warnings that
+ * it drives through itself (pack above 45 C or below 0 C = stop charging, fan
+ * fault, low spare stack). Everything that must stop the car has its own bit
+ * below, or drops bms_ok. */
 bool ams_health_ok(const ams_t *dev)
 {
     if(dev == NULL)
@@ -1099,7 +1144,6 @@ bool ams_health_ok(const ams_t *dev)
                 dev->bms_ok &&
                 !dev->bms_inhibited &&
                 !dev->ams_hard_fault &&
-                !dev->ams_soft_fault &&
                 dev->voltage_valid &&
                 dev->current_valid &&
                 dev->temp_valid &&

@@ -1,6 +1,7 @@
 /**
 * @file bppc_task.c
-* @author Cole Bardin (cab572@drexel.edu)
+* @author Mahad Faisal* (2026 changes)
+* @note First version by Cole Bardin (cab572@drexel.edu)
 * @brief
 * @version 0.1
 * @date 2023-09-28
@@ -11,6 +12,7 @@
 
 #include "tasks/bppc_task.h"
 #include "main.h"
+#include "ecu_config.h"
 
 /**
 * @brief Actual BPPC task function
@@ -52,6 +54,7 @@ void bppc_task_fn(void *arg)
 	bool brakesEnganged = false;
 	bool throttleEngaged = false;
 	bool throttleReleased = true;
+	uint32_t bad_samples = 0u;
 
 	for(;;)
 	{
@@ -61,7 +64,9 @@ void bppc_task_fn(void *arg)
 		// EV.4.7.1 (2024)
 		brakesEnganged   = (data->brake > BPPC_BSE_THRESH);
 		throttleEngaged  = (data->throttle > BPPC_APPS_H_THRESH);
-		throttleReleased = (data->throttle < BPPC_APPS_L_THRESH);
+		throttleReleased = (data->throttle < BPPC_APPS_L_THRESH) && !data->pedal_unproven;
+
+		bad_samples = (brakesEnganged && throttleEngaged) ? (bad_samples + 1u) : 0u;
 
 		if(data->bppc_fault)
 		{
@@ -72,7 +77,7 @@ void bppc_task_fn(void *arg)
 //				set_ecu_ok(1);
 			}
 		}
-		else if(brakesEnganged && throttleEngaged)
+		else if(bad_samples >= ECU_BPPC_SAMPLES)
 		{
 			// EV.4.7.2 (2024)
 			data->bppc_fault = true;

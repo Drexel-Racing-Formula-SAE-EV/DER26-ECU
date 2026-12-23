@@ -1,6 +1,7 @@
 /**
 * @file app.h
-* @author Cole Bardin (cab572@drexel.edu)
+* @author Mahad Faisal* (current implementation, 2026)
+* @note First version by Cole Bardin (cab572@drexel.edu)
 * @brief
 * @version 0.1
 * @date 2023-03-13
@@ -57,15 +58,15 @@
 #define PLAUSIBILITY_THRESH 10
 #define BRAKE_LIGHT_THRESH 5
 #define BPPC_BSE_THRESH 10
-#define BPPC_APPS_H_THRESH 25
-#define BPPC_APPS_L_THRESH 5
+#define BPPC_APPS_H_THRESH 18 /* of the rescaled pedal: 25 % of real travel */
+#define BPPC_APPS_L_THRESH 1 /* released: inside ECU_PEDAL_DEADBAND_PERCENT */
 
 #define COOLANT_FLOW_MIN 5.0f
 
 #define ERR_FREQ 100
 #define APPS_FREQ 100
 #define BSE_FREQ 100
-#define BPPC_FREQ 20
+#define BPPC_FREQ 100 /* brake + throttle: act within one pedal cycle */
 #define CLI_FREQ 5
 #define ACC_FREQ 5
 #define DASH_FREQ 5
@@ -73,16 +74,16 @@
 #define RTD_FREQ 50
 
 /* Static task stack budgets, in 32-bit StackType_t words on Cortex-M7. */
-#define ECU_STACK_ERROR_WORDS      256u
-#define ECU_STACK_RTD_WORDS        256u
+#define ECU_STACK_ERROR_WORDS      512u
+#define ECU_STACK_RTD_WORDS        512u
 #define ECU_STACK_CAN_WORDS        768u
 #define ECU_STACK_APPS_WORDS       768u
-#define ECU_STACK_BPPC_WORDS       256u
-#define ECU_STACK_BSE_WORDS        256u
-#define ECU_STACK_CLI_WORDS       1024u
-#define ECU_STACK_ACC_WORDS        256u
-#define ECU_STACK_DASH_WORDS       256u
-#define ECU_STACK_COOL_WORDS       256u
+#define ECU_STACK_BPPC_WORDS       512u
+#define ECU_STACK_BSE_WORDS        512u
+#define ECU_STACK_CLI_WORDS       1536u
+#define ECU_STACK_ACC_WORDS        512u
+#define ECU_STACK_DASH_WORDS       512u
+#define ECU_STACK_COOL_WORDS       512u
 #define ECU_STACK_LOGGER_WORDS    1536u
 
 #define ERR_PRIO 17
@@ -124,6 +125,7 @@ typedef struct {
 	volatile bool soft_fault;
 	
 	volatile bool coolant_fault;
+	volatile bool pedal_unproven; /* sensors bad or split: a low throttle does not prove a released pedal */
 	volatile bool apps_fault;
 	volatile bool bse_fault;
 	volatile bool bppc_fault;
@@ -219,6 +221,11 @@ typedef struct {
 	volatile uint32_t cool_heartbeat_tick;
 
 	volatile bool brakelight;
+	volatile bool rtd_brake_applied;
+	/* Brake sensors disagree or one is out of range. Logged, blocks nothing. */
+	volatile bool bse_warning;
+	/* Pedal sensors disagree. Logged, blocks nothing: the lower one is used. */
+	volatile bool apps_warning;
 
 	float coolant_pressure;
 	float coolant_flow;

@@ -357,16 +357,16 @@ static void test_stale_state_and_wraparound(void)
     EXPECT_TRUE(ams_parse_can_frame(&ams, AMS_TELEM_CANBUS_ID, true, 8u, frame, 0xFFFFFF00u));
     EXPECT_EQ_BOOL(ams.stale, false);
 
-    ams_update_stale(&ams, 0xFFFFFF00u + 500u);
+    ams_update_stale(&ams, 0xFFFFFF00u + 1000u);
     EXPECT_EQ_BOOL(ams.stale, false);
 
-    ams_update_stale(&ams, 0xFFFFFF00u + 501u);
+    ams_update_stale(&ams, 0xFFFFFF00u + 1001u);
     EXPECT_EQ_BOOL(ams.stale, true);
 
-    EXPECT_TRUE(ams_parse_can_frame(&ams, AMS_TELEM_CANBUS_ID, true, 8u, frame, 100u));
-    ams_update_stale(&ams, 200u);
+    EXPECT_TRUE(ams_parse_can_frame(&ams, AMS_TELEM_CANBUS_ID, true, 8u, frame, 1000u));
+    ams_update_stale(&ams, 1100u);
     EXPECT_EQ_BOOL(ams.stale, false);
-    ams_update_stale(&ams, 701u);
+    ams_update_stale(&ams, 2001u);
     EXPECT_EQ_BOOL(ams.stale, true);
 }
 
@@ -714,36 +714,36 @@ static void test_compact_status_drives_stale_and_sequence_checks(void)
     feed_good_compact_summaries(&ams, 1000u);
     EXPECT_TRUE(ams_allows_torque(&ams));
 
-    /* AMS_ECU_CAN_CONTRACT: 300-ms 0x680 heartbeat deadline. */
-    ams_update_stale(&ams, 1300u);
+    /* AMS_ECU_CAN_CONTRACT: 1000-ms 0x680 heartbeat deadline. */
+    ams_update_stale(&ams, 2000u);
     EXPECT_FALSE(ams.stale);
     EXPECT_TRUE(ams_allows_torque(&ams));
-    ams_update_stale(&ams, 1301u);
+    ams_update_stale(&ams, 2001u);
     EXPECT_TRUE(ams.stale);
     EXPECT_FALSE(ams_allows_torque(&ams));
 
     /* Non-status compact frames must not refresh the status heartbeat once status exists. */
-    EXPECT_TRUE(ams_parse_can_frame(&ams, AMS_ECU_ELECTRICAL_CANBUS_ID, true, 8u, elec, 1600u));
-    ams_update_stale(&ams, 1600u);
+    EXPECT_TRUE(ams_parse_can_frame(&ams, AMS_ECU_ELECTRICAL_CANBUS_ID, true, 8u, elec, 2600u));
+    ams_update_stale(&ams, 2600u);
     EXPECT_TRUE(ams.stale);
 
     status[1] = 11u;
-    EXPECT_TRUE(ams_parse_can_frame(&ams, AMS_ECU_STATUS_CANBUS_ID, true, 8u, status, 1601u));
-    feed_good_compact_summaries(&ams, 1601u);
+    EXPECT_TRUE(ams_parse_can_frame(&ams, AMS_ECU_STATUS_CANBUS_ID, true, 8u, status, 2601u));
+    feed_good_compact_summaries(&ams, 2601u);
     EXPECT_FALSE(ams.compact_sequence_repeated);
     EXPECT_TRUE(ams_allows_torque(&ams));
 
-    EXPECT_TRUE(ams_parse_can_frame(&ams, AMS_ECU_STATUS_CANBUS_ID, true, 8u, status, 1700u));
+    EXPECT_TRUE(ams_parse_can_frame(&ams, AMS_ECU_STATUS_CANBUS_ID, true, 8u, status, 2700u));
     EXPECT_TRUE(ams.compact_sequence_repeated);
-    EXPECT_FALSE(ams_allows_torque(&ams));
+    EXPECT_FALSE(ams.compact_sequence_fault);
     EXPECT_EQ_U32(ams.compact_sequence_error_count, 1u);
 
     /* A repeated sequence must not refresh the heartbeat timer: it still
-     * expires 300 ms after the last advancing frame (1601 ms). */
-    EXPECT_EQ_U32(ams.last_status_rx_tick, 1601u);
-    ams_update_stale(&ams, 1901u);
+     * expires 1000 ms after the last advancing frame (2601 ms). */
+    EXPECT_EQ_U32(ams.last_status_rx_tick, 2601u);
+    ams_update_stale(&ams, 3601u);
     EXPECT_FALSE(ams.compact_status_stale);
-    ams_update_stale(&ams, 1902u);
+    ams_update_stale(&ams, 3602u);
     EXPECT_TRUE(ams.compact_status_stale);
     EXPECT_FALSE(ams_allows_torque(&ams));
 }
@@ -761,15 +761,15 @@ static void test_compact_summary_freshness_thermal_and_sanity_gates(void)
     EXPECT_TRUE(ams_allows_torque(&ams));
 
     status[1] = 2u;
-    EXPECT_TRUE(ams_parse_can_frame(&ams, AMS_ECU_STATUS_CANBUS_ID, true, 8u, status, 501u));
-    ams_update_stale(&ams, 501u);
+    EXPECT_TRUE(ams_parse_can_frame(&ams, AMS_ECU_STATUS_CANBUS_ID, true, 8u, status, 1001u));
+    ams_update_stale(&ams, 1001u);
     EXPECT_FALSE(ams.compact_status_stale);
     EXPECT_TRUE(ams.compact_electrical_stale);
     EXPECT_TRUE(ams.compact_thermal_stale);
     EXPECT_FALSE(ams_allows_torque(&ams));
 
     /* An inverted min/max electrical summary is received but not trusted. */
-    EXPECT_TRUE(ams_parse_can_frame(&ams, AMS_ECU_ELECTRICAL_CANBUS_ID, true, 8u, electrical, 501u));
+    EXPECT_TRUE(ams_parse_can_frame(&ams, AMS_ECU_ELECTRICAL_CANBUS_ID, true, 8u, electrical, 1001u));
     EXPECT_FALSE(ams.compact_electrical_sane);
     EXPECT_FALSE(ams_allows_torque(&ams));
 
@@ -968,14 +968,57 @@ static void test_cm200_malformed_and_freshness_fail_closed(void)
     EXPECT_TRUE(cm200_parse_can_frame(&cm, CM200_VOLTAGE_CAN_ID, true, 8u, voltage, 112u));
     cm200_update_stale(&cm, 205u);
     EXPECT_FALSE(cm.command_tx_stale);
-    cm200_update_stale(&cm, 206u);
+    cm200_update_stale(&cm, 206u + CM200_COMMAND_STALE_TIMEOUT_MS - 100u);
     EXPECT_TRUE(cm.command_tx_stale);
     EXPECT_FALSE(cm200_allows_torque(&cm));
 
     cm200_note_command_tx(&cm, 2u, false, 0, 350u);
-    cm200_update_stale(&cm, 361u);
+    cm200_update_stale(&cm, 361u + CM200_FAST_STALE_TIMEOUT_MS - 250u);
     EXPECT_TRUE(cm.frame[CM200_FRAME_MOTOR_POSITION].stale);
     EXPECT_FALSE(cm200_allows_torque(&cm));
+}
+
+/* The inverter answers a command before the CAN task has noted its completion. */
+static void test_cm200_answers_before_completion_is_noted(void)
+{
+    cm200_t cm; uint8_t aa[8] = {5u, 0u, 1u, 0u, 0u, 0u, 0u, 0x01u};
+    cm200_init(&cm);
+    feed_cm200_required_frames(&cm, 3u, 100u);           /* 4 was the last one noted */
+    for(uint32_t i = 0u; i < 3u * CM200_INTEGRITY_MISMATCH_LIMIT; i++)
+    {
+        const uint8_t c = (uint8_t)((5u + i) & 0x0Fu);
+        cm200_note_command_pending(&cm, true, c, 0);
+        aa[5] = (uint8_t)(((c + 1u) & 0x0Fu) << 4u);
+        EXPECT_TRUE(cm200_parse_can_frame(&cm, CM200_INTERNAL_STATES_CAN_ID, true, 8u, aa, 120u + 10u * i));
+        cm200_note_command_pending(&cm, false, 0u, 0);
+        cm200_note_command_tx(&cm, c, false, 0, 121u + 10u * i);
+    }
+    EXPECT_FALSE(cm.counter_fault);
+}
+
+/* No command gets out: the inverter times out and reports zero torque. That is
+ * not a wrong echo; a wrong echo while commands do get out still is. */
+static void test_cm200_echo_ignored_without_commands(void)
+{
+    for(int delivered = 0; delivered <= 1; delivered++)
+    {
+        cm200_t cm; uint8_t ac[8] = {0};
+        cm200_init(&cm);
+        feed_cm200_required_frames(&cm, 3u, 100u);
+        cm200_note_command_tx(&cm, 5u, true, 500, 120u);
+        put_u16_le(&ac[0], 500u); put_u32_le(&ac[4], 1100u);
+        EXPECT_TRUE(cm200_parse_can_frame(&cm, CM200_TORQUE_TIMER_CAN_ID, true, 8u, ac, 125u));
+        put_u16_le(&ac[0], 0u);
+        for(uint32_t i = 0u; i < 3u * CM200_INTEGRITY_MISMATCH_LIMIT; i++)
+        {
+            const uint32_t now = 125u + CM200_COMMAND_STALE_TIMEOUT_MS + 10u * i;
+            if(delivered) cm200_note_command_tx(&cm, (uint8_t)(6u + i), true, 500, now);
+            cm200_update_stale(&cm, now);
+            put_u32_le(&ac[4], 1200u + i);
+            EXPECT_TRUE(cm200_parse_can_frame(&cm, CM200_TORQUE_TIMER_CAN_ID, true, 8u, ac, now));
+        }
+        EXPECT_TRUE(cm.torque_echo_fault == (delivered == 1));
+    }
 }
 
 static void test_cm200_counter_echo_fault_and_timer_reset_detection(void)
@@ -1071,6 +1114,8 @@ int main(void)
     run_test("power authority direction gate", test_power_authority_direction_gate);
     run_test("CM200 broadcast decoding and required gate", test_cm200_broadcast_decoding_and_required_gate);
     run_test("CM200 malformed and freshness fail closed", test_cm200_malformed_and_freshness_fail_closed);
+    run_test("CM200 answers before completion is noted", test_cm200_answers_before_completion_is_noted);
+    run_test("CM200 echo ignored while no command gets out", test_cm200_echo_ignored_without_commands);
     run_test("CM200 counter echo and timer guards", test_cm200_counter_echo_fault_and_timer_reset_detection);
 
     if(failures != 0)

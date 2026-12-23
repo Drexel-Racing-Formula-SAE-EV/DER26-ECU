@@ -64,7 +64,8 @@ static uint32_t measure_outage(uint32_t drops)
         ingest_bundle(&c, payload, t);
         counter = (uint8_t)((counter + 1u) & 0x0Fu);
 
-        for(uint32_t s = 0; s < PERIOD_MS; s += 10u)
+        /* From 10 ms: the bundle itself takes 4 ms to arrive. */
+        for(uint32_t s = 10u; s <= PERIOD_MS; s += 10u)
         {
             bool ok = der26_power_consumer_get_immediate_authority(&c, t + s, &a);
             if(ok && outage_start != 0u && outage_ms == 0u)

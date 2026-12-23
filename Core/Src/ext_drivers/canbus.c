@@ -1,6 +1,7 @@
 /**
  * @file canbus.c
- * @author Cole Bardin (cab572@drexel.edu)
+ * @author Mahad Faisal* (current implementation, 2026)
+ * @note First version by Cole Bardin (cab572@drexel.edu)
  * @brief
  * @version 0.1
  * @date 2023-04-24
@@ -11,6 +12,7 @@
 
 #include <string.h>
 
+#include "dfu/dfu_shared.h"
 #include "ext_drivers/canbus.h"
 #include "ext_drivers/ams.h"
 #include "ext_drivers/cm200.h"
@@ -35,7 +37,7 @@ static HAL_StatusTypeDef canbus_configure_rx_filters(CAN_HandleTypeDef *hcan)
 {
     static const uint16_t allowed_ids[CANBUS_FILTER_BANK_COUNT * CANBUS_IDS_PER_16BIT_LIST_BANK] = {
         /* DER26-CAN-V4 retires legacy 0x069 bulk telemetry. These exact-ID
-         * banks feed FIFO0 and must hold only protected AMS (0x680..0x68B)
+         * banks feed FIFO0 and must hold only protected AMS (0x680..0x68C)
          * and CM200 IDs; passive detail (e.g. estimator 0x6B2) belongs to
          * the FIFO1 range filter below. */
         AMS_ECU_STATUS_CANBUS_ID,
@@ -66,7 +68,7 @@ static HAL_StatusTypeDef canbus_configure_rx_filters(CAN_HandleTypeDef *hcan)
          * Do not rely on implicit zero initialization: that would program
          * acceptance filters for standard ID 0x000. */
         DER26_POWER_DCL_ID,
-        AMS_ECU_STATUS_CANBUS_ID,
+        AMS_ECU_FAST_CURRENT_CANBUS_ID,
         CM200_INTERNAL_STATES_CAN_ID,
         DER26_POWER_CCL_ID,
     };
@@ -105,7 +107,7 @@ static HAL_StatusTypeDef canbus_configure_rx_filters(CAN_HandleTypeDef *hcan)
      *
      * It MUST be 16-bit scale. bxCAN filter priority (RM0410): 32-bit beats
      * 16-bit; at equal scale ID-list beats ID-mask; then lower bank number.
-     * The protected IDs 0x680..0x68B also match this range, so only a 16-bit
+     * The protected IDs 0x680..0x68C also match this range, so only a 16-bit
      * mask filter guarantees the 16-bit exact-list banks above win and those
      * frames stay in FIFO0.
      *
@@ -152,6 +154,8 @@ void canbus_device_init(canbus_t *dev, CAN_HandleTypeDef *hcan, CAN_TxHeaderType
     dev->feedback_tx_error_count = 0u;
     dev->feedback_last_tx_tick = 0u;
     dev->feedback_pending = dev->feedback_completed = dev->feedback_failed = 0u;
+    dev->link_pending = 0u;
+    dev->link_sent = false;
     dev->commit_rejections = dev->last_rejection_tick = dev->last_rejection_reason = 0u;
     dev->tx_wait_count = 0u;
     dev->tx_wait_timeout_count = 0u;
@@ -320,6 +324,7 @@ HAL_StatusTypeDef canbus_transmit_ready_tracked(canbus_t *dev,
         {
             dev->feedback_pending = packet->id == AMS_ECU_DIAG_FEEDBACK_CAN_ID ?
                                     selected_mailbox : 0u;
+            dev->link_pending = packet->id == DFU_CAN_ID_CLI_IN ? selected_mailbox : 0u;
             dev->tx_pending_mailbox_mask |= selected_mailbox;
             dev->tx_complete_mailbox_mask &= ~selected_mailbox;
             dev->tx_abort_mailbox_mask &= ~selected_mailbox;
@@ -448,6 +453,12 @@ static void canbus_tx_callback_isr(canbus_t *dev, uint32_t mailbox,
         dev->feedback_pending &= ~mailbox;
         volatile uint32_t *count = completed ? &dev->feedback_completed : &dev->feedback_failed;
         if(*count != UINT32_MAX) ++*count;
+        return;
+    }
+    if((dev->link_pending & mailbox) != 0u)
+    {
+        dev->link_pending = 0u;
+        dev->link_sent = completed;
         return;
     }
     if(completed)

@@ -13,6 +13,27 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/* 1: torque echo, command counter and power-on timer mismatches are only logged
+ * warnings and never cut torque. */
+#ifndef CM200_INTEGRITY_WARN_ONLY
+#if defined(ECU_WHEELS_UP_60S) && ECU_WHEELS_UP_60S
+#define CM200_INTEGRITY_WARN_ONLY 1
+#else
+#define CM200_INTEGRITY_WARN_ONLY 0
+#endif
+#endif
+
+#define CM200_ECHO_LOG_LEN 10u
+typedef struct
+{
+    uint32_t ms;
+    int16_t echo_0p1nm;     /* what the CM200 says it was told */
+    int16_t last_0p1nm;     /* the last three commands the ECU sent or queued */
+    int16_t previous_0p1nm;
+    int16_t pending_0p1nm;
+    int16_t feedback_0p1nm;
+} cm200_echo_sample_t;
+
 #define CM200_FRAME_DLC 8u
 
 #define CM200_TEMPERATURES_1_CAN_ID 0x0A0u
@@ -28,14 +49,14 @@
 #define CM200_TORQUE_CAP_CAN_ID     0x0B1u
 
 /* Default broadcasts are 100 Hz (fast) and 10 Hz (slow).  These limits allow
- * scheduling jitter and occasional arbitration while still failing well before
- * the CM200 command watchdog's configurable 500 ms maximum. */
-#define CM200_FAST_STALE_TIMEOUT_MS       250u
-#define CM200_SLOW_STALE_TIMEOUT_MS       750u
+ * scheduling jitter and lost frames while still failing before the CM200
+ * command watchdog's configurable 500 ms maximum. */
+#define CM200_FAST_STALE_TIMEOUT_MS       400u
+#define CM200_SLOW_STALE_TIMEOUT_MS      1500u
 #define CM200_FIRMWARE_STALE_TIMEOUT_MS  2000u
-#define CM200_COMMAND_STALE_TIMEOUT_MS    100u
-#define CM200_INTEGRITY_MISMATCH_LIMIT      3u
-#define CM200_TIMER_REPEAT_LIMIT             5u
+#define CM200_COMMAND_STALE_TIMEOUT_MS    250u
+#define CM200_INTEGRITY_MISMATCH_LIMIT     10u
+#define CM200_TIMER_REPEAT_LIMIT            20u
 
 typedef enum
 {
@@ -143,6 +164,11 @@ typedef struct
     /* Command/broadcast integrity correlation. */
     bool have_command_tx;
     bool have_previous_command_tx;
+    /* Handed to the CAN controller, completion not yet noted by the CAN task.
+     * The inverter can answer it first. */
+    bool command_pending;
+    uint8_t pending_command_counter;
+    int16_t pending_command_torque_0p1nm;
     uint8_t last_command_counter;
     uint8_t next_expected_counter;
     int16_t last_command_torque_0p1nm;
@@ -160,6 +186,13 @@ typedef struct
     bool torque_echo_synced;
     bool torque_echo_fault;
     uint8_t torque_echo_mismatch_count;
+    /* Set once CM200_INTEGRITY_MISMATCH_LIMIT echoes in a row did not match. */
+    bool torque_echo_warning;
+    bool counter_warning;
+    bool timer_warning;
+    uint32_t restart_count;     /* the CM200's own timer went backwards */
+    uint32_t torque_echo_mismatch_total;
+    cm200_echo_sample_t echo_log[CM200_ECHO_LOG_LEN]; /* newest mismatches */
 
     uint32_t rx_count;
     uint32_t bad_rx_count;
@@ -175,6 +208,7 @@ bool cm200_parse_can_frame(cm200_t *dev,
                            const uint8_t *data,
                            uint32_t now_ms);
 void cm200_update_stale(cm200_t *dev, uint32_t now_ms);
+void cm200_note_command_pending(cm200_t *dev, bool pending, uint8_t counter, int16_t torque_0p1nm);
 void cm200_note_command_tx(cm200_t *dev,
                            uint8_t rolling_counter,
                            bool enabled,

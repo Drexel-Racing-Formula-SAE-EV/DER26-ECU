@@ -95,6 +95,9 @@ void der26_power_consumer_init(der26_power_consumer_t *consumer)
     }
 }
 
+static bool active_bundle_fresh(const der26_power_consumer_t *consumer,
+                                uint32_t now_ms);
+
 static void invalidate_transport(der26_power_consumer_t *consumer)
 {
     consumer->active_valid = 0u;
@@ -339,12 +342,16 @@ static bool complete_bundle(der26_power_consumer_t *consumer,
         consumer->good_bundle_streak++;
     }
     consumer->accepted_bundle_count++;
+    /* Two good bundles in a row are needed to gain authority. Once held, a gap
+     * shorter than the maximum age does not take it away. */
+    const bool still_held = active_bundle_fresh(consumer, now_ms);
     consumer->last_complete_ms = now_ms;
     consumer->active_immediate = immediate;
     consumer->active_envelope = feasibility;
     consumer->active_soh = decoded_soh;
     consumer->active_valid =
-        (consumer->good_bundle_streak >= DER26_POWER_REQUIRED_GOOD_BUNDLES) ?
+        (still_held ||
+         (consumer->good_bundle_streak >= DER26_POWER_REQUIRED_GOOD_BUNDLES)) ?
             1u : 0u;
     consumer->stage_active = 0u;
     consumer->stage_mask = 0u;
@@ -552,8 +559,8 @@ bool der26_power_consumer_ingest(der26_power_consumer_t *consumer,
         if((consumer->stage_active != 0u) &&
            (consumer->stage_mask != DER26_POWER_FULL_MASK))
         {
+            /* A frame was lost: count it, keep the last complete bundle. */
             consumer->counter_error_count++;
-            consumer->active_valid = 0u;
             consumer->good_bundle_streak = 0u;
         }
         consumer->stage_active = 1u;
@@ -565,7 +572,9 @@ bool der26_power_consumer_ingest(der26_power_consumer_t *consumer,
        DER26_POWER_MAX_BUNDLE_SKEW_MS)
     {
         consumer->counter_error_count++;
-        invalidate_transport(consumer);
+        consumer->good_bundle_streak = 0u;
+        consumer->stage_active = 0u;
+        consumer->stage_mask = 0u;
         return false;
     }
     if((consumer->stage_mask & slot_mask) != 0u)
@@ -589,10 +598,7 @@ static bool active_bundle_fresh(const der26_power_consumer_t *consumer,
 {
     return (consumer != NULL) && (consumer->active_valid != 0u) &&
            ((uint32_t)(now_ms - consumer->active_immediate.received_ms) <=
-            DER26_POWER_MAX_AGE_MS) &&
-           !((consumer->stage_active != 0u) &&
-             ((uint32_t)(now_ms - consumer->stage_started_ms) >
-              DER26_POWER_MAX_BUNDLE_SKEW_MS));
+            DER26_POWER_MAX_AGE_MS);
 }
 
 bool der26_power_consumer_get_immediate_authority(

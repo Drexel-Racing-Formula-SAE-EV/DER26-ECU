@@ -1,6 +1,7 @@
 /**
  * @file board.h
- * @author Cole Bardin (cab572@drexel.edu)
+ * @author Mahad Faisal* (2026 changes)
+ * @note First version by Cole Bardin (cab572@drexel.edu)
  * @brief 
  * @version 0.1
  * @date 2023-04-24
@@ -50,11 +51,11 @@
 #define APPS2_FAULT_MAX 3453
 
 // 0.12V - 1.8V * (3/2) resistor divider => 0.18V - 2.7V
-#define BSE1_MIN 280 //Brake emulator min: 155 //Theoretical value (ADC max): 339
-#define BSE1_MAX 1600 //Brake emulator max: 2240 //Theoretical value (ADC max): 1900
+#define BSE1_MIN 421  /* Pedal released, measured. */
+#define BSE1_MAX 1566 /* Full press, measured. */
 // 0.14V -1.8V *(3/2) => 0.21V - 2.7V
-#define BSE2_MIN 280 //Brake emulator min: 175 //Theoretical value (ADC max): 810
-#define BSE2_MAX 1200//Brake emulator max: 2250 //Theoretical value (ADC max): 2158
+#define BSE2_MIN 420  /* Pedal released, measured. */
+#define BSE2_MAX 1274 /* Full press, measured. */
 #define BSE_IMPLAUSIBILITY_MAX 3000
 #define BSE_IMPLAUSIBILITY_MIN 100
 

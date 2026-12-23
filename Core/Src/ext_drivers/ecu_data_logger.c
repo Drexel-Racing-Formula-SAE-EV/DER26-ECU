@@ -138,7 +138,9 @@ static const char decoded_header[] =
     "cm200_fault,cm200_speed_rpm,cm200_dc_0p1V,cm200_dc_0p1A,"
     "cm200_cmd_0p1Nm,cm200_feedback_0p1Nm,cm200_moduleA_0p1C,"
     "cm200_moduleB_0p1C,cm200_moduleC_0p1C,cm200_gate_0p1C,"
-    "cm200_motor_0p1C,cm200_state,cm200_post_faults,cm200_run_faults\r\n";
+    "cm200_motor_0p1C,cm200_state,cm200_post_faults,cm200_run_faults,"
+    "brake_warn,bse1_pct,bse2_pct,apps_warn,apps1_pct,apps2_pct,"
+    "cm200_warn,echo_mismatches\r\n";
 
 static void compiler_barrier(void)
 {
@@ -474,7 +476,11 @@ typedef struct
     int throttle, brake;
     uint8_t rtd;
     bool hard_fault, soft_fault, startup_fault;
-    bool fw_ok, mtr_en, mtr_on, brakelight;
+    bool fw_ok, mtr_en, mtr_on, brakelight, brake_warn;
+    int8_t bse1_pct, bse2_pct, apps1_pct, apps2_pct;
+    bool apps_warn;
+    uint8_t cm200_warn;
+    uint16_t echo_mismatches;
     float cool_pressure, cool_flow, cool_tin, cool_tout;
     bool cool_valid;
     uint16_t cool_fault_flags;
@@ -548,6 +554,12 @@ static void capture_snapshot(const app_data_t *app, decoded_snapshot_t *s)
     s->mtr_en = app->cascadia_en;
     s->mtr_on = app->cascadia_on;
     s->brakelight = app->brakelight;
+    s->brake_warn = app->bse_warning;
+    s->bse1_pct = (int8_t)app->board.bse1.percent;
+    s->bse2_pct = (int8_t)app->board.bse2.percent;
+    s->apps_warn = app->apps_warning;
+    s->apps1_pct = (int8_t)(100.0f - app->board.apps1.percent);
+    s->apps2_pct = (int8_t)(100.0f - app->board.apps2.percent);
     s->cool_pressure = app->coolant_pressure;
     s->cool_flow = app->coolant_flow;
     s->cool_tin = app->coolant_temp_in;
@@ -650,6 +662,11 @@ static void capture_snapshot(const app_data_t *app, decoded_snapshot_t *s)
     s->cm200_state = cm200->inverter_state;
     s->cm200_post_faults = cm200->post_faults;
     s->cm200_run_faults = cm200->run_faults;
+    s->cm200_warn = (uint8_t)((cm200->torque_echo_warning ? 1u : 0u) |
+                              (cm200->counter_warning ? 2u : 0u) |
+                              (cm200->timer_warning ? 4u : 0u));
+    s->echo_mismatches = (cm200->torque_echo_mismatch_total > UINT16_MAX) ?
+        UINT16_MAX : (uint16_t)cm200->torque_echo_mismatch_total;
     taskEXIT_CRITICAL();
 }
 
@@ -712,6 +729,9 @@ static void write_decoded_locked(const app_data_t *app)
     I(s.cm200_module_b_0p1c); I(s.cm200_module_c_0p1c);
     I(s.cm200_gate_0p1c); I(s.cm200_motor_0p1c);
     U(s.cm200_state); U(s.cm200_post_faults); U(s.cm200_run_faults);
+    U(s.brake_warn); I(s.bse1_pct); I(s.bse2_pct);
+    U(s.apps_warn); I(s.apps1_pct); I(s.apps2_pct);
+    U(s.cm200_warn); U(s.echo_mismatches);
     FMT("\r\n");
 #undef I
 #undef U

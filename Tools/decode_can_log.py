@@ -33,6 +33,7 @@ ID_NAMES = {
     0x689: "AMS_POWER_STRATEGY",
     0x68A: "AMS_POWER_BINDINGS",
     0x68B: "AMS_CURRENT_SOURCE_DIAG",
+    0x68C: "AMS_FAST_CURRENT",
     0x690: "AMS_LOG_HEARTBEAT",
     0x691: "AMS_LOG_FAULT_REASONS",
     0x692: "AMS_LOG_PACK_ELECTRICAL",
@@ -152,6 +153,11 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
             "source": data[0], "quality": data[1],
             "physical_boundary_valid": data[2], "source_epoch": data[3],
             "sample_sequence": be_u16(data, 4), "sample_age_ms": be_u16(data, 6),
+        }
+    if can_id == 0x68C:
+        return {
+            "pack_current_a": int.from_bytes(data[0:2], "big", signed=True) / 10.0,
+            "valid": data[2] & 1, "sequence": data[3],
         }
     if can_id == 0x6A0:
         return {

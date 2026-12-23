@@ -180,8 +180,8 @@ int main(void)
     CHECK(mission[0] == 0x15u);
     CHECK(mission[7] == der26_power_crc8(DER26_MISSION_REQUEST_ID, mission));
 
-    ams_update_stale(&ams, 400u);
-    CHECK(!ams_get_immediate_power_authority(&ams, 400u, &authority));
+    ams_update_stale(&ams, 1100u);
+    CHECK(!ams_get_immediate_power_authority(&ams, 1100u, &authority));
     CHECK(!ams_allows_torque(&ams));
 
     puts("ams_power_integration_test PASS");

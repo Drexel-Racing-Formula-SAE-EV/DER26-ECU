@@ -2,7 +2,8 @@
  * pwm.c
  *
  *  Created on: Mar 28, 2024
- *      Author: cole
+ *      Author: Mahad Faisal* (current implementation, 2026)
+ *      First version by: Cole Bardin
  */
 
 #include "ext_drivers/pwm.h"
