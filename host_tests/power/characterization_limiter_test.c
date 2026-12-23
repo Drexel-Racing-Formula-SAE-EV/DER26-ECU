@@ -82,6 +82,37 @@ int main(void)
     in = sample(0.0f, 0.0f, 205u, t += 100u);
     assert(ecu_char_limiter_update(&l, &in));
 
+    /* The cut holds ECU_CHAR_TRIP_CLEAR_MS from the trip even if the current is
+     * gone on the very next cycle. */
+    ecu_char_limiter_init(&l);
+    for(uint32_t seq = 1u; seq <= 3u; seq++)
+    {
+        in = sample(60.0f, 20.0f, seq, 600000u + seq * 100u);
+        assert(ecu_char_limiter_update(&l, &in) == (seq == 3u));
+    }
+    for(uint32_t ms = 10u; ms <= ECU_CHAR_TRIP_CLEAR_MS; ms += 10u)
+    {
+        in = sample(0.0f, 0.0f, 3u + ms / 100u, 600300u + ms);
+        assert(ecu_char_limiter_update(&l, &in) == (ms < ECU_CHAR_TRIP_CLEAR_MS));
+    }
+
+    /* It does not clear while 0x68C still shows the current, or while the
+     * current is still above a DCL lower than the fixed limit. */
+    for(uint32_t fast = 0u; fast <= 1u; fast++)
+    {
+        ecu_char_limiter_init(&l);
+        for(uint32_t k = 1u; k <= 40u; k++)
+        {
+            in = sample((k <= 3u) ? 60.0f : (fast ? 0.0f : 38.0f),
+                        (k <= 3u) ? 20.0f : 0.0f, k, 1000u + k * 100u);
+            in.dcl_a = fast ? 200.0f : 35.0f;
+            in.fast_valid = fast != 0u; in.fast_current_a = 60.0f;
+            in.fast_sequence = k; in.fast_tick_ms = in.now_ms;
+            const bool cut = ecu_char_limiter_update(&l, &in);
+            assert(cut || (k < 3u));
+        }
+    }
+
     /* Overcurrent trip at the fixed 50 A limit, sign ignored (regen side). */
     ecu_char_limiter_init(&l);
     in = sample(-50.5f, 20.0f, 1u, 100u);
