@@ -30,6 +30,7 @@ typedef struct {
     uint32_t fail_write_on_sequence;
     uint32_t disk_initialize_calls;
     uint32_t disk_ioctl_calls;
+    uint32_t pauses;
     uint32_t mount_calls;
     uint32_t unmount_calls;
     uint32_t open_calls;

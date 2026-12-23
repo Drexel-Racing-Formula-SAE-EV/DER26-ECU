@@ -117,7 +117,19 @@ void rtd_task_fn(void *arg)
         const ecu_rtd_step_t step = ecu_rtd_step(data->rtd_mode, buzz_start_tick, &inputs, entry);
         data->rtd_mode = step.state;
         buzz_start_tick = step.buzz_start_tick;
-        set_buzzer(step.buzzer_on);
+        bool buzzer_on = step.buzzer_on;
+        if(data->rtd_rearm_required)
+        {
+            /* CAN was restarted. Torque is already zero; the driver must
+             * release and press the button again. HV stays on. */
+            if((step.state == RTD_ENABLED) || (step.state == RTD_BUZZING))
+            {
+                data->rtd_mode = RTD_AWAIT_BUTTON_FALSE;
+                buzzer_on = false;
+            }
+            data->rtd_rearm_required = false;
+        }
+        set_buzzer(buzzer_on);
 
         if(step.trip_pulse_requested)
         {

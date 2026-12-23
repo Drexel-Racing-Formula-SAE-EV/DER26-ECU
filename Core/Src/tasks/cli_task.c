@@ -699,11 +699,12 @@ int get_can_status(int argc, char *argv[])
 	         (unsigned long)data->cli_uart_error_count);
 	cli_printline(cli, outline);
 	snprintf(outline, CLI_LINESZ,
-	         "CAN tx_drop:%lu replaced:%lu overruns:%lu recoveries:%lu cm_ctr:%u",
+	         "CAN tx_drop:%lu replaced:%lu overruns:%lu recoveries:%lu restarts:%lu cm_ctr:%u",
 	         (unsigned long)data->board.canbus.tx_dropped_count,
 	         (unsigned long)data->board.canbus.tx_replaced_count,
 	         (unsigned long)data->can_rx_overrun_count,
 	         (unsigned long)data->can_recovery_count,
+	         (unsigned long)data->can_restart_count,
 	         (unsigned)data->cm200_rolling_counter);
 	cli_printline(cli, outline);
 	snprintf(outline, CLI_LINESZ,
@@ -1155,6 +1156,7 @@ int rtd_cmd(int argc, char *argv[])
 		rtd_why_item(data->rtd_brake_applied, ECU_BSE_MISMATCH_WARN_ONLY ? "press the brake: neither sensor is at 30%" : "RTD requires both brake sensors at 30% or more");
 		rtd_why_item(data->cascadia_ok, "MTR_OK from CM200 not asserted");
 	}
+	rtd_why_item(!data->can_start_pending, "CAN has not started: bus busy or shorted, still trying");
 	rtd_why_item(!data->hard_fault, "ECU hard fault (see 'fault', 'status')");
 	rtd_why_item(!data->apps_fault, "APPS fault (see 'apps')");
 	rtd_why_item(!data->bse_fault, "brake sensor fault (see 'brake')");

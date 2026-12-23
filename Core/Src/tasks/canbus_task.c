@@ -94,6 +94,7 @@ static bool safety_gate_valid_locked(const app_data_t *data)
     };
 
     return !ECU_OUTPUTS_INHIBITED &&
+           !data->rtd_rearm_required &&
            ams_allows_torque(&data->board.ams) &&
            data->board.cm200.frame[CM200_FRAME_TEMPERATURES_3].valid &&
            data->board.cm200.frame[CM200_FRAME_TEMPERATURES_3].sane &&
@@ -498,6 +499,30 @@ static void note_command_lost(app_data_t *data, uint32_t *lost)
     }
 }
 
+/* CAN did not start, or a cancelled torque frame was never confirmed: start the
+ * controller again, with torque at zero. */
+static void restart_can(app_data_t *data, canbus_t *canbus)
+{
+    data->cm200_command_torque_0p1nm = 0;
+    if(!data->can_start_pending)
+    {
+        data->rtd_rearm_required = true;
+    }
+    if(data->can_restart_count != UINT32_MAX)
+    {
+        data->can_restart_count++;
+    }
+    if(canbus_restart(canbus) && ecu_can_enable_interrupts())
+    {
+        /* The first command that gets through clears canbus_hw_fault. */
+        data->can_start_pending = false;
+        return;
+    }
+    canbus->started = false;
+    data->canbus_hw_fault = true;
+    osDelay(CANBUS_RESTART_PERIOD_MS);
+}
+
 void canbus_task_fn(void *arg)
 {
     app_data_t *data = (app_data_t *)arg;
@@ -538,6 +563,13 @@ void canbus_task_fn(void *arg)
         {
             data->canbus_tx_fault = true;
             osDelay(10u);
+            continue;
+        }
+
+        if(data->can_start_pending || !canbus->started || canbus->tx_outcome_uncertain_latched)
+        {
+            restart_can(data, canbus);
+            update_current_residual_monitor(data, HAL_GetTick());
             continue;
         }
 

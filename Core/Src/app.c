@@ -89,6 +89,22 @@ void ecu_watchdog_refresh(void)
 #endif
 }
 
+/* Call after every CAN start. */
+bool ecu_can_enable_interrupts(void)
+{
+	return HAL_CAN_ActivateNotification(app.board.canbus.hcan,
+	           CAN_IT_TX_MAILBOX_EMPTY |
+	           CAN_IT_RX_FIFO0_MSG_PENDING |
+	           CAN_IT_RX_FIFO0_OVERRUN |
+	           CAN_IT_RX_FIFO1_MSG_PENDING |
+	           CAN_IT_RX_FIFO1_OVERRUN |
+	           CAN_IT_ERROR_WARNING |
+	           CAN_IT_ERROR_PASSIVE |
+	           CAN_IT_BUSOFF |
+	           CAN_IT_LAST_ERROR_CODE |
+	           CAN_IT_ERROR) == HAL_OK;
+}
+
 void app_create()
 {
 	app.reset_cause = RCC->CSR;
@@ -205,25 +221,9 @@ void app_create()
 	app.cli_fault = (HAL_UART_Receive_IT(app.board.cli.huart,
 	                                    (uint8_t *)&app.board.cli.c,
 	                                    1) != HAL_OK);
-	if(app.board.canbus.started)
-	{
-		app.canbus_hw_fault =
-			(HAL_CAN_ActivateNotification(app.board.canbus.hcan,
-			     CAN_IT_TX_MAILBOX_EMPTY |
-			     CAN_IT_RX_FIFO0_MSG_PENDING |
-			     CAN_IT_RX_FIFO0_OVERRUN |
-			     CAN_IT_RX_FIFO1_MSG_PENDING |
-			     CAN_IT_RX_FIFO1_OVERRUN |
-			     CAN_IT_ERROR_WARNING |
-			     CAN_IT_ERROR_PASSIVE |
-			     CAN_IT_BUSOFF |
-			     CAN_IT_LAST_ERROR_CODE |
-			     CAN_IT_ERROR) != HAL_OK);
-	}
-	else
-	{
-		app.canbus_hw_fault = true;
-	}
+	app.can_start_pending = !app.board.canbus.started ||
+	                        !ecu_can_enable_interrupts();
+	app.canbus_hw_fault = app.can_start_pending;
 
 //	HAL_Delay(2);
 
@@ -249,8 +249,6 @@ void app_create()
 	                     (app.acc_task == NULL) ||
 	                     (app.dashboard_task == NULL) ||
 	                     (app.cool_task == NULL) ||
-	                     !app.board.canbus.started ||
-	                     app.canbus_hw_fault ||
 	                     !app.board.stm32f767.initialized);
 
 }

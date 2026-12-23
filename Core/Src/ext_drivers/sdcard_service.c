@@ -1,4 +1,5 @@
 #include "ext_drivers/sdcard_service.h"
+#include "cmsis_os.h"
 #include "fatfs.h"
 #include "diskio.h"
 #include <string.h>
@@ -33,6 +34,10 @@ void sdcard_service_unlock(void)
     if(fs_mutex != NULL) (void)xSemaphoreGiveRecursive(fs_mutex);
 #endif
 }
+
+/* The CLI runs above the cooling task. Sleep between steps so a long card test
+ * cannot look like a stuck task and end in a watchdog reset. */
+static void step_pause(void) { osDelay(10u); }
 
 static void record_result(FRESULT r)
 {
@@ -149,6 +154,7 @@ FRESULT sdcard_service_mount(void)
     if (!g.initialized || (disk_status(0u) & STA_NOINIT) != 0u) {
         r = sdcard_service_card_init();
         if (r != FR_OK) goto out;
+        step_pause();
     }
 
     g.mount_attempts++;
@@ -184,6 +190,7 @@ FRESULT sdcard_service_write_read_test(const char *name, uint32_t sequence)
     if (!g.mounted) {
         r = sdcard_service_mount();
         if (r != FR_OK) goto out_no_failure_increment;
+        step_pause();
     }
     if (name == NULL || *name == '\0') name = "sdtest.txt";
 
@@ -201,6 +208,7 @@ FRESULT sdcard_service_write_read_test(const char *name, uint32_t sequence)
         if (r == FR_OK) r = c;
     }
     if (r != FR_OK) goto fail;
+    step_pause();
 
     r = f_open(&f, name, FA_READ);
     if (r != FR_OK) goto fail;
@@ -241,6 +249,7 @@ FRESULT sdcard_service_soak(uint32_t count, uint32_t *passed)
         r = sdcard_service_write_read_test("sdsoak.txt", i);
         if (r != FR_OK) break;
         p++;
+        step_pause();
     }
     if (passed != NULL) *passed = p;
     return r;

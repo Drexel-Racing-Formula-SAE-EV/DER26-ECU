@@ -58,7 +58,8 @@ static void run_tasks(void)
 
 /* ------------------------------------------------------------ the faults */
 static struct { double ecu_tx_loss, ams_loss, cm_loss; bool ecu_tx_dead, ams_dead, cm_dead, bus_dead;
-  bool bms_fail, bms_real, imd_fail, bspd_fail, mtr_fault, tsal_off, mtr_nok; int apps1, apps2, bse1; bool ams_vinvalid, ams_iinvalid, ams_warn, cm_reset, cm_odd, cm_fault; double amps_add; bool ams_stuck, cm_dup; } F;
+  bool bms_fail, bms_real, imd_fail, bspd_fail, mtr_fault, tsal_off, mtr_nok; int apps1, apps2, bse1; bool ams_vinvalid, ams_iinvalid, ams_warn, cm_reset, cm_odd, cm_fault; double amps_add; bool ams_stuck, cm_dup, tx_mute; } F;
+static uint32_t can_free_at;   /* the bus is stuck until then */
 static double throttle_pct, brake_pct; static bool rtd_button;
 /* How this run differs from a normal drive (set before boot). */
 static struct { double rest; uint32_t ams_delay; bool drift, blip_arming, lossy_arming, free_wheels, pedal_down, rearm; double jitter; double noise; uint32_t late_max; bool explore; } G;
@@ -109,7 +110,9 @@ static struct { bool busy; uint32_t id; uint8_t d[8]; } mb;
 static struct { uint8_t next; int16_t cmd; bool en, lockout; uint32_t last_ms, timer, t0; bool up, seen; } cm;
 static uint32_t try_at = 9500u, armed_at; static int tries; static int cmds_on, cmds_off, tx_lost;
 HAL_StatusTypeDef HAL_CAN_ConfigFilter(CAN_HandleTypeDef *h, CAN_FilterTypeDef *f) { (void)h; (void)f; return HAL_OK; }
-HAL_StatusTypeDef HAL_CAN_Start(CAN_HandleTypeDef *h) { (void)h; return HAL_OK; }
+HAL_StatusTypeDef HAL_CAN_Init(CAN_HandleTypeDef *h) { (void)h; mb.busy = false; return HAL_OK; }
+HAL_StatusTypeDef HAL_CAN_Start(CAN_HandleTypeDef *h) { (void)h; return T < can_free_at ? HAL_ERROR : HAL_OK; }
+bool ecu_can_enable_interrupts(void) { return true; }
 HAL_CAN_StateTypeDef HAL_CAN_GetState(CAN_HandleTypeDef *h) { (void)h; return HAL_CAN_STATE_LISTENING; }
 HAL_StatusTypeDef HAL_CAN_ResetError(CAN_HandleTypeDef *h) { (void)h; return HAL_OK; }
 uint32_t HAL_CAN_GetTxMailboxesFreeLevel(CAN_HandleTypeDef *h) { (void)h; return mb.busy ? 2u : 3u; }
@@ -137,7 +140,7 @@ static void bus_step(void)
   if(mb.busy) { const bool dead = F.bus_dead || F.ecu_tx_dead; const bool lost = dead || chance(F.ecu_tx_loss);
     mb.busy = false;
     if(lost) { tx_lost++; const uint32_t e = dead ? HAL_CAN_ERROR_TX_TERR0 : HAL_CAN_ERROR_TX_ALST0; (void)canbus_tx_error_isr(&app.board.canbus, e); }
-    else { canbus_tx_complete_isr(&app.board.canbus, CAN_TX_MAILBOX0);
+    else { if(!F.tx_mute) canbus_tx_complete_isr(&app.board.canbus, CAN_TX_MAILBOX0);
       if(mb.id == CM_CANBUS_ID && cm.up) { const bool en = mb.d[5] & 1u; if((mb.d[5] >> 4) == cm.next || !cm.seen) { cm.seen = true; cm.next = (uint8_t)(((mb.d[5] >> 4) + 1) & 15);
           if(!en) cm.lockout = false; cm.en = en && !cm.lockout; cm.cmd = cm.en ? (int16_t)(mb.d[0] | mb.d[1] << 8) : 0; cm.last_ms = T; en ? cmds_on++ : cmds_off++; } } } }
   if(!cas_on) { memset(&cm, 0, sizeof cm); cm.t0 = T; } else if(!cm.up && T - cm.t0 > 500u) { cm.up = true; cm.lockout = true; cm.timer = 0; }
@@ -229,6 +232,7 @@ S(spike) { F.amps_add = WIN(60) ? 45 : 0; }
 S(overlong) { F.amps_add = WIN(3000) ? 60 : 0; }
 S(bmsreal) { F.bms_real = F.bms_fail = WIN(3000); }
 S(amswarn) { (void)t; F.ams_warn = true; }
+S(txmute) { F.tx_mute = WIN(15); }                   /* sent, but the chip never says so */
 S(pedalhold) { F.ams_dead = WIN(1200); }
 S(pedallift) { F.ams_dead = WIN(1200); throttle_pct = (t > 3000u && t < 3300u) ? 0 : 40; }
 #define P(n) static void n(void)
@@ -241,6 +245,7 @@ P(lossy) { G.lossy_arming = true; }
 P(wheels) { G.free_wheels = true; rpm = 0; }
 P(pdown) { G.pedal_down = true; }
 P(late) { G.jitter = .3; }
+P(busstuck) { can_free_at = 6000; }
 P(rearm) { G.rearm = true; }
 P(drift) { G.drift = true; }
 P(driftwheels) { G.drift = true; G.free_wheels = true; rpm = 0; }
@@ -256,7 +261,8 @@ static const scen_t sc[] = { {"nothing wrong", none},
  {"REAL: +60 A for 3 s", overlong}, {"REAL: BMS fault 3 s", bmsreal}, {"AMS silent 1.2 s, pedal held", pedalhold}, {"AMS silent 1.2 s, pedal lifted at 3 s", pedallift}, {"AMS warning: pack at 47 C", amswarn},
  {"pedal rests at 3 %", none, rest3}, {"pedal rests at 7 %", none, rest7}, {"pedal noise +/-4 %", none, noisy}, {"AMS boots 14 s after the ECU", none, amslate},
  {"CAN blip while arming", none, blip}, {"5% messages lost while arming", none, lossy}, {"pedal held down while arming", none, pdown},
- {"wheels spin freely", none, wheels}, {"tasks run up to 3 ms late", none, late}, {"inverter clock drifts", none, drift}, {"inverter clock drifts, wheels free", none, driftwheels}, {"BMS trip, driver re-arms", bmsreal, rearm}, {"CAN dead 3 s, driver re-arms", bus3s, rearm} };
+ {"wheels spin freely", none, wheels}, {"tasks run up to 3 ms late", none, late}, {"inverter clock drifts", none, drift}, {"inverter clock drifts, wheels free", none, driftwheels}, {"BMS trip, driver re-arms", bmsreal, rearm}, {"CAN dead 3 s, driver re-arms", bus3s, rearm},
+ {"torque frame never confirmed, driver re-arms", txmute, rearm}, {"CAN bus stuck for 6 s at power-up", none, busstuck} };
 
 /* Random mode: three short faults at random times on top of each other, and
  * rules that must hold whatever happens. */
@@ -334,6 +340,7 @@ int main(int argc, char **argv)
   poten_init(&app.board.apps1, APPS1_0, APPS1_100, &a1); poten_init(&app.board.apps2, APPS2_0, APPS2_100, &a2);
   pressure_sensor_init(&app.board.bse1, BSE1_MIN, BSE1_MAX, &a3, BSE1_ADC_CH); pressure_sensor_init(&app.board.bse2, BSE2_MIN, BSE2_MAX, &a3, BSE2_ADC_CH);
   canbus_device_init(&app.board.canbus, &hcan, &hdr); app.board.stm32f767.adc3_mutex = &a3;
+  app.can_start_pending = app.canbus_hw_fault = !app.board.canbus.started;
   rtd_task_start(&app); error_task_start(&app); canbus_task_start(&app); bse_task_start(&app); apps_task_start(&app); bppc_task_start(&app);
   const uint32_t INJ = 22000u, END = getenv("RIG_END") ? (uint32_t)atoi(getenv("RIG_END")) : argv[1][0] == 'x' ? 50000u : 46000u; int rtd_lost = 0, air_open = 0; double before = 0, mn = 1e9, maxjump = 0, prev = 0; uint32_t t90 = 0, zero = 0; int off0 = 0; bool below = false;
   for(T = 1; T < END; T++) {

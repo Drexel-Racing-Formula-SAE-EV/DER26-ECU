@@ -572,8 +572,18 @@ static void test_can_tx_error_ownership_contract(void)
     EXPECT_EQ_I32(canbus_transmit_ready_tracked(&bus, &p, NULL), HAL_ERROR);
     EXPECT_EQ_U32(host_hal.can_add_calls, add_before_retry);
 
-    /* Explicit device reinitialization is the only recovery boundary. */
-    canbus_device_init(&bus, &hcan, &header);
+    /* A restart is the only way out. While the bus is still busy it fails
+     * closed and can be tried again. */
+    host_hal.can_start_status = HAL_ERROR;
+    EXPECT_FALSE(canbus_restart(&bus));
+    EXPECT_FALSE(bus.started);
+    EXPECT_TRUE(bus.tx_outcome_uncertain_latched);
+    host_hal.can_start_status = HAL_OK;
+    EXPECT_TRUE(canbus_restart(&bus));
+    EXPECT_TRUE(bus.started);
+    EXPECT_EQ_U32(host_hal.can_init_calls, 2u);
+    EXPECT_EQ_U32(host_hal.can_filter_count, 8u);
+    EXPECT_EQ_U32(bus.tx_pending_mailbox_mask, 0u);
     EXPECT_FALSE(bus.tx_outcome_uncertain_latched);
     EXPECT_EQ_I32(canbus_transmit_ready_tracked(&bus, &p, NULL), HAL_OK);
 }

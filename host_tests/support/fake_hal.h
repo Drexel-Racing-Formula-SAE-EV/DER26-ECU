@@ -55,6 +55,7 @@ typedef struct {
     CAN_FilterTypeDef can_filters[HOST_MAX_CAN_FILTERS];
     size_t can_filter_count;
     uint32_t can_free_level;
+    uint32_t can_init_calls;
     uint32_t can_start_calls;
     uint32_t can_add_calls;
     uint32_t can_abort_calls;
