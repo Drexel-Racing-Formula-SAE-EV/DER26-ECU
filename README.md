@@ -2,7 +2,7 @@
 
 STM32F767ZI + FreeRTOS firmware for the Drexel Electric Racing DER26 vehicle ECU.
 
-Current source revision in this repository: **v2.10.7** (`DER26-ECU-v2.10.7-SAFETY2-20260827`).
+**Newest release: r24**, preset `wheels-up-60s`. That is a wheels-off-the-ground build for the 60S pack. It is not a driving build.
 
 The ECU acquires driver and vehicle inputs, supervises the AMS and CM200 inverter, generates a bounded torque request, controls supporting low-voltage functions such as coolant pumping, and records vehicle/CAN data to SD storage.
 
@@ -27,6 +27,21 @@ docs/                  maintained firmware and bring-up documentation
 ```
 
 See [Code organization](docs/CODE_ORGANIZATION.md) for a maintainer-oriented map.
+
+## Where to look
+
+| To change or check | Start in `Core/Src/` |
+| --- | --- |
+| Pedal reading and torque request | `tasks/apps_task.c`, calibration in `Core/Inc/board.h` |
+| Brake sensors | `tasks/bse_task.c` |
+| Ready-to-drive | `tasks/rtd_task.c` |
+| Torque and current limits | `power/`, build limits in `Core/Inc/ecu_config.h` |
+| Faults and `Firmware_OK` | `tasks/error_task.c`, `ext_drivers/ecu_safety.c` |
+| Inverter messages | `ext_drivers/cm200.c`, sent from `tasks/canbus_task.c` |
+| What the ECU knows about the AMS | `ext_drivers/ams.c`, `docs/ECU_AMS_CAN_CONTRACT.md` |
+| Cooling | `tasks/cool_task.c`, `ext_drivers/cooling_control.c` |
+| SD card log | `ext_drivers/ecu_data_logger.c`, decoder in `Tools/decode_can_log.py` |
+| Updating firmware over USB and CAN | `dfu/`, `Bootloader/`, `Tools/derflash.py` |
 
 ## Control and safety boundary
 
@@ -124,6 +139,25 @@ make CC=gcc ubsan
 ```
 
 See [Validation strategy](docs/VALIDATION.md), `host_tests/README.md`, and `host_tests/docs/TEST_MATRIX.md`.
+
+## Build and flash
+
+Needs bash, Python 3 and `arm-none-eabi-gcc` (releases use 13.2.1). Commit first, because the image records its commit.
+
+```bash
+bash ci/stm32/build_release.sh wheels-up-60s out
+```
+
+Then, with HV off, the serial terminal closed and the USB cable in the ECU:
+
+```bash
+python -m pip install pyserial
+python Tools/derflash.py out/DER26-ECU-image.bin --port COM3
+python Tools/derflash.py --status
+python Tools/derflash.py --rollback ecu
+```
+
+New firmware must run healthy for 5 s to be kept.
 
 ## Target build
 
