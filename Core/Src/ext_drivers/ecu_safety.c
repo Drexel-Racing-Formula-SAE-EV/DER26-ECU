@@ -43,7 +43,7 @@ bool ecu_rtd_conditions_met(const ecu_rtd_inputs_t *inputs)
 
     return (inputs->tsal &&
             inputs->cascadia_ok &&
-            inputs->brakelight &&
+            inputs->brake_applied &&
             inputs->rtd_button &&
             ecu_faults_clear(&inputs->faults));
 }
@@ -60,7 +60,7 @@ static bool ecu_rtd_buzz_conditions_met(const ecu_rtd_inputs_t *inputs)
      * but holding the button is not required. */
     return (inputs->tsal &&
             inputs->cascadia_ok &&
-            inputs->brakelight &&
+            inputs->brake_applied &&
             ecu_faults_clear(&inputs->faults));
 }
 
@@ -539,4 +539,13 @@ ecu_fault_inputs_t ecu_rtd_hold_faults(ecu_persistent_fault_t *hold,
     out.bse_fault = false;
     out.bppc_fault = false;
     return out;
+}
+
+bool ecu_hv_active(bool was_active, int16_t bus_0p1v, uint32_t age_ms)
+{
+    if(age_ms > ECU_HV_MAX_AGE_MS)
+    {
+        return false;
+    }
+    return bus_0p1v >= (was_active ? ECU_HV_OFF_0P1V : ECU_HV_ON_0P1V);
 }

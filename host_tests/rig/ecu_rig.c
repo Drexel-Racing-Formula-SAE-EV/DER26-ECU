@@ -38,7 +38,8 @@ static double rig_jitter(void);
 static uint32_t rig_late(void);
 static void block(uint32_t t, QueueHandle_t q) { if(chance(rig_jitter())) t += 1u + (uint32_t)rand() % rig_late(); tk[cur].wake = t; tk[cur].q = q; swapcontext(&tk[cur].c, &sched); }
 uint32_t osKernelGetTickCount(void) { return T; }
-uint32_t HAL_GetTick(void) { return T; }
+#define HAL_AHEAD 700u   /* on the board the HAL tick starts before the kernel */
+uint32_t HAL_GetTick(void) { return T + HAL_AHEAD; }
 osStatus_t osDelayUntil(uint32_t t) { if((int32_t)(t - T) > 0) block(t, NULL); return osOK; }
 osStatus_t osDelay(uint32_t ms) { block(T + (ms ? ms : 1u), NULL); return osOK; }
 void taskYIELD(void) { block(T + 1u, NULL); }
@@ -57,7 +58,7 @@ static void run_tasks(void)
 
 /* ------------------------------------------------------------ the faults */
 static struct { double ecu_tx_loss, ams_loss, cm_loss; bool ecu_tx_dead, ams_dead, cm_dead, bus_dead;
-  bool bms_fail, bms_real, imd_fail, bspd_fail, mtr_fault, tsal_off, mtr_nok; int apps1, apps2, bse1; bool ams_vinvalid, ams_iinvalid, cm_reset, cm_odd, cm_fault; double amps_add; bool ams_stuck, cm_dup; } F;
+  bool bms_fail, bms_real, imd_fail, bspd_fail, mtr_fault, tsal_off, mtr_nok; int apps1, apps2, bse1; bool ams_vinvalid, ams_iinvalid, ams_warn, cm_reset, cm_odd, cm_fault; double amps_add; bool ams_stuck, cm_dup; } F;
 static double throttle_pct, brake_pct; static bool rtd_button;
 /* How this run differs from a normal drive (set before boot). */
 static struct { double rest; uint32_t ams_delay; bool drift, blip_arming, lossy_arming, free_wheels, pedal_down, rearm; double jitter; double noise; uint32_t late_max; bool explore; } G;
@@ -71,7 +72,7 @@ GPIO_PinState HAL_GPIO_ReadPin(GPIO_TypeDef *p, uint16_t pin)
   if(IS(IMD_Fail)) return F.imd_fail == (bool)ECU_IMD_FAIL_ACTIVE_HIGH;
   if(IS(BMS_Fail)) return F.bms_fail == (bool)ECU_BMS_FAIL_ACTIVE_HIGH;
   if(IS(BSPD_OK)) return (!F.bspd_fail) == (bool)ECU_BSPD_OK_ACTIVE_HIGH;
-  if(IS(TSAL_HV_SIG)) return (air_closed && !F.tsal_off) == (bool)ECU_TSAL_ACTIVE_HIGH;
+  if(IS(TSAL_HV_SIG)) return GPIO_PIN_RESET;   /* pin not used, wire gone */
   if(IS(RTD_Go)) return rtd_button != (bool)ECU_RTD_BUTTON_ACTIVE_LOW;
   if(IS(MTR_Ok)) return (cas_on && !F.mtr_nok) != (bool)ECU_MTR_OK_ACTIVE_LOW;
   return GPIO_PIN_RESET;
@@ -91,9 +92,9 @@ HAL_StatusTypeDef stm32f767_adc_switch_channel(ADC_HandleTypeDef *h, uint32_t ch
 static double pedal_now(int which) { const double v = G.rest + throttle_pct + (G.noise ? G.noise * (rand() / (double)RAND_MAX - .5) * 2 : 0); (void)which; return v < 0 ? 0 : v > 100 ? 100 : v; }
 static uint16_t lerp(double a, double b, double p) { return (uint16_t)lrint(a + (b - a) * p / 100.0); }
 HAL_StatusTypeDef stm32f767_adc_read_checked(ADC_HandleTypeDef *h, uint16_t *c)
-{ if(h == &a1) *c = F.apps1 ? (uint16_t)(F.apps1 - 1) : lerp(APPS1_0, APPS1_100, 100.0 - pedal_now(1));
+{ if(h == &a1) *c = F.apps1 ? (uint16_t)(F.apps1 - 1) : getenv("RIG_APPS1") ? (uint16_t)atoi(getenv("RIG_APPS1")) : lerp(APPS1_0, APPS1_100, 100.0 - pedal_now(1));
   else if(h == &a2) *c = F.apps2 ? (uint16_t)(F.apps2 - 1) : lerp(APPS2_0, APPS2_100, 100.0 - pedal_now(0));
-  else if(ch3 == BSE1_ADC_CH) *c = F.bse1 ? (uint16_t)(F.bse1 - 1) : lerp(BSE1_MIN, BSE1_MAX, brake_pct);
+  else if(ch3 == BSE1_ADC_CH) *c = F.bse1 ? (uint16_t)(F.bse1 - 1) : getenv("RIG_BSE1") ? (uint16_t)atoi(getenv("RIG_BSE1")) : lerp(BSE1_MIN, BSE1_MAX, brake_pct);
   else *c = lerp(BSE2_MIN, BSE2_MAX, brake_pct); return HAL_OK; }
 bool stm32f767_cycle_counter_available(void) { return true; }
 uint32_t stm32f767_cycle_counter_read(void) { return T * 216000u; }
@@ -123,8 +124,8 @@ void ecu_data_logger_get_diag(ecu_data_logger_diag_t *out) { memset(out, 0, size
 void ecu_data_logger_can_tx(uint32_t a, const uint8_t *b, bool c) { (void)a; (void)b; (void)c; }
 
 static void rx(uint32_t id, const uint8_t d[8])
-{ bool ok = false; if(ams_is_known_can_id(id)) ok = ams_parse_can_frame(&app.board.ams, id, true, 8, d, T);
-  else if(cm200_is_known_can_id(id)) ok = cm200_parse_can_frame(&app.board.cm200, id, true, 8, d, T);
+{ bool ok = false; if(ams_is_known_can_id(id)) ok = ams_parse_can_frame(&app.board.ams, id, true, 8, d, HAL_GetTick());
+  else if(cm200_is_known_can_id(id)) ok = cm200_parse_can_frame(&app.board.cm200, id, true, 8, d, HAL_GetTick());
   if(ok) { app.board.canbus.rx_accepted_count++; app.board.canbus.rx0_accepted_count++; } }
 static void le(uint8_t *d, int v) { d[0] = (uint8_t)v; d[1] = (uint8_t)(v >> 8); }
 static void be(uint8_t *d, int v) { d[0] = (uint8_t)(v >> 8); d[1] = (uint8_t)v; }
@@ -147,10 +148,10 @@ static void bus_step(void)
     const uint32_t slip = G.drift ? T / 800u : 0u;      /* the inverter clock slowly slides past the ECU clock */
     if((T + slip) % 10u == 3u) {
       memset(d, 0, 8); le(d + 2, (int)rpm); SEND(CM200_MOTOR_POSITION_CAN_ID);
-      memset(d, 0, 8); le(d, 2200); SEND(CM200_VOLTAGE_CAN_ID);
-      memset(d, 0, 8); d[0] = cm.en ? 6 : 5; d[2] = 1; d[5] = (uint8_t)(cm.next << 4); d[6] = (uint8_t)((cm.en ? 1 : 0) | (cm.lockout ? 0x80 : 0)); d[7] = 1; if(F.cm_odd) d[2] = 200; SEND(CM200_INTERNAL_STATES_CAN_ID);
+      memset(d, 0, 8); le(d, (air_closed && !F.tsal_off) ? 2200 : 0); SEND(CM200_VOLTAGE_CAN_ID);
+      memset(d, 0, 8); { static uint32_t en_t; if(!cm.en) en_t = T; d[0] = !air_closed ? 1 : !cm.en ? 4 : T - en_t < 50u ? 5 : 6; } d[2] = 1; d[5] = (uint8_t)(cm.next << 4); d[6] = (uint8_t)((cm.en ? 1 : 0) | (cm.lockout ? 0x80 : 0)); d[7] = 1; if(F.cm_odd) d[2] = 200; SEND(CM200_INTERNAL_STATES_CAN_ID);
       memset(d, 0, 8); if(F.cm_fault) d[4] = 1; SEND(CM200_FAULTS_CAN_ID);
-      memset(d, 0, 8); le(d, cm.cmd); le(d + 2, (int)lrint(torque * 10)); memcpy(d + 4, &cm.timer, 4); SEND(CM200_TORQUE_TIMER_CAN_ID);
+      memset(d, 0, 8); le(d, cm.cmd + ((cm.cmd && getenv("RIG_ECHO")) ? atoi(getenv("RIG_ECHO")) : 0)); le(d + 2, (int)lrint(torque * 10)); memcpy(d + 4, &cm.timer, 4); SEND(CM200_TORQUE_TIMER_CAN_ID);
       memset(d, 0, 8); le(d, 2300); le(d + 2, 0); SEND(CM200_TORQUE_CAP_CAN_ID); }
     if(T % 100u == 4u) { memset(d, 0, 8); le(d, 300); le(d + 2, 350); le(d + 4, 400); SEND(CM200_TEMPERATURES_1_CAN_ID); SEND(CM200_TEMPERATURES_2_CAN_ID); SEND(CM200_TEMPERATURES_3_CAN_ID); } }
   torque += ((air_closed ? cm.cmd * 0.1 : 0.0) - torque) / 60.0; 
@@ -161,18 +162,23 @@ static void bus_step(void)
   if(rpm > rpm_max) rpm_max = rpm; if(amps > amps_max) amps_max = amps;
 }
 
+/* RIG_AMS_FRAMES=file: replay the CAN messages the real AMS firmware sent in
+ * its own simulation (AMS host_tests/rig, RIG_FRAMES) instead of the model. */
+static FILE *replay; static bool replay_on;
 static bool ams_bms_ok; static uint32_t ams_boot; static double acc; static int nacc;
 static void ams_step(void)
 {
+  if(replay_on) { static uint32_t h[2]; static uint8_t rd[8]; static bool have;
+    for(;;) { if(!have) { if(fread(h, 8, 1, replay) != 1 || fread(rd, 8, 1, replay) != 1) return; have = true; } if(h[0] > T) return; have = false; ams_bms_ok = h[1] >> 31; if(!F.ams_dead && !F.bus_dead && !chance(F.ams_loss)) rx(h[1] & 0x7FFu, rd); } }
   static uint8_t seq, fseq, ctr; uint8_t d[8]; const uint32_t up = T < G.ams_delay ? 0u : T - (ams_boot > G.ams_delay ? ams_boot : G.ams_delay); ams_bms_ok = up > 2000u && !F.bms_real;
   const bool q = F.ams_dead || F.bus_dead || up < 300u;
 static uint8_t last[2048][8];                        /* stuck AMS: repeats its last frames */
 #define ASEND(id) do { if(F.ams_stuck) memcpy(d, last[id], 8); else memcpy(last[id], d, 8); if(!q && !chance(F.ams_loss)) rx(id, d); } while(0)
   if(T % 20u == 7u) { acc += amps; nacc++; memset(d, 0, 8); be(d, (int)lrint(amps * 10)); d[2] = !F.ams_iinvalid; d[3] = fseq++; ASEND(0x68Cu); }
   if(T % 100u == 8u) { const double avg = nacc ? acc / nacc : 0; acc = 0; nacc = 0;
-    const bool v = !F.ams_vinvalid; memset(d, 0, 8); d[0] = AMS_ECU_COMPACT_PROTOCOL_VERSION; d[1] = seq++; d[2] = 1; d[3] = (uint8_t)((ams_bms_ok ? 1 : 0) | (v ? 0x10 : 0) | (F.ams_iinvalid ? 0 : 0x20) | 0x40); ASEND(0x680u);
+    const bool v = !F.ams_vinvalid; memset(d, 0, 8); d[0] = AMS_ECU_COMPACT_PROTOCOL_VERSION; d[1] = seq++; d[2] = 1; d[3] = (uint8_t)((ams_bms_ok ? 1 : 0) | (v ? 0x10 : 0) | (F.ams_iinvalid ? 0 : 0x20) | (F.ams_warn ? 8 : 0) | 0x40); ASEND(0x680u);
     memset(d, 0, 8); be(d, 2220); be(d + 2, (int)lrint(avg * 10)); be(d + 4, 3700); be(d + 6, 3710); ASEND(0x681u);
-    memset(d, 0, 8); be(d, 300); be(d + 2, 200); be(d + 4, 250); d[6] = 50; ASEND(0x682u);
+    memset(d, 0, 8); be(d, 300); be(d + 2, 200); be(d + 4, 250); d[6] = 50; if(F.ams_warn) { be(d, 470); be(d + 2, 430); be(d + 4, 450); d[7] = 5; } ASEND(0x682u);
     memset(d, 0, 8); d[6] = AMS_TOTAL_CELL_COUNT; d[7] = AMS_TOTAL_TEMP_COUNT; ASEND(0x683u);
     uint8_t p[DER26_POWER_CORE_FRAME_COUNT][8]; const uint8_t ok = DER26_POWER_FLAG_VALID | DER26_POWER_FLAG_AUTHORITY_VALID;
     if(v && !F.ams_iinvalid) make_bundle(ctr, p, ok, ok); else make_zero_bundle(ctr, p); ctr = (uint8_t)((ctr + 1) & 15);
@@ -222,6 +228,7 @@ S(ibad) { F.ams_iinvalid = WIN(60); }
 S(spike) { F.amps_add = WIN(60) ? 45 : 0; }
 S(overlong) { F.amps_add = WIN(3000) ? 60 : 0; }
 S(bmsreal) { F.bms_real = F.bms_fail = WIN(3000); }
+S(amswarn) { (void)t; F.ams_warn = true; }
 S(pedalhold) { F.ams_dead = WIN(1200); }
 S(pedallift) { F.ams_dead = WIN(1200); throttle_pct = (t > 3000u && t < 3300u) ? 0 : 40; }
 #define P(n) static void n(void)
@@ -246,7 +253,7 @@ static const scen_t sc[] = { {"nothing wrong", none},
  {"brake wire glitch 10 ms", bse10}, {"brake wire glitch every 0.1 s", bsebuzz}, {"brake sensor spike 10 ms", bsespike},
  {"BMS pin glitch 20 ms", bmspin}, {"IMD pin glitch 20 ms", imdpin}, {"BSPD pin glitch 20 ms", bspdpin}, {"motor-fault pin glitch 20 ms", mtrpin}, {"TSAL glitch 40 ms", tsal40}, {"motor-OK glitch 40 ms", mok40},
  {"1 bad cell scan", vbad}, {"3 bad current samples", ibad}, {"+45 A for 60 ms", spike},
- {"REAL: +60 A for 3 s", overlong}, {"REAL: BMS fault 3 s", bmsreal}, {"AMS silent 1.2 s, pedal held", pedalhold}, {"AMS silent 1.2 s, pedal lifted at 3 s", pedallift},
+ {"REAL: +60 A for 3 s", overlong}, {"REAL: BMS fault 3 s", bmsreal}, {"AMS silent 1.2 s, pedal held", pedalhold}, {"AMS silent 1.2 s, pedal lifted at 3 s", pedallift}, {"AMS warning: pack at 47 C", amswarn},
  {"pedal rests at 3 %", none, rest3}, {"pedal rests at 7 %", none, rest7}, {"pedal noise +/-4 %", none, noisy}, {"AMS boots 14 s after the ECU", none, amslate},
  {"CAN blip while arming", none, blip}, {"5% messages lost while arming", none, lossy}, {"pedal held down while arming", none, pdown},
  {"wheels spin freely", none, wheels}, {"tasks run up to 3 ms late", none, late}, {"inverter clock drifts", none, drift}, {"inverter clock drifts, wheels free", none, driftwheels}, {"BMS trip, driver re-arms", bmsreal, rearm}, {"CAN dead 3 s, driver re-arms", bus3s, rearm} };
@@ -322,7 +329,7 @@ int main(int argc, char **argv)
   static const scen_t fz = {"random", fuzz}; static const scen_t xs = {"explore", explore}; const bool xp = argv[1][0] == 'x'; const int n = atoi(argv[1] + xp); const bool rnd = !xp && n >= 1000; const scen_t *s = xp ? &xs : rnd ? &fz : &sc[n]; const bool trace = argc > 2; srand(rnd ? n : 7);
   memset(&app, 0, sizeof app); app.apps_fault = app.bse_fault = app.ams_fault = app.cm200_fault = true; app.rtd_mode = RTD_AWAIT_TSAL; app.current_source_epoch = 1;
   (void)ecu_pack_current_calibration_qualify(&g_ecu_pack_current_calibration, 1u, &app.pack_current_calibration_runtime);
-  if(xp) explore_setup((unsigned)n); if(s->pre) s->pre(); if(rnd) { if(n % 2) G.jitter = .1; G.drift = (n % 3) == 0; G.free_wheels = (n % 5) == 0; }
+  if(xp) explore_setup((unsigned)n); if(getenv("RIG_AMS_FRAMES")) { replay = fopen(getenv("RIG_AMS_FRAMES"), "rb"); replay_on = replay != NULL; } if(s->pre) s->pre(); if(rnd) { if(n % 2) G.jitter = .1; G.drift = (n % 3) == 0; G.free_wheels = (n % 5) == 0; }
   ams_init(&app.board.ams); cm200_init(&app.board.cm200); ecu_char_limiter_init(&app.char_limiter);
   poten_init(&app.board.apps1, APPS1_0, APPS1_100, &a1); poten_init(&app.board.apps2, APPS2_0, APPS2_100, &a2);
   pressure_sensor_init(&app.board.bse1, BSE1_MIN, BSE1_MAX, &a3, BSE1_ADC_CH); pressure_sensor_init(&app.board.bse2, BSE2_MIN, BSE2_MAX, &a3, BSE2_ADC_CH);

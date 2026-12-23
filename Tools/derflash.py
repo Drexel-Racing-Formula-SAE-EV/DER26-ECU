@@ -126,7 +126,7 @@ class Link:
     def identify(self):
         """(board, crc, confirmed, version) from the running application, or None."""
         for _ in range(2):
-            self.shell("exit", r"$^", 0.35)      # leave an `ams cli` session on the ECU
+            self.shell("exit", r"(?!)", 0.35)      # leave an `ams cli` session on the ECU
             m = self.shell("dfu id", r"DFU-ID board:(\d) boot:(\d+) crc:([0-9A-F]{8}) confirmed:(\d) version:([^\r\n]*)\r?\n", 1.0)
             if m: return int(m[1]), int(m[2]), int(m[3], 16), m[4] == "1", m[5]
         return None

@@ -63,10 +63,18 @@ void rtd_task_fn(void *arg)
         entry = osKernelGetTickCount();
         data->rtd_heartbeat_tick = entry;
 
-        const bool tsal_raw = (HAL_GPIO_ReadPin(TSAL_HV_SIG_GPIO_Port, TSAL_HV_SIG_Pin) == GPIO_PIN_SET);
         const bool button_raw = (HAL_GPIO_ReadPin(RTD_Go_GPIO_Port, RTD_Go_Pin) == GPIO_PIN_SET);
         const bool mtr_ok_raw = (HAL_GPIO_ReadPin(MTR_Ok_GPIO_Port, MTR_Ok_Pin) == GPIO_PIN_SET);
-        const bool tsal_decoded = ECU_TSAL_ACTIVE_HIGH ? tsal_raw : !tsal_raw;
+        /* data->tsal means "HV is on". The TSAL input pin (PC5) is not used. */
+        /* CAN frames are stamped with HAL_GetTick(), which runs ahead of the
+         * kernel tick. Read tick, age and voltage together so a frame arriving
+         * in between cannot make the age wrap. */
+        taskENTER_CRITICAL();
+        const uint32_t hv_age_ms = cm200_frame_age_ms(&data->board.cm200, CM200_FRAME_VOLTAGE,
+                                                      HAL_GetTick());
+        const int16_t hv_bus_0p1v = data->board.cm200.dc_bus_voltage_0p1v;
+        taskEXIT_CRITICAL();
+        const bool tsal_decoded = ecu_hv_active(data->tsal, hv_bus_0p1v, hv_age_ms);
         const bool motor_ok_decoded = ECU_MTR_OK_ACTIVE_LOW ? !mtr_ok_raw : mtr_ok_raw;
         /* Three consecutive 50 Hz samples either way, so a glitch can neither
          * arm nor drop ready-to-drive. */
@@ -98,7 +106,7 @@ void rtd_task_fn(void *arg)
             .tsal = data->tsal,
             .rtd_button = data->rtd_button,
             .cascadia_ok = data->cascadia_ok,
-            .brakelight = data->brakelight,
+            .brake_applied = data->rtd_brake_applied,
             .faults = ecu_rtd_hold_faults(&rtd_hold, &faults,
                                           !data->cm200_ready,
                                           data->rtd_mode == RTD_ENABLED,

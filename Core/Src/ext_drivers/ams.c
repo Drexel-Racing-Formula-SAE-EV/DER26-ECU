@@ -1114,6 +1114,10 @@ bool ams_power_authority_allows_torque_command(
     return direction_authority_is_usable(direction);
 }
 
+/* ams_soft_fault is deliberately not checked. The AMS sets it for warnings that
+ * it drives through itself (pack above 45 C or below 0 C = stop charging, fan
+ * fault, low spare stack). Everything that must stop the car has its own bit
+ * below, or drops bms_ok. */
 bool ams_health_ok(const ams_t *dev)
 {
     if(dev == NULL)
@@ -1139,7 +1143,6 @@ bool ams_health_ok(const ams_t *dev)
                 dev->bms_ok &&
                 !dev->bms_inhibited &&
                 !dev->ams_hard_fault &&
-                !dev->ams_soft_fault &&
                 dev->voltage_valid &&
                 dev->current_valid &&
                 dev->temp_valid &&

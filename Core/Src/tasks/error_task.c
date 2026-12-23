@@ -166,7 +166,10 @@ void error_task_fn(void *arg)
                                                      ECU_DISCRETE_ASSERT_SAMPLES,
                                                      ECU_DISCRETE_CLEAR_SAMPLES);
 
-		if(!data->tsal && !data->imd_fail && !data->bms_fail && !data->bspd_fail) set_ssa(100);
+		/* No recent bus voltage is not proof that HV is off. */
+		if(!data->tsal &&
+		   (cm200_frame_age_ms(&data->board.cm200, CM200_FRAME_VOLTAGE, comms_now_ms) <= ECU_HV_MAX_AGE_MS) &&
+		   !data->imd_fail && !data->bms_fail && !data->bspd_fail) set_ssa(100);
 		else set_ssa(0);
 
 //		data->hard_fault = (data->apps_fault ||

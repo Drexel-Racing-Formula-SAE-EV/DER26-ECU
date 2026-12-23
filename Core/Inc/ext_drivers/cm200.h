@@ -13,6 +13,27 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/* 1: torque echo, command counter and power-on timer mismatches are only logged
+ * warnings and never cut torque. */
+#ifndef CM200_INTEGRITY_WARN_ONLY
+#if defined(ECU_WHEELS_UP_60S) && ECU_WHEELS_UP_60S
+#define CM200_INTEGRITY_WARN_ONLY 1
+#else
+#define CM200_INTEGRITY_WARN_ONLY 0
+#endif
+#endif
+
+#define CM200_ECHO_LOG_LEN 10u
+typedef struct
+{
+    uint32_t ms;
+    int16_t echo_0p1nm;     /* what the CM200 says it was told */
+    int16_t last_0p1nm;     /* the last three commands the ECU sent or queued */
+    int16_t previous_0p1nm;
+    int16_t pending_0p1nm;
+    int16_t feedback_0p1nm;
+} cm200_echo_sample_t;
+
 #define CM200_FRAME_DLC 8u
 
 #define CM200_TEMPERATURES_1_CAN_ID 0x0A0u
@@ -165,6 +186,13 @@ typedef struct
     bool torque_echo_synced;
     bool torque_echo_fault;
     uint8_t torque_echo_mismatch_count;
+    /* Set once CM200_INTEGRITY_MISMATCH_LIMIT echoes in a row did not match. */
+    bool torque_echo_warning;
+    bool counter_warning;
+    bool timer_warning;
+    uint32_t restart_count;     /* the CM200's own timer went backwards */
+    uint32_t torque_echo_mismatch_total;
+    cm200_echo_sample_t echo_log[CM200_ECHO_LOG_LEN]; /* newest mismatches */
 
     uint32_t rx_count;
     uint32_t bad_rx_count;

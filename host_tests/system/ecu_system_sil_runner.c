@@ -90,7 +90,7 @@ static ecu_rtd_inputs_t rtd_good_inputs(void)
     in.tsal = true;
     in.rtd_button = true;
     in.cascadia_ok = true;
-    in.brakelight = true;
+    in.brake_applied = true;
     return in;
 }
 
@@ -125,7 +125,6 @@ static void test_ams_fault_matrix_blocks_torque(void)
         0x01u, /* BMS_OK absent */
         0x02u, /* BMS inhibited */
         0x04u, /* AMS hard fault */
-        0x08u, /* AMS soft fault */
         0x10u, /* voltage valid absent */
         0x20u, /* current valid absent */
         0x40u, /* temp valid absent */
@@ -167,6 +166,10 @@ static void test_ams_fault_matrix_blocks_torque(void)
     }
 
     EXPECT_TRUE(parse_status(&ams, seq++, 0x71u, 0x00u, 100u));
+    EXPECT_TRUE(ams_allows_torque(&ams));
+
+    /* A warning alone (pack above 45 C or below 0 C, fan, low stack) drives on. */
+    EXPECT_TRUE(parse_status(&ams, seq++, 0x79u, 0x00u, 110u));
     EXPECT_TRUE(ams_allows_torque(&ams));
 
     for(size_t i = 0u; i < sizeof(fault_block_bits); i++)
@@ -392,10 +395,10 @@ static void test_rtd_early_or_stuck_press_cannot_auto_arm(void)
     ecu_rtd_inputs_t in = rtd_good_inputs();
     ecu_rtd_step_t step;
 
-    in.brakelight = false;
+    in.brake_applied = false;
     step = ecu_rtd_step(RTD_AWAIT_CONDITIONS, 0u, &in, 10u);
     EXPECT_EQ_U8(step.state, RTD_AWAIT_BUTTON_FALSE);
-    in.brakelight = true;
+    in.brake_applied = true;
     step = ecu_rtd_step(step.state, step.buzz_start_tick, &in, 20u);
     EXPECT_EQ_U8(step.state, RTD_AWAIT_BUTTON_FALSE);
     in.rtd_button = false;

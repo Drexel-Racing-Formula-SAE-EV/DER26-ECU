@@ -220,6 +220,11 @@ typedef struct {
 	volatile uint32_t cool_heartbeat_tick;
 
 	volatile bool brakelight;
+	volatile bool rtd_brake_applied;
+	/* Brake sensors disagree or one is out of range. Logged, blocks nothing. */
+	volatile bool bse_warning;
+	/* Pedal sensors disagree. Logged, blocks nothing: the lower one is used. */
+	volatile bool apps_warning;
 
 	float coolant_pressure;
 	float coolant_flow;

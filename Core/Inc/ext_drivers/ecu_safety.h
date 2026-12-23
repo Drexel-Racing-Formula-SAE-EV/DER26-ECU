@@ -18,7 +18,11 @@
 /* Lost or bad CM200 feedback cuts torque at once (cm200_allows_torque). It
  * becomes a latched fault, which opens the AIRs and powers the inverter down,
  * only after this long. A fault the inverter itself reports still latches. */
+#if defined(ECU_WHEELS_UP_60S) && ECU_WHEELS_UP_60S
+#define ECU_CM200_FEEDBACK_HOLD_MS 5000u
+#else
 #define ECU_CM200_FEEDBACK_HOLD_MS 2000u
+#endif
 #define ECU_RTD_BUZZ_TIME_MS 2000u
 #define ECU_RTD_TRIP_PULSE_MS 100u
 
@@ -51,7 +55,7 @@ typedef struct
     bool tsal;
     bool rtd_button;
     bool cascadia_ok;
-    bool brakelight;
+    bool brake_applied;
     ecu_fault_inputs_t faults;
 } ecu_rtd_inputs_t;
 
@@ -172,5 +176,8 @@ bool ecu_can_rx_fault_may_clear(bool fault_active,
                                 uint32_t hold_ms,
                                 uint32_t accepted_at_fault,
                                 uint32_t accepted_now);
+
+/* HV present, from the inverter bus voltage. Old or missing data means no. */
+bool ecu_hv_active(bool was_active, int16_t bus_0p1v, uint32_t age_ms);
 
 #endif /* __ECU_SAFETY_H_ */

@@ -173,6 +173,9 @@ void app_create()
 		&app.pack_current_calibration_runtime);
 
 	app.brakelight = false;
+	app.rtd_brake_applied = false;
+	app.bse_warning = false;
+	app.apps_warning = false;
 
 	app.coolant_pressure = 0.0;
 	app.coolant_flow = 0.0;

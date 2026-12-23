@@ -42,6 +42,9 @@
 #define ECU_CHAR_RESUME_MS              500u
 /* Continuous time over the limit before the hard trip latches. */
 #define ECU_CHAR_TRIP_TIME_MS           300u
+/* An over-current cut ends after this long with the current back below the
+ * back-off level. The pedal must still be released before torque returns. */
+#define ECU_CHAR_TRIP_CLEAR_MS          1500u
 /* Maximum age of the current sample used for nonzero torque. 0x681 is a
  * 10 Hz frame: three periods plus the measured 49 ms worst protected latency. */
 #define ECU_CHAR_MAX_MEASUREMENT_AGE_MS 400u
@@ -76,6 +79,7 @@ typedef struct
     ecu_char_fault_t fault_reason;
     bool sample_seen;
     bool fault_latched;
+    uint32_t fault_tick_ms;
 } ecu_char_limiter_t;
 
 typedef struct
@@ -100,7 +104,8 @@ typedef struct
 void ecu_char_limiter_init(ecu_char_limiter_t *lim);
 
 /* Call on every CAN-task monitor cycle. Only a new sample sequence moves the
- * dynamic limit. Returns true when the fault is latched (latched until reset). */
+ * dynamic limit. Returns true while the fault is active (over-current clears itself, see
+ * ECU_CHAR_TRIP_CLEAR_MS). */
 bool ecu_char_limiter_update(ecu_char_limiter_t *lim,
                              const ecu_char_monitor_input_t *in);
 

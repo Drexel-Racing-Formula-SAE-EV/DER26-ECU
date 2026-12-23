@@ -9,8 +9,8 @@ X  ECU reset needed"""
 import concurrent.futures as cf, subprocess, sys
 rig = sys.argv[1]; runs = int(sys.argv[2]) if len(sys.argv) > 2 else 200
 #         0    1-6     7-11   12-14 15-19  20-24  25-27 28-33   34-36 37-40
-expect = 'D' + 'DDDDDD' + 'DDLXD' + 'DRR' + 'DLDXX' + 'DDDRD' + 'DDD' + 'DDDDDD' + 'DDD' + 'XRLD' + \
-         'DDDDDD' + 'L' + 'DDDD' + 'AX'
+expect = 'D' + 'DDDDDD' + 'DDLLD' + 'DLR' + 'DLDLX' + 'DDDLD' + 'DDD' + 'DDDDDD' + 'DDD' + 'LRLD' + \
+         'DDDDDDD' + 'L' + 'DDDD' + 'AL'
 n = int(subprocess.run([rig], capture_output=True, text=True).stdout)
 assert n == len(expect), (n, len(expect))
 def one(i): return subprocess.run([rig, str(i)], capture_output=True, text=True, timeout=120)

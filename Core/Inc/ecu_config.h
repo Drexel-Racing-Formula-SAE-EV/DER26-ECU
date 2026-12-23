@@ -371,17 +371,29 @@
 #define ECU_IMD_FAIL_ACTIVE_HIGH      1
 #define ECU_MTR_FAULT_ACTIVE_HIGH     1
 #define ECU_MTR_OK_ACTIVE_LOW         1
-#define ECU_TSAL_ACTIVE_HIGH          1
 #define ECU_RTD_BUTTON_ACTIVE_LOW     1
 
 /* A fault input must read bad this many times in a row, so one noise spike on
  * the wiring does not count. The shutdown circuit itself does not wait for the
- * ECU. ASSERT is at 100 Hz, RTD_ASSERT (TSAL, MTR_OK) at 50 Hz. */
+ * ECU. ASSERT is at 100 Hz, RTD_ASSERT (HV present, MTR_OK) at 50 Hz. */
+/* The old TSAL board is gone, so "HV is on" comes from the CM200's measured bus
+ * voltage. 60S runs from 150 V (empty) to 252 V (full). */
+#define ECU_HV_ON_0P1V                1500
+#define ECU_HV_OFF_0P1V               1200
+#if ECU_WHEELS_UP_60S
+#define ECU_HV_MAX_AGE_MS 5000u
+#else
+#define ECU_HV_MAX_AGE_MS 2000u
+#endif
 #define ECU_DISCRETE_ASSERT_SAMPLES   10u
 #define ECU_RTD_ASSERT_SAMPLES        5u
 /* Any fault cuts torque at once. Ready-to-drive (and with it the AIRs) is lost
  * only when an AMS, CAN, CM200-feedback, APPS or BSE fault lasts this long. */
-#define ECU_RTD_FAULT_HOLD_MS         2000u
+#if ECU_WHEELS_UP_60S
+#define ECU_RTD_FAULT_HOLD_MS 5000u
+#else
+#define ECU_RTD_FAULT_HOLD_MS 2000u
+#endif
 /* Torque that was cut for this long with the pedal pressed stays off until the
  * pedal is released, so the motor never starts again by itself. */
 #define ECU_PEDAL_RELEASE_AFTER_MS    500u
@@ -406,6 +418,17 @@
  * onset, including one scheduler-period phase uncertainty. */
 #define ECU_APPS_IMPLAUSIBILITY_LIMIT_MS 90u
 #define ECU_BSE_IMPLAUSIBILITY_LIMIT_MS  90u
+#define ECU_RTD_BRAKE_MIN_PERCENT        30.0f
+/* 1: a brake sensor mismatch is only a logged warning and either sensor at
+ * ECU_RTD_BRAKE_MIN_PERCENT allows RTD. Both sensors dead is still a fault. */
+#ifndef ECU_BSE_MISMATCH_WARN_ONLY
+#define ECU_BSE_MISMATCH_WARN_ONLY       ECU_WHEELS_UP_60S
+#endif
+/* 1: a pedal sensor mismatch is only a logged warning and the sensor asking for
+ * less torque is always used. A sensor out of range is still a fault. */
+#ifndef ECU_APPS_MISMATCH_WARN_ONLY
+#define ECU_APPS_MISMATCH_WARN_ONLY      ECU_WHEELS_UP_60S
+#endif
 
 /* CM200 command contract from 0A-0163-04. */
 #define ECU_CM200_FORWARD_DIRECTION   1u
@@ -439,7 +462,11 @@
 #define ECU_CM200_POWER_ON_SOFT_FAULTS 0
 #endif
 #ifndef ECU_SDC_SOFT_FAULT_PERSIST_MS
+#if ECU_WHEELS_UP_60S
+#define ECU_SDC_SOFT_FAULT_PERSIST_MS 5000u
+#else
 #define ECU_SDC_SOFT_FAULT_PERSIST_MS 2000u
+#endif
 #endif
 #ifndef ECU_SDC_SOFT_FAULT_RECOVER_MS
 #define ECU_SDC_SOFT_FAULT_RECOVER_MS 100u

@@ -53,8 +53,24 @@ bool ecu_char_limiter_update(ecu_char_limiter_t *lim,
     }
     if(lim->fault_latched)
     {
+        const float allowed_a = ECU_CHAR_BACKOFF_FRACTION * in->current_limit_a;
+        const bool quiet = (in->committed_torque_nm == 0.0f) && in->measurement_valid &&
+            ((uint32_t)(in->now_ms - in->sample_tick_ms) <= ECU_CHAR_MAX_MEASUREMENT_AGE_MS) &&
+            (fabsf(in->measured_pack_current_a) < allowed_a);
         lim->torque_limit_nm = 0.0f;
-        return true;
+        if((lim->fault_reason != ECU_CHAR_FAULT_OVERCURRENT) || !quiet)
+        {
+            lim->fault_tick_ms = in->now_ms;
+            return true;
+        }
+        if((uint32_t)(in->now_ms - lim->fault_tick_ms) < ECU_CHAR_TRIP_CLEAR_MS)
+        {
+            return true;
+        }
+        lim->fault_latched = false;
+        lim->over_limit_ms = 0u;
+        lim->slow_over_limit_ms = 0u;
+        lim->last_torque_nm = 0.0f;
     }
 
     const bool torque_active = (in->committed_torque_nm != 0.0f);

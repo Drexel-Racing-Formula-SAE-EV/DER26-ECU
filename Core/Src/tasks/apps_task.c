@@ -92,7 +92,8 @@ static int pedal_percent(const poten_t *apps1, const poten_t *apps2)
 {
     /* Sensors that disagree: use the one that asks for less until the 90 ms are
      * over, so a wire that breaks high cannot start the motor. */
-    const bool split = fabsf(apps1->percent - apps2->percent) > (float)PLAUSIBILITY_THRESH;
+    const bool split = ECU_APPS_MISMATCH_WARN_ONLY ||
+        (fabsf(apps1->percent - apps2->percent) > (float)PLAUSIBILITY_THRESH);
     const float percent = 100.0f -
         (split ? fmaxf(apps1->percent, apps2->percent) : ((apps1->percent + apps2->percent) / 2.0f));
     const float dead = (float)ECU_PEDAL_DEADBAND_PERCENT;
@@ -150,10 +151,14 @@ void apps_task_fn(void *arg)
     int16_t slew_torque_0p1nm = 0;
     uint8_t disable_unlock_cycles = ECU_CM200_DISABLE_UNLOCK_CYCLES;
     ecu_elapsed_fault_timer_t plausibility_timer = {0};
+#if ECU_APPS_MISMATCH_WARN_ONLY
+    ecu_elapsed_fault_timer_t warning_timer = {0};
+#endif
     ecu_pedal_event_t last_cycle = {0};
     uint32_t last_entry = osKernelGetTickCount() - (1000u / APPS_FREQ);
     uint32_t cut_since = last_entry;
     bool pedal_release_needed = true;
+    uint32_t cm200_restarts = data->board.cm200.restart_count;
 
     for(;;)
     {
@@ -186,8 +191,15 @@ void apps_task_fn(void *arg)
             data->throttle = pedal_percent(apps1, apps2);
         }
         /* The averages catch up a few samples after a split ends. */
+#if ECU_APPS_MISMATCH_WARN_ONLY
+        data->pedal_unproven = !apps_range_ok;
+        data->apps_warning = ecu_elapsed_fault_timer_update(
+            &warning_timer, apps_split, entry, ECU_APPS_IMPLAUSIBILITY_LIMIT_MS);
+        apps_split = false;
+#else
         data->pedal_unproven = !apps_range_ok || apps_split ||
             (fabsf(apps1->percent - apps2->percent) > (float)PLAUSIBILITY_THRESH);
+#endif
         /* Unreadable, out of range or split: 90 ms, then a fault that cuts
          * torque. A bad sample never moves the throttle; the last good value
          * stands until then. */
@@ -225,6 +237,12 @@ void apps_task_fn(void *arg)
         else if((uint32_t)(entry - cut_since) >= ECU_PEDAL_RELEASE_AFTER_MS)
         {
             pedal_release_needed = true;
+        }
+        /* The CM200 restarted: no torque until the pedal has been released. */
+        if(data->board.cm200.restart_count != cm200_restarts)
+        {
+            cm200_restarts = data->board.cm200.restart_count;
+            pedal_release_needed = (data->throttle >= BPPC_APPS_L_THRESH) || data->pedal_unproven;
         }
         const bool torque_allowed = torque_ok && !pedal_release_needed;
         canbus_tx_request_t tx_request;
