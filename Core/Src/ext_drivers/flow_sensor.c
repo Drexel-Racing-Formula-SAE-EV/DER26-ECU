@@ -7,6 +7,7 @@
  */
 
 #include "ext_drivers/flow_sensor.h"
+#include "ecu_config.h"
 
 void flow_sensor_init(flow_sensor_t *dev, uint32_t clock_freq, TIM_HandleTypeDef *htim, TIM_TypeDef *tim, HAL_TIM_ActiveChannel high_channel, HAL_TIM_ActiveChannel total_channel)
 {
@@ -28,9 +29,11 @@ void flow_sensor_init(flow_sensor_t *dev, uint32_t clock_freq, TIM_HandleTypeDef
 	dev->valid = false;
 	dev->stale = true;
 	dev->ret = 0;
+#if ECU_COOLANT_FLOW_SENSOR_REQUIRED
 	if(HAL_TIM_Base_Start(htim) != HAL_OK) dev->ret = -1;
 	if(HAL_TIM_IC_Start_IT(htim, total_channel) != HAL_OK) dev->ret = -1;
 	if(HAL_TIM_IC_Start(htim, high_channel) != HAL_OK) dev->ret = -1;
+#endif  /* Not fitted: the pin floats, so its capture interrupt stays off. */
 }
 
 int flow_sensor_read(flow_sensor_t *dev)

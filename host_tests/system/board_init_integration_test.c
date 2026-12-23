@@ -1,5 +1,6 @@
 #include "support/fake_hal.h"
 #include "board.h"
+#include "ecu_config.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -67,6 +68,7 @@ static void test_board_init_wires_every_device(void)
     EXPECT_EQ_U32(board.cool_flow.high_channel, TIM_CHANNEL_2);
     EXPECT_EQ_U32(board.cool_flow.total_channel, TIM_CHANNEL_1);
     EXPECT_TRUE(board.cool_flow.stale);
+    EXPECT_EQ_U32(host_hal.tim_ic_it_calls, ECU_COOLANT_FLOW_SENSOR_REQUIRED ? 1u : 0u);
 
     EXPECT_TRUE(board.cool_temp1.hadc == &adc3);
     EXPECT_TRUE(board.cool_temp2.hadc == &adc3);

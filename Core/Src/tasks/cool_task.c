@@ -77,13 +77,16 @@ void cool_task_fn(void *arg)
     monitor.ignored_reasons |= ECU_COOLING_FLOW_SENSOR_REASONS;
 #endif
 
+#if ECU_COOLANT_TEMP_PRESSURE_SENSORS_INSTALLED
     uint8_t adc_failures = 0u;
+#endif
     for(;;)
     {
         const uint32_t entry = osKernelGetTickCount();
         data->cool_heartbeat_tick = entry;
 
         ecu_cooling_sample_t sample = {0};
+#if ECU_COOLANT_TEMP_PRESSURE_SENSORS_INSTALLED
         bool adc_ok = false;
         if(osMutexAcquire(data->board.stm32f767.adc3_mutex,
                           ADC3_MUTEX_TIMEOUT_MS) == osOK)
@@ -125,14 +128,8 @@ void cool_task_fn(void *arg)
             sample.temp_in_valid = false;
             sample.temp_out_valid = false;
         }
-
-#if !ECU_COOLANT_TEMP_PRESSURE_SENSORS_INSTALLED
-        /* Uninstalled inputs float; never let them drive over-temperature,
-         * temperature-delta or over-pressure decisions. */
-        sample.temp_in_valid = false;
-        sample.temp_out_valid = false;
-        sample.pressure_valid = false;
-#endif
+#endif  /* Not fitted: not read. The sample stays zero and invalid, so it never
+         * drives over-temperature, temperature-delta or over-pressure. */
         taskENTER_CRITICAL();
         /* Capture ISR stamps HAL_GetTick(); compare on the same clock. */
         flow_sensor_update_stale(flow, HAL_GetTick(), COOLANT_FLOW_STALE_TIMEOUT_MS);

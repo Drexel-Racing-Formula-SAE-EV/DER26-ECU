@@ -341,7 +341,8 @@ int main(int argc, char **argv)
     /* The driver: brake, press RTD, wait for it, release the brake, press the
      * pedal. Tries again every 4 s while it is not armed. */
     
-    if(app.rtd_mode != RTD_ENABLED && (armed_at == 0 || G.rearm)) { armed_at = 0; if(T >= try_at) { const uint32_t k = T - try_at; brake_pct = 40; rtd_button = k >= 500u && k < 900u; if(k == 500u) tries++;
+    if(app.rtd_mode != RTD_ENABLED && (armed_at == 0 || G.rearm)) { armed_at = 0; if(T >= try_at) { const uint32_t k = T - try_at; brake_pct = 40; rtd_button = (k >= 500u && k < 900u) || (k >= 300u && k < 335u); if(k == 500u) tries++;   /* a noise spike, then the real press */
+        rule("ready-to-drive started by a 35 ms button spike", k < 500u && app.rtd_mode == RTD_BUZZING);
         throttle_pct = G.pedal_down ? 40 : 0; if(G.blip_arming && tries == 1 && k >= 1500u && k < 1520u) F.cm_odd = true; else if(G.blip_arming) F.cm_odd = false;
         if(k >= 4000u) try_at = T + 1u; } else { brake_pct = 0; throttle_pct = 0; } }
     else if(app.rtd_mode == RTD_ENABLED) { if(!armed_at) armed_at = T; rtd_button = false; try_at = T + 3000u; if(T == armed_at + 1000u) brake_pct = 0;
