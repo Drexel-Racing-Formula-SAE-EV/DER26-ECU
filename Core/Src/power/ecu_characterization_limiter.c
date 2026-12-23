@@ -4,7 +4,7 @@
 #include <math.h>
 #include <string.h>
 
-static void latch(ecu_char_limiter_t *lim, ecu_char_fault_t reason)
+static void latch(ecu_char_limiter_t *lim, ecu_char_fault_t reason, uint32_t now_ms)
 {
     if(!lim->fault_latched)
     {
@@ -15,6 +15,7 @@ static void latch(ecu_char_limiter_t *lim, ecu_char_fault_t reason)
         }
     }
     lim->fault_latched = true;
+    lim->fault_tick_ms = now_ms;
     lim->torque_limit_nm = 0.0f;
 }
 
@@ -48,15 +49,20 @@ bool ecu_char_limiter_update(ecu_char_limiter_t *lim,
     if(in == NULL || !isfinite(in->ceiling_nm) || (in->ceiling_nm < 0.0f) ||
        !isfinite(in->committed_torque_nm))
     {
-        latch(lim, ECU_CHAR_FAULT_INPUT_INVALID);
+        latch(lim, ECU_CHAR_FAULT_INPUT_INVALID, in ? in->now_ms : 0u);
         return true;
     }
     if(lim->fault_latched)
     {
-        const float allowed_a = ECU_CHAR_BACKOFF_FRACTION * in->current_limit_a;
+        const float eff_a = ecu_char_effective_limit_a(in->current_limit_a, in->dcl_a);
+        const float allowed_a = ECU_CHAR_BACKOFF_FRACTION *
+            ((in->authority_valid && in->discharge_authorized && (eff_a > 0.0f)) ? eff_a : in->current_limit_a);
+        const bool fast_high = in->fast_valid &&
+            ((uint32_t)(in->now_ms - in->fast_tick_ms) <= ECU_CHAR_MAX_FAST_AGE_MS) &&
+            !(fabsf(in->fast_current_a) < allowed_a);
         const bool quiet = (in->committed_torque_nm == 0.0f) && in->measurement_valid &&
             ((uint32_t)(in->now_ms - in->sample_tick_ms) <= ECU_CHAR_MAX_MEASUREMENT_AGE_MS) &&
-            (fabsf(in->measured_pack_current_a) < allowed_a);
+            (fabsf(in->measured_pack_current_a) < allowed_a) && !fast_high;
         lim->torque_limit_nm = 0.0f;
         if((lim->fault_reason != ECU_CHAR_FAULT_OVERCURRENT) || !quiet)
         {
@@ -143,7 +149,7 @@ bool ecu_char_limiter_update(ecu_char_limiter_t *lim,
             lim->last_measured_a = in->measured_pack_current_a;
             lim->last_sample_tick_ms = in->sample_tick_ms;
             lim->over_limit_ms = ECU_CHAR_TRIP_TIME_MS;
-            latch(lim, ECU_CHAR_FAULT_OVERCURRENT);
+            latch(lim, ECU_CHAR_FAULT_OVERCURRENT, in->now_ms);
             return true;
         }
     }
@@ -173,7 +179,7 @@ bool ecu_char_limiter_update(ecu_char_limiter_t *lim,
         lim->over_limit_ms += period_ms;
         if(lim->over_limit_ms >= ECU_CHAR_TRIP_TIME_MS)
         {
-            latch(lim, ECU_CHAR_FAULT_OVERCURRENT);
+            latch(lim, ECU_CHAR_FAULT_OVERCURRENT, in->now_ms);
             return true;
         }
         /* Start from the torque being applied, not the headroom above it. */
