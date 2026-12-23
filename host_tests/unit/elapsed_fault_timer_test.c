@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "ext_drivers/elapsed_fault_timer.h"
+#include "logic/faults/elapsed_fault_timer.h"
 
 #define CHECK(condition) do { \
     if(!(condition)) { \

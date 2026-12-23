@@ -1,6 +1,6 @@
 #include "support/fake_hal.h"
-#include "board.h"
-#include "ecu_config.h"
+#include "app/board.h"
+#include "config/ecu_config.h"
 
 #include <stdint.h>
 #include <stdio.h>

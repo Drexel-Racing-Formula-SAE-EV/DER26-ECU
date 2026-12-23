@@ -1,15 +1,15 @@
 /* Replay an AMS mailbox capture through the production ECU CAN decoder. */
-#include "ext_drivers/ams.h"
-#include "ext_drivers/cm200.h"
-#include "ext_drivers/ecu_safety.h"
-#include "power/ecu_pack_current_calibration.h"
-#include "power/ecu_current_residual_monitor.h"
+#include "drivers/ams_link/ams.h"
+#include "drivers/cm200.h"
+#include "logic/faults/ecu_safety.h"
+#include "logic/torque/ecu_pack_current_calibration.h"
+#include "logic/torque/ecu_current_residual_monitor.h"
 
 #include <assert.h>
 #include <stdio.h>
 
 #if defined(DER26_STM32_SIL)
-#include "ecu_config.h"
+#include "config/ecu_config.h"
 #include "mailbox.h"
 _Static_assert(ECU_OUTPUTS_INHIBITED, "SIL requires an inhibited ECU profile");
 #endif

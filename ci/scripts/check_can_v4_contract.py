@@ -31,15 +31,15 @@ def macro(text: str, name: str) -> int:
     except ValueError as exc:
         raise SystemExit(f"FAIL macro {name} is not a literal integer: {m.group(1)}") from exc
 
-app = read("Core/Inc/app.h")
-ams = read("Core/Inc/ext_drivers/ams.h")
-power = read("Core/Inc/ext_drivers/ams_power_consumer.h")
-can_h = read("Core/Inc/ext_drivers/canbus.h")
-can_c = read("Core/Src/ext_drivers/canbus.c")
-can_task = read("Core/Src/tasks/canbus_task.c")
-isr = read("Core/Src/stm32f7xx_it.c")
-logger = read("Core/Src/ext_drivers/ecu_data_logger.c")
-cli = read("Core/Src/tasks/cli_task.c")
+app = read("app/app.h")
+ams = read("drivers/ams_link/ams.h")
+power = read("drivers/ams_link/ams_power_consumer.h")
+can_h = read("drivers/canbus.h")
+can_c = read("drivers/canbus.c")
+can_task = read("app/tasks/canbus_task.c")
+isr = read("board/Core/Src/stm32f7xx_it.c")
+logger = read("app/logging/ecu_data_logger.c")
+cli = read("app/tasks/cli_task.c")
 
 if '#define DER26_CAN_CONTRACT_NAME "DER26-CAN-V4"' not in app:
     raise SystemExit("FAIL ECU banner/contract name is not DER26-CAN-V4")
@@ -71,7 +71,7 @@ if macro(power, "DER26_POWER_BINDINGS_ID") != 0x68A:
     raise SystemExit("FAIL bindings ID must be 0x68A")
 if macro(ams, "AMS_COMPACT_STATUS_TIMEOUT_MS") > 1000:
     raise SystemExit("FAIL ECU 0x680 heartbeat timeout exceeds the 1000-ms AMS contract")
-if "> AMS_COMPACT_STATUS_TIMEOUT_MS" not in read("Core/Src/ext_drivers/ams.c"):
+if "> AMS_COMPACT_STATUS_TIMEOUT_MS" not in read("drivers/ams_link/ams.c"):
     raise SystemExit("FAIL ECU compact staleness does not use AMS_COMPACT_STATUS_TIMEOUT_MS")
 if macro(ams, "AMS_ECU_CURRENT_DIAG_CANBUS_ID") != 0x68B:
     raise SystemExit("FAIL current diagnostic/advisory ID must be 0x68B")

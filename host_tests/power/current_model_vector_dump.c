@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "power/ecu_pack_current_model.h"
+#include "logic/torque/ecu_pack_current_model.h"
 
 static void add_transition(ecu_pack_current_calibration_t *cal,
                            ecu_transition_profile_t profile,

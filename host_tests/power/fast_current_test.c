@@ -1,7 +1,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include "ext_drivers/ams.h"
+#include "drivers/ams_link/ams.h"
 /* 0x68C decodes, and never keeps a silent AMS alive. */
 int main(void){
   ams_t d; memset(&d,0,sizeof d); ams_init(&d);

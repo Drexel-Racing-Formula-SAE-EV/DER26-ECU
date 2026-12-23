@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="${1:-.}"
-APPS="$ROOT/Core/Src/tasks/apps_task.c"
-CAN="$ROOT/Core/Src/tasks/canbus_task.c"
-ERROR_TASK="$ROOT/Core/Src/tasks/error_task.c"
+APPS="$ROOT/app/tasks/apps_task.c"
+CAN="$ROOT/app/tasks/canbus_task.c"
+ERROR_TASK="$ROOT/app/tasks/error_task.c"
 
 grep -q 'data->hard_fault || data->current_model_residual_fault' "$APPS"
 grep -q 'data->hard_fault || data->current_model_residual_fault' "$CAN"

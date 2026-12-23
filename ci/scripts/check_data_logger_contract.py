@@ -7,17 +7,17 @@ import re
 import sys
 
 root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
-logger = (root / "Core/Src/ext_drivers/ecu_data_logger.c").read_text()
-logger_h = (root / "Core/Inc/ext_drivers/ecu_data_logger.h").read_text()
-app_h = (root / "Core/Inc/app.h").read_text()
-app_c = (root / "Core/Src/app.c").read_text()
-irq = (root / "Core/Src/stm32f7xx_it.c").read_text()
-canbus = (root / "Core/Src/ext_drivers/canbus.c").read_text()
-cli = (root / "Core/Src/tasks/cli_task.c").read_text()
-sd = (root / "Core/Src/ext_drivers/sdcard_service.c").read_text()
-ams = (root / "Core/Src/ext_drivers/ams.c").read_text()
-ams_h = (root / "Core/Inc/ext_drivers/ams.h").read_text()
-ffconf = (root / "FATFS/Target/ffconf.h").read_text()
+logger = (root / "app/logging/ecu_data_logger.c").read_text()
+logger_h = (root / "app/logging/ecu_data_logger.h").read_text()
+app_h = (root / "app/app.h").read_text()
+app_c = (root / "app/app.c").read_text()
+irq = (root / "board/Core/Src/stm32f7xx_it.c").read_text()
+canbus = (root / "drivers/canbus.c").read_text()
+cli = (root / "app/tasks/cli_task.c").read_text()
+sd = (root / "drivers/storage/sdcard_service.c").read_text()
+ams = (root / "drivers/ams_link/ams.c").read_text()
+ams_h = (root / "drivers/ams_link/ams.h").read_text()
+ffconf = (root / "board/FATFS/Target/ffconf.h").read_text()
 errors: list[str] = []
 
 

@@ -3,9 +3,9 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include "ecu_pedal_event.h"
-#include "ext_drivers/ecu_safety.h"
-#include "ext_drivers/poten.h"
+#include "logic/pedals/ecu_pedal_event.h"
+#include "logic/faults/ecu_safety.h"
+#include "drivers/sensors/poten.h"
 static unsigned fails;
 #define CHECK(c) do { if(!(c)) { fails++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while(0)
 typedef struct { double first, settled; unsigned commands; } delay_t;

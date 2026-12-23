@@ -3,7 +3,7 @@
 #include <math.h>
 #include <stdio.h>
 
-#include "power/ecu_characterization_limiter.h"
+#include "logic/torque/ecu_characterization_limiter.h"
 
 #define CEIL 150.0f
 #define ILIM 50.0f

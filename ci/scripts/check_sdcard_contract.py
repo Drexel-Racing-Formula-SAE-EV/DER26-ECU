@@ -4,11 +4,11 @@ import re
 import sys
 
 root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
-main_c = (root / "Core/Src/main.c").read_text()
-ioc = (root / "DER26-ECU.ioc").read_text()
-spi = (root / "FATFS/Target/user_diskio_spi.c").read_text()
-ffconf = (root / "FATFS/Target/ffconf.h").read_text()
-service = (root / "Core/Src/ext_drivers/sdcard_service.c").read_text()
+main_c = (root / "board/Core/Src/main.c").read_text()
+ioc = (root / "board/DER26-ECU.ioc").read_text()
+spi = (root / "board/FATFS/Target/user_diskio_spi.c").read_text()
+ffconf = (root / "board/FATFS/Target/ffconf.h").read_text()
+service = (root / "drivers/storage/sdcard_service.c").read_text()
 errors = []
 
 def require(text, pattern, label, regex=False):

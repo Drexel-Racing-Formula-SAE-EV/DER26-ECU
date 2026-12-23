@@ -6,10 +6,10 @@
  * timing; it stress-tests the safety logic that gates RTD and CM200 torque.
  */
 
-#include "ext_drivers/ams.h"
-#include "ext_drivers/cm200.h"
-#include "ext_drivers/ecu_safety.h"
-#include "ecu_config.h"
+#include "drivers/ams_link/ams.h"
+#include "drivers/cm200.h"
+#include "logic/faults/ecu_safety.h"
+#include "config/ecu_config.h"
 
 #include <stdbool.h>
 #include <stdint.h>

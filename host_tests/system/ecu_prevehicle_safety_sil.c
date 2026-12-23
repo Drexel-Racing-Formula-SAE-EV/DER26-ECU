@@ -6,7 +6,7 @@
  * malformed frames, stale data, sequence discontinuities and tick wrap may
  * never manufacture or preserve torque authority.
  */
-#include "ext_drivers/ams.h"
+#include "drivers/ams_link/ams.h"
 
 #include <limits.h>
 #include <stdbool.h>

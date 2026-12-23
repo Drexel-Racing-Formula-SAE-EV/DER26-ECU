@@ -1,0 +1,9 @@
+# file -> include that breaks the layer rules. Only remove lines, never add them.
+board/FATFS/App/fatfs.c -> app/app.h
+board/Core/Src/freertos.c -> app/app.h
+board/Core/Src/main.c -> app/app.h
+board/Core/Src/stm32f7xx_it.c -> app/app.h
+board/Core/Src/stm32f7xx_it.c -> app/logging/ecu_data_logger.h
+board/Core/Src/stm32f7xx_it.c -> app/update/ecu_ams_link.h
+board/stm32f767.c -> drivers/canbus.h
+drivers/canbus.h -> logic/torque/ecu_torque_clamp.h

@@ -5,11 +5,11 @@ import sys
 
 root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
 checks = [
-    (root / "Core/Src/stm32f7xx_it.c", [
+    (root / "board/Core/Src/stm32f7xx_it.c", [
         "NMI_Handler", "HardFault_Handler", "MemManage_Handler",
         "BusFault_Handler", "UsageFault_Handler"
     ]),
-    (root / "Core/Src/main.c", ["Error_Handler"]),
+    (root / "board/Core/Src/main.c", ["Error_Handler"]),
 ]
 errors = []
 
@@ -18,10 +18,10 @@ errors = []
 # electrically verified no-valid-PWM/full-speed fallback without relying on
 # the scheduler or HAL.  Keep this as a source gate because host tests do not
 # model STM32 timer/GPIO register side effects.
-app_text = (root / "Core/Src/app.c").read_text()
+app_text = (root / "app/app.c").read_text()
 m = re.search(r"void\s+ecu_force_safe_outputs\s*\([^)]*\)\s*\{", app_text)
 if not m:
-    errors.append("Core/Src/app.c: missing ecu_force_safe_outputs")
+    errors.append("app/app.c: missing ecu_force_safe_outputs")
 else:
     start = m.end()
     next_fn = re.search(r"\nvoid\s+[A-Za-z_]\w*\s*\(", app_text[start:])
@@ -41,21 +41,21 @@ else:
     }
     for label, token in required.items():
         if token not in body:
-            errors.append(f"Core/Src/app.c: ecu_force_safe_outputs missing {label}")
+            errors.append(f"app/app.c: ecu_force_safe_outputs missing {label}")
 
 # Compile-time inhibited images must also fail low at the final hardware
 # writer, not only at callers in the error/CAN policy tasks.
 for setter in ("set_ecu_ok", "set_cascadia_enable", "set_cascadia_on"):
     m = re.search(rf"void\s+{setter}\s*\([^)]*\)\s*\{{", app_text)
     if not m:
-        errors.append(f"Core/Src/app.c: missing {setter}")
+        errors.append(f"app/app.c: missing {setter}")
         continue
     start = m.end()
     next_fn = re.search(r"\nvoid\s+[A-Za-z_]\w*\s*\(", app_text[start:])
     end = start + (next_fn.start() if next_fn else len(app_text[start:]))
     body = app_text[start:end]
     if "#if ECU_OUTPUTS_INHIBITED" not in body or "state = false;" not in body:
-        errors.append(f"Core/Src/app.c:{setter} lacks final compile-time fail-low interlock")
+        errors.append(f"app/app.c:{setter} lacks final compile-time fail-low interlock")
 
 for path, names in checks:
     text = path.read_text()

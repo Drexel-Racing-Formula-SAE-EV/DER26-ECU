@@ -1,7 +1,7 @@
 #include <assert.h>
 #include <stdio.h>
 
-#include "power/ecu_current_residual_monitor.h"
+#include "logic/torque/ecu_current_residual_monitor.h"
 
 static bool push_new(ecu_current_residual_monitor_t *monitor,
                      ecu_current_residual_input_t *input,

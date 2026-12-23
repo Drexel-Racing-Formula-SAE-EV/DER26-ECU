@@ -4,18 +4,18 @@ This is a standalone ECU firmware repository, not a vehicle monorepo.
 
 ```text
 .
-├── Core/                  project application/generated STM32 source
-├── Drivers/               STM32 HAL/CMSIS vendor code
-├── Middlewares/           FreeRTOS/vendor middleware
-├── FATFS/                 FatFs integration
-├── host_tests/            host verification harness
-├── ci/                    source-contract and target-build CI
-├── Tools/                 offline analysis utilities
-├── docs/                  maintained engineering documentation
-├── .github/workflows/     GitHub Actions CI
-├── DER26-ECU.ioc          CubeMX project configuration
-├── .project/.cproject     STM32CubeIDE project metadata
-└── STM32F767ZITX_*.ld     target linker scripts
+├── app/ logic/ drivers/ config/   project code, one folder per layer
+├── shared/                        files kept identical in DER26-AMS
+├── board/                         CubeIDE and CubeMX project, startup, linker scripts
+│   ├── Core/                      CubeMX-generated source
+│   ├── Drivers/                   STM32 HAL/CMSIS vendor code
+│   ├── Middlewares/               FreeRTOS and FatFs
+│   └── FATFS/                     FatFs integration
+├── host_tests/                    host verification harness
+├── ci/                            source-contract and target-build CI
+├── Tools/                         offline analysis and flashing tools
+├── docs/                          maintained engineering documentation
+└── .github/workflows/             GitHub Actions CI
 ```
 
 ## Kept intentionally

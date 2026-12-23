@@ -3,8 +3,8 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include "ecu_config.h"
-#include "ext_drivers/ecu_safety.h"
+#include "config/ecu_config.h"
+#include "logic/faults/ecu_safety.h"
 
 typedef enum { AMS, CANRX, CM200, APPS, BSE, BPPC, IMD, BMS, BSPD, HARD, CM200_LATCH } kind_t;
 
