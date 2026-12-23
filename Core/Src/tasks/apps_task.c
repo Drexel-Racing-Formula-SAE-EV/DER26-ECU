@@ -1,6 +1,7 @@
 /**
  * @file apps_task.c
- * @author Cole Bardin (cab572@drexel.edu)
+ * @author Mahad Faisal* (current implementation, 2026)
+ * @note First version by Cole Bardin (cab572@drexel.edu)
  * @brief APPS acquisition and 100 Hz torque-candidate generation.
  *
  * The APPS task performs the bounded model/search work and publishes a

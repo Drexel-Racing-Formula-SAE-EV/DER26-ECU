@@ -1,6 +1,7 @@
 /**
 * @file bse_task.c
-* @author Cole Bardin (cab572@drexel.edu)
+* @author Mahad Faisal* (current implementation, 2026)
+* @note First version by Cole Bardin (cab572@drexel.edu)
 * @brief
 * @version 0.1
 * @date 2023-8-15

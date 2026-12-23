@@ -2,7 +2,8 @@
  * flow_sensor.c
  *
  *  Created on: Mar 26, 2024
- *      Author: cole
+ *      Author: Mahad Faisal* (current implementation, 2026)
+ *      First version by: Cole Bardin
  */
 
 #include "ext_drivers/flow_sensor.h"

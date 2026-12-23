@@ -1,6 +1,7 @@
 /**
  * @file canbus_task.c
- * @author Cole Bardin (cab572@drexel.edu)
+ * @author Mahad Faisal* (current implementation, 2026)
+ * @note First version by Cole Bardin (cab572@drexel.edu)
  * @brief Final CM200 mailbox commit and CAN receive/transmit service.
  */
 

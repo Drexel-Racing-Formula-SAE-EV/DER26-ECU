@@ -2,7 +2,8 @@
  * mpu6050.c
  *
  *  Created on: Feb 19, 2024
- *      Author: Cole Bardin & Azmain Yousuf
+ *      Author: Mahad Faisal* (2026 changes)
+ *      First version by: Cole Bardin & Azmain Yousuf
  */
 
 #include "ext_drivers/mpu6050.h"
