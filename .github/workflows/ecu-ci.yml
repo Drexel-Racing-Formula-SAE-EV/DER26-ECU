@@ -23,7 +23,7 @@ jobs:
           RIG_BUILD: ${{ matrix.profile }}
         run: |
           cd ECU/host_tests
-          make CC=gcc fault-rig
+          env -u RIG_BUILD make CC=gcc fault-rig
           export RIG_CM_RESTART_MS=0
           RIG_BRAKE_CASE=split build/ecu_rig_drive 0 trace > /tmp/split
           RIG_BRAKE_CASE=dead build/ecu_rig_drive 0 trace > /tmp/dead
