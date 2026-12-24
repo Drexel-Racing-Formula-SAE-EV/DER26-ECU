@@ -917,6 +917,42 @@ bool ams_fast_current_fresh(const ams_t *dev, uint32_t now_ms, uint32_t max_age_
         ((uint32_t)(now_ms - dev->last_fast_current_rx_tick) <= max_age_ms);
 }
 
+ams_cell_info_t ams_cell_info(const ams_t *dev, uint32_t now_ms)
+{
+    ams_cell_info_t info = { -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+
+    if((dev == NULL) || (dev->cell_info_rx_count == 0u) ||
+       ((uint32_t)(now_ms - dev->last_cell_info_rx_tick) >
+        AMS_CELL_INFO_TIMEOUT_MS))
+    {
+        return info;
+    }
+
+    const uint8_t *d = dev->cell_info;
+    if(bit_is_set(d[0], 0u))
+    {
+        info.chip_resets = d[2];
+        info.chain_restarts = d[3];
+    }
+    if(bit_is_set(d[0], 1u))
+    {
+        info.parallel_warning = bit_is_set(d[0], 2u) ? 1 : 0;
+        if((info.parallel_warning == 1) && (d[7] != 0xFFu))
+        {
+            info.parallel_segment = (int8_t)(d[7] >> 4u);
+            info.parallel_cell = (int8_t)(d[7] & 0x0Fu);
+        }
+    }
+    if(bit_is_set(d[0], 3u) && (u16_be(&d[4]) <= 1000u))
+    {
+        info.weak_charge_0p1pct = s16_be(&d[4]);
+        info.weak_segment = (int8_t)(d[6] >> 4u);
+        info.weak_cell = (int8_t)(d[6] & 0x0Fu);
+        info.weak_held = bit_is_set(d[0], 4u) ? 1 : 0;
+    }
+    return info;
+}
+
 bool ams_is_known_can_id(uint32_t std_id)
 {
     return ((std_id == AMS_TELEM_CANBUS_ID) ||
@@ -927,6 +963,7 @@ bool ams_is_known_can_id(uint32_t std_id)
             (std_id == AMS_ECU_HEALTH_CANBUS_ID) ||
             (std_id == AMS_ECU_CURRENT_DIAG_CANBUS_ID) ||
             (std_id == AMS_ECU_FAST_CURRENT_CANBUS_ID) ||
+            (std_id == AMS_ECU_CELL_INFO_CANBUS_ID) ||
             ams_is_logger_can_id(std_id) ||
             (std_id == DER26_POWER_DCL_ID) ||
             (std_id == DER26_POWER_CCL_ID) ||
@@ -999,6 +1036,15 @@ bool ams_parse_can_frame(ams_t *dev, uint32_t std_id, bool is_standard, uint8_t 
         dev->fast_current_sequence = data[3];
         dev->fast_current_rx_count++;
         dev->last_fast_current_rx_tick = now_ms;
+        return true;
+    }
+
+    if(std_id == AMS_ECU_CELL_INFO_CANBUS_ID)
+    {
+        /* No mark_rx(): information only. */
+        memcpy(dev->cell_info, data, sizeof(dev->cell_info));
+        dev->cell_info_rx_count++;
+        dev->last_cell_info_rx_tick = now_ms;
         return true;
     }
 

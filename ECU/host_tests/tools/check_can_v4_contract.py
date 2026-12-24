@@ -78,6 +78,9 @@ if macro(ams, "AMS_ECU_CURRENT_DIAG_CANBUS_ID") != 0x68B:
 if macro(ams, "AMS_ECU_FAST_CURRENT_CANBUS_ID") != 0x68C:
     raise SystemExit("FAIL fast current ID must be 0x68C")
 
+if macro(ams, "AMS_ECU_CELL_INFO_CANBUS_ID") != 0x6C1:
+    raise SystemExit("FAIL cell information ID must be 0x6C1")
+
 if macro(ams, "AMS_LOGGER_CAN_ID_FIRST") < 0x690:
     raise SystemExit("FAIL detail logger range numerically outranks protected traffic")
 if macro(ams, "AMS_TELEM_CANBUS_ID") != 0x6B1:

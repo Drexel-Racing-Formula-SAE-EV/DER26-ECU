@@ -36,6 +36,7 @@
 #define AMS_ECU_HEALTH_CANBUS_ID 0x683u
 #define AMS_ECU_CURRENT_DIAG_CANBUS_ID 0x68Bu
 #define AMS_ECU_FAST_CURRENT_CANBUS_ID 0x68Cu
+#define AMS_ECU_CELL_INFO_CANBUS_ID 0x6C1u
 #define AMS_ECU_COMPACT_PROTOCOL_VERSION 1u
 
 /* Passive AMS diagnostic/logger range. These frames are recorded and decoded
@@ -155,6 +156,23 @@ typedef struct
     bool valid;
 } ams_estimator_status_t;
 
+/* 0x6C1 values for the command line and the log only. -1 means not known: an
+ * AMS that does not send the frame, a frame older than
+ * AMS_CELL_INFO_TIMEOUT_MS, or a value the AMS marked not valid. */
+#define AMS_CELL_INFO_TIMEOUT_MS 3000u
+typedef struct
+{
+    int16_t chip_resets;
+    int16_t chain_restarts;
+    int16_t weak_charge_0p1pct;
+    int8_t weak_segment;        /* From 0. */
+    int8_t weak_cell;
+    int8_t weak_held;           /* 1: measured at an earlier rest. */
+    int8_t parallel_warning;
+    int8_t parallel_segment;
+    int8_t parallel_cell;
+} ams_cell_info_t;
+
 typedef struct
 {
     uint16_t state;
@@ -248,6 +266,12 @@ typedef struct
     uint8_t fast_current_sequence;
     uint32_t fast_current_rx_count;
     uint32_t last_fast_current_rx_tick;
+
+    /* 0x6C1, 1 Hz, information only. Read it through ams_cell_info(). It must
+     * never refresh AMS liveness. */
+    uint8_t cell_info[AMS_FRAME_DLC];
+    uint32_t cell_info_rx_count;
+    uint32_t last_cell_info_rx_tick;
 
     /* Advisory 0x68B canonical pack-current source diagnostics. Source ID is
      * never used to select a different torque model or grant authority. */
@@ -361,6 +385,7 @@ bool ams_parse_can_frame(ams_t *dev, uint32_t std_id, bool is_standard, uint8_t 
 #define AMS_SEQUENCE_STUCK_COUNT 5u
 bool ams_slow_current_fresh(const ams_t *dev, uint32_t now_ms, uint32_t max_age_ms);
 bool ams_fast_current_fresh(const ams_t *dev, uint32_t now_ms, uint32_t max_age_ms);
+ams_cell_info_t ams_cell_info(const ams_t *dev, uint32_t now_ms);
 bool ams_is_known_can_id(uint32_t std_id);
 bool ams_is_logger_can_id(uint32_t std_id);
 void ams_invalidate_can_frame(ams_t *dev, uint32_t std_id);

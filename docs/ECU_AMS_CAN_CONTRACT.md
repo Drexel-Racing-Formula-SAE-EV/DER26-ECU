@@ -121,6 +121,25 @@ not required by the live V4 filters.
 
 `0x6B4` is passive experiment/diagnostic data only. Byte 0 identifies the active estimator; byte 1 carries RAW/AVG8/IIR validity and selected live estimator source; bytes 2-3 are signed AVG8-minus-RAW mV; bytes 4-5 are signed IIR-minus-RAW mV; bytes 6-7 carry the low 16 bits of the source measurement sequence. The ECU may log/decode this frame but it must not use it in `ams_allows_torque()` or any battery-authority decision.
 
+### `0x6C1` cell information
+
+Sent once a second. `ams` shows it and the SD log keeps it. Nothing may act on
+it, and it does not count as a sign that the AMS is alive.
+
+| Byte | Meaning |
+|---:|---|
+| 0 | bit 0: bytes 2-3 valid, 1: parallel check has a result, 2: parallel warning, 3: weakest cell valid, 4: weakest cell held from the last rest |
+| 1 | sequence |
+| 2 | cell-chip resets the AMS recognised, stops at 254 |
+| 3 | times the AMS restarted the cell chain, stops at 254 |
+| 4-5 | weakest cell charge, 0.1 %, big-endian |
+| 6 | weakest cell: segment in the high four bits, cell in the low four, from 0 |
+| 7 | first cell behind the parallel warning, same format |
+
+Values that are not valid are sent as `0xFF`. An AMS older than this frame never
+sends it. The ECU then shows "not sent" and logs -1, and also logs -1 once the
+last frame is 3 s old. DER26-AMS holds the full description.
+
 The same authority exclusion applies to `0x6B5..0x6C0`. ECU accepts these IDs
 only for the bounded raw SD ring and offline decoder; no live AMS torque or
 safety structure consumes their payloads.

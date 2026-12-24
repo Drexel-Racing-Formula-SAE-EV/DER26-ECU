@@ -146,7 +146,11 @@ static const char decoded_header[] =
     "brake_warn,bse1_pct,bse2_pct,apps_warn,apps1_pct,apps2_pct,"
     "cm200_warn,echo_mismatches,"
     "apps1_raw,apps2_raw,bse1_raw,bse2_raw,can_soft_errors,can_resends,"
-    "reset_cause,hv_bms_warn\r\n";
+    "reset_cause,hv_bms_warn,"
+    /* -1: not known, or the AMS is older than 0x6C1. */
+    "ams_chip_resets,ams_chain_restarts,ams_weak_0p1pct,ams_weak_seg,"
+    "ams_weak_cell,ams_weak_held,ams_parallel_warn,ams_parallel_seg,"
+    "ams_parallel_cell\r\n";
 
 static void compiler_barrier(void)
 {
@@ -752,6 +756,12 @@ static void write_decoded_locked(const app_data_t *app)
     U(app->board.bse1.count); U(app->board.bse2.count);
     U(app->can_soft_error_count); U(app->board.canbus.tx_resend_count);
     U(app->reset_cause); U(app->hv_bms_warning);
+    taskENTER_CRITICAL();
+    const ams_cell_info_t cells = ams_cell_info(&app->board.ams, HAL_GetTick());
+    taskEXIT_CRITICAL();
+    I(cells.chip_resets); I(cells.chain_restarts); I(cells.weak_charge_0p1pct);
+    I(cells.weak_segment); I(cells.weak_cell); I(cells.weak_held);
+    I(cells.parallel_warning); I(cells.parallel_segment); I(cells.parallel_cell);
     FMT("\r\n");
 #undef I
 #undef U

@@ -577,6 +577,63 @@ int dfu_cmd(int argc, char *argv[])
 	return ecu_dfu_cmd(data, argc, argv);
 }
 
+/* 0x6C1: information only, segments and cells count from 0. */
+static void ams_cell_info_print(const ams_t *ams)
+{
+	const uint32_t now = HAL_GetTick();
+	const ams_cell_info_t info = ams_cell_info(ams, now);
+
+	if(ams->cell_info_rx_count == 0u)
+	{
+		cli_printline(cli, "AMS cells: not sent by this AMS firmware");
+		return;
+	}
+	if((uint32_t)(now - ams->last_cell_info_rx_tick) > AMS_CELL_INFO_TIMEOUT_MS)
+	{
+		snprintf(outline, CLI_LINESZ, "AMS cells: not known, last frame %lu ms ago",
+		         (unsigned long)(now - ams->last_cell_info_rx_tick));
+		cli_printline(cli, outline);
+		return;
+	}
+
+	if(info.weak_charge_0p1pct < 0)
+	{
+		cli_printline(cli, "AMS weakest cell: not known yet");
+	}
+	else
+	{
+		snprintf(outline, CLI_LINESZ, "AMS weakest cell:%d.%d%% seg:%d cell:%d%s",
+		         info.weak_charge_0p1pct / 10, info.weak_charge_0p1pct % 10,
+		         info.weak_segment, info.weak_cell,
+		         (info.weak_held == 1) ? " (from the last rest)" : "");
+		cli_printline(cli, outline);
+	}
+
+	if(info.parallel_warning == 1)
+	{
+		snprintf(outline, CLI_LINESZ, "AMS parallel connection: WARNING seg:%d cell:%d",
+		         info.parallel_segment, info.parallel_cell);
+		cli_printline(cli, outline);
+	}
+	else
+	{
+		cli_printline(cli, (info.parallel_warning == 0) ?
+		              "AMS parallel connection: no warning" :
+		              "AMS parallel connection: not known yet");
+	}
+
+	if(info.chip_resets < 0)
+	{
+		cli_printline(cli, "AMS cell chips: not known yet");
+	}
+	else
+	{
+		snprintf(outline, CLI_LINESZ, "AMS cell chips: resets:%d chain restarts:%d",
+		         info.chip_resets, info.chain_restarts);
+		cli_printline(cli, outline);
+	}
+}
+
 int get_ams_status(int argc, char *argv[])
 {
 	ams_t snap;
@@ -680,6 +737,7 @@ int get_ams_status(int argc, char *argv[])
              (unsigned)snap.tx_sched_detail_recovery_discard,
              (unsigned)snap.tx_sched_flags);
     cli_printline(cli, outline);
+	ams_cell_info_print(&snap);
 	return 0;
 }
 
