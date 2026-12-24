@@ -41,5 +41,5 @@ The trip is unchanged: 300 ms over the limit. A sample counts against the highes
 ## Before the first drive
 
 - Prove each flag in the preset. A wheels-up log is not proof for driving where the two builds differ.
-- **Open:** how long the inverter echoes 0 Nm after an enable. This build faults after ten wrong echoes in a row (100 ms), so a slower restart stops the car on the first press. The wheels-up build only warns.
+- **Inverter restart time measured** (`ECU_INVERTER_RESTART_VALIDATED`). This build faults after ten wrong torque echoes in a row (100 ms), so an inverter that echoes 0 Nm for longer after an enable stops the car on the first press. The wheels-up build only warns. `python Tools/logs/inverter_restart.py CAN000.BIN` gives the count, median and maximum from a wheels-up log with many pedal presses. It counts from the inverter's own enabled bit, because the log does not hold the ECU's command.
 - In the first log, check that `gain` in the `char` command settles between 0.75 and 0.95.
