@@ -107,7 +107,14 @@ static uint32_t rig_late(void) { return G.late_max ? G.late_max : 3u; }
 static bool chance(double p) { return p > 0 && (rand() / (double)RAND_MAX) < p; }
 static CAN_HandleTypeDef hcan; static CAN_TxHeaderTypeDef hdr;
 static struct { bool busy; uint32_t id; uint8_t d[8]; } mb;
-static struct { uint8_t next; int16_t cmd; bool en, lockout; uint32_t last_ms, timer, t0; bool up, seen; } cm;
+/* Each enable restarts the inverter: for this long it sits in VSM 5 and gives
+ * and echoes 0 Nm whatever it is asked for. Not measured on the car, and the
+ * Cascadia CAN document gives no time. 100 ms is ten 0x0AC echoes, the shortest
+ * restart that could have caused the ten-mismatch echo cut (finding 1). Set
+ * RIG_CM_RESTART_MS to try another value; 0 is the old instant restart. */
+#define CM_RESTART_MS 100u
+static uint32_t cm_restart_ms = CM_RESTART_MS;
+static struct { uint8_t next; int16_t cmd; bool en, lockout; uint32_t last_ms, timer, t0, on_at; bool up, seen; } cm;
 static uint32_t try_at = 9500u, armed_at; static int tries; static int cmds_on, cmds_off, tx_lost;
 HAL_StatusTypeDef HAL_CAN_ConfigFilter(CAN_HandleTypeDef *h, CAN_FilterTypeDef *f) { (void)h; (void)f; return HAL_OK; }
 HAL_StatusTypeDef HAL_CAN_Init(CAN_HandleTypeDef *h) { (void)h; mb.busy = false; return HAL_OK; }
@@ -135,6 +142,18 @@ static void be(uint8_t *d, int v) { d[0] = (uint8_t)(v >> 8); d[1] = (uint8_t)v;
 
 static double rest_torque;
 static double torque, amps, rpm = 500, rpm_max, amps_max;                     /* the motor: 60 ms lag, 500 rpm, 220 V */
+/* Pedal release and re-press, for the scenario that reports finding 1. Times
+ * are from the press. The odd spacing moves each press against the 10 ms
+ * command cycle. */
+#define PRESSES 5u
+#define PRESS_EVERY_MS 4003u
+#define RELEASE_MS 500u
+static struct { unsigned n, off, on, echo_run, no_torque; uint32_t at, echo0, asked, first, last, dead; double step; bool waiting; } ped;
+static void ped_command(bool was_on, int16_t asked)
+{ if(!ped.n) return; if(was_on && !cm.en) ped.off++; if(!was_on && cm.en) ped.on++;
+  if(!ped.waiting) return; if(asked > 0 && !ped.asked) ped.asked = T;
+  if(cm.cmd > 0) { ped.waiting = false; ped.no_torque--; ped.step = fmax(ped.step, cm.cmd * .1);
+    const uint32_t k = T - ped.at; if(!ped.first || k < ped.first) ped.first = k; if(k > ped.last) ped.last = k; if(T - ped.asked > ped.dead) ped.dead = T - ped.asked; } }
 static void bus_step(void)
 {
   if(mb.busy) { const bool dead = F.bus_dead || F.ecu_tx_dead; const bool lost = dead || chance(F.ecu_tx_loss);
@@ -142,7 +161,8 @@ static void bus_step(void)
     if(lost) { tx_lost++; const uint32_t e = dead ? HAL_CAN_ERROR_TX_TERR0 : HAL_CAN_ERROR_TX_ALST0; (void)canbus_tx_error_isr(&app.board.canbus, e); }
     else { if(!F.tx_mute) canbus_tx_complete_isr(&app.board.canbus, CAN_TX_MAILBOX0);
       if(mb.id == CM_CANBUS_ID && cm.up) { const bool en = mb.d[5] & 1u; if((mb.d[5] >> 4) == cm.next || !cm.seen) { cm.seen = true; cm.next = (uint8_t)(((mb.d[5] >> 4) + 1) & 15);
-          if(!en) cm.lockout = false; cm.en = en && !cm.lockout; cm.cmd = cm.en ? (int16_t)(mb.d[0] | mb.d[1] << 8) : 0; cm.last_ms = T; en ? cmds_on++ : cmds_off++; } } } }
+          const bool was_on = cm.en; const int16_t asked = (int16_t)(mb.d[0] | mb.d[1] << 8); if(!en) cm.lockout = false; cm.en = en && !cm.lockout; if(cm.en && !was_on) cm.on_at = T;
+          cm.cmd = cm.en && T - cm.on_at >= cm_restart_ms ? asked : 0; cm.last_ms = T; ped_command(was_on, asked); en ? cmds_on++ : cmds_off++; } } } }
   if(!cas_on) { memset(&cm, 0, sizeof cm); cm.t0 = T; } else if(!cm.up && T - cm.t0 > 500u) { cm.up = true; cm.lockout = true; cm.timer = 0; }
   if(F.cm_reset) { F.cm_reset = false; memset(&cm, 0, sizeof cm); cm.t0 = T; }
   if(cm.up) { cm.timer = (T - cm.t0) / 3u; if(cm.en && T - cm.last_ms > 500u) { cm.en = false; cm.cmd = 0; cm.lockout = true; }
@@ -152,7 +172,7 @@ static void bus_step(void)
     if((T + slip) % 10u == 3u) {
       memset(d, 0, 8); le(d + 2, (int)rpm); SEND(CM200_MOTOR_POSITION_CAN_ID);
       memset(d, 0, 8); le(d, (air_closed && !F.tsal_off) ? 2200 : 0); SEND(CM200_VOLTAGE_CAN_ID);
-      memset(d, 0, 8); { static uint32_t en_t; if(!cm.en) en_t = T; d[0] = !air_closed ? 1 : !cm.en ? 4 : T - en_t < 50u ? 5 : 6; } d[2] = 1; d[5] = (uint8_t)(cm.next << 4); d[6] = (uint8_t)((cm.en ? 1 : 0) | (cm.lockout ? 0x80 : 0)); d[7] = 1; if(F.cm_odd) d[2] = 200; SEND(CM200_INTERNAL_STATES_CAN_ID);
+      memset(d, 0, 8); d[0] = !air_closed ? 1 : !cm.en ? 4 : T - cm.on_at < cm_restart_ms ? 5 : 6; d[2] = 1; d[5] = (uint8_t)(cm.next << 4); d[6] = (uint8_t)((cm.en ? 1 : 0) | (cm.lockout ? 0x80 : 0)); d[7] = 1; if(F.cm_odd) d[2] = 200; SEND(CM200_INTERNAL_STATES_CAN_ID);
       memset(d, 0, 8); if(F.cm_fault) d[4] = 1; SEND(CM200_FAULTS_CAN_ID);
       memset(d, 0, 8); le(d, cm.cmd + ((cm.cmd && getenv("RIG_ECHO")) ? atoi(getenv("RIG_ECHO")) : 0)); le(d + 2, (int)lrint(torque * 10)); memcpy(d + 4, &cm.timer, 4); SEND(CM200_TORQUE_TIMER_CAN_ID);
       memset(d, 0, 8); le(d, 2300); le(d + 2, 0); SEND(CM200_TORQUE_CAP_CAN_ID); }
@@ -235,6 +255,9 @@ S(amswarn) { (void)t; F.ams_warn = true; }
 S(txmute) { F.tx_mute = WIN(15); }                   /* sent, but the chip never says so */
 S(pedalhold) { F.ams_dead = WIN(1200); }
 S(pedallift) { F.ams_dead = WIN(1200); throttle_pct = (t > 3000u && t < 3300u) ? 0 : 40; }
+S(pedaltap) { const uint32_t i = t / PRESS_EVERY_MS, k = t % PRESS_EVERY_MS; if(i >= PRESSES) return;
+  if(k == 0) { if(i == 0) ped.echo0 = app.board.cm200.torque_echo_mismatch_total; throttle_pct = 0; ped.n++; ped.no_torque++; ped.waiting = false; }
+  if(k == RELEASE_MS) { throttle_pct = 40; ped.at = T; ped.asked = 0; ped.waiting = true; } }
 #define P(n) static void n(void)
 P(rest3) { G.rest = 3; }
 P(rest7) { G.rest = 7; }
@@ -262,7 +285,8 @@ static const scen_t sc[] = { {"nothing wrong", none},
  {"pedal rests at 3 %", none, rest3}, {"pedal rests at 7 %", none, rest7}, {"pedal noise +/-4 %", none, noisy}, {"AMS boots 14 s after the ECU", none, amslate},
  {"CAN blip while arming", none, blip}, {"5% messages lost while arming", none, lossy}, {"pedal held down while arming", none, pdown},
  {"wheels spin freely", none, wheels}, {"tasks run up to 3 ms late", none, late}, {"inverter clock drifts", none, drift}, {"inverter clock drifts, wheels free", none, driftwheels}, {"BMS trip, driver re-arms", bmsreal, rearm}, {"CAN dead 3 s, driver re-arms", bus3s, rearm},
- {"torque frame never confirmed, driver re-arms", txmute, rearm}, {"CAN bus stuck for 6 s at power-up", none, busstuck} };
+ {"torque frame never confirmed, driver re-arms", txmute, rearm}, {"CAN bus stuck for 6 s at power-up", none, busstuck},
+ {"pedal lifted 0.5 s, pressed again, x5", pedaltap} };
 
 /* Random mode: three short faults at random times on top of each other, and
  * rules that must hold whatever happens. */
@@ -331,6 +355,7 @@ static void explore_rules(void)
 int main(int argc, char **argv)
 {
   setvbuf(stdout, NULL, _IOLBF, 0);
+  if(getenv("RIG_CM_RESTART_MS")) cm_restart_ms = (uint32_t)atoi(getenv("RIG_CM_RESTART_MS"));
   if(argc < 2) { printf("%zu\n", sizeof sc / sizeof *sc); return 0; }
   static const scen_t fz = {"random", fuzz}; static const scen_t xs = {"explore", explore}; const bool xp = argv[1][0] == 'x'; const int n = atoi(argv[1] + xp); const bool rnd = !xp && n >= 1000; const scen_t *s = xp ? &xs : rnd ? &fz : &sc[n]; const bool trace = argc > 2; srand(rnd ? n : 7);
   memset(&app, 0, sizeof app); app.apps_fault = app.bse_fault = app.ams_fault = app.cm200_fault = true; app.rtd_mode = RTD_AWAIT_TSAL; app.current_source_epoch = 1;
@@ -363,6 +388,7 @@ int main(int argc, char **argv)
     static rtd_state_t pr; if(app.rtd_mode != pr) { if(pr == RTD_ENABLED && T >= INJ) rtd_lost++; if(trace) printf("%u rtd %d->%d\n", T, pr, app.rtd_mode); pr = app.rtd_mode; }
     run_tasks();
     if(T == INJ - 1u) { before = torque < 5 ? 80 : torque; off0 = cmds_off; prev = torque; }
+    if(ped.n && app.board.cm200.torque_echo_mismatch_count > ped.echo_run) ped.echo_run = app.board.cm200.torque_echo_mismatch_count;
     if(T >= INJ) { if(torque < mn) mn = torque; if(cm.cmd == 0) zero++; if(torque < .9 * before) below = true; if(below && !t90 && torque >= .9 * before) t90 = T - INJ;
       if(torque - prev > maxjump) maxjump = torque - prev; prev = torque; }
     check_rules(); if(xp && T >= INJ) explore_rules();
@@ -377,6 +403,9 @@ int main(int argc, char **argv)
   char back[16]; if(!below) strcpy(back, "  -   "); else if(t90) snprintf(back, sizeof back, "%4.1f s", t90 / 1000.0); else strcpy(back, "never ");
   if(s->pre) printf("  [arming tries %d, torque before pedal %.1f Nm, max %.0f rpm, max %.0f A] ", tries, rest_torque, rpm_max, amps_max);
   printf("%-36s | %5.0f -> %3.0f Nm | off cmds %4d | back in %s | RTD lost %d | AIRs open %d | %s\n", s->name, before, mn, cmds_off - off0, back, rtd_lost, air_open, end);
+  if(ped.n) printf("      finding 1 with a %u ms inverter restart: %u releases, inverter off %u times and on %u times, %u presses without torque\n"
+    "      torque comes %u to %u ms after the press, up to %u ms after the ECU asks, in a step of up to %.1f Nm; wrong torque echo %u times, %u in a row\n",
+    cm_restart_ms, ped.n, ped.off, ped.on, ped.no_torque, ped.first, ped.last, ped.dead, ped.step, app.board.cm200.torque_echo_mismatch_total - ped.echo0, ped.echo_run);
 
   return bad_rules != 0;
 }
