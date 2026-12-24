@@ -953,6 +953,34 @@ ams_cell_info_t ams_cell_info(const ams_t *dev, uint32_t now_ms)
     return info;
 }
 
+ams_chip_reset_t ams_chip_reset(const ams_t *dev, uint32_t now_ms)
+{
+    ams_chip_reset_t reset = { -1, -1, -1, -1, -1, -1, -1 };
+
+    if((dev == NULL) || (dev->chip_reset_rx_count == 0u) ||
+       ((uint32_t)(now_ms - dev->last_chip_reset_rx_tick) >
+        AMS_CELL_INFO_TIMEOUT_MS))
+    {
+        return reset;
+    }
+
+    const uint8_t *d = dev->chip_reset;
+    reset.sequence = d[0];
+    reset.chip_mask = d[1];
+    reset.quiet_count = d[5];
+    reset.full_count = d[6];
+    if(d[1] != 0u)
+    {
+        reset.full = bit_is_set(d[2], 0u) ? 1 : 0;
+        reset.bms_dropped = bit_is_set(d[2], 1u) ? 1 : 0;
+        if(bit_is_set(d[2], 2u))
+        {
+            reset.duration_ms = (int32_t)u16_be(&d[3]);
+        }
+    }
+    return reset;
+}
+
 bool ams_is_known_can_id(uint32_t std_id)
 {
     return ((std_id == AMS_TELEM_CANBUS_ID) ||
@@ -964,6 +992,7 @@ bool ams_is_known_can_id(uint32_t std_id)
             (std_id == AMS_ECU_CURRENT_DIAG_CANBUS_ID) ||
             (std_id == AMS_ECU_FAST_CURRENT_CANBUS_ID) ||
             (std_id == AMS_ECU_CELL_INFO_CANBUS_ID) ||
+            (std_id == AMS_ECU_CHIP_RESET_CANBUS_ID) ||
             ams_is_logger_can_id(std_id) ||
             (std_id == DER26_POWER_DCL_ID) ||
             (std_id == DER26_POWER_CCL_ID) ||
@@ -1045,6 +1074,15 @@ bool ams_parse_can_frame(ams_t *dev, uint32_t std_id, bool is_standard, uint8_t 
         memcpy(dev->cell_info, data, sizeof(dev->cell_info));
         dev->cell_info_rx_count++;
         dev->last_cell_info_rx_tick = now_ms;
+        return true;
+    }
+
+    if(std_id == AMS_ECU_CHIP_RESET_CANBUS_ID)
+    {
+        /* No mark_rx(): information only. */
+        memcpy(dev->chip_reset, data, sizeof(dev->chip_reset));
+        dev->chip_reset_rx_count++;
+        dev->last_chip_reset_rx_tick = now_ms;
         return true;
     }
 

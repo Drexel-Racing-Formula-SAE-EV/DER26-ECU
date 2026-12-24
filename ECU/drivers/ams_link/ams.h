@@ -37,6 +37,7 @@
 #define AMS_ECU_CURRENT_DIAG_CANBUS_ID 0x68Bu
 #define AMS_ECU_FAST_CURRENT_CANBUS_ID 0x68Cu
 #define AMS_ECU_CELL_INFO_CANBUS_ID 0x6C1u
+#define AMS_ECU_CHIP_RESET_CANBUS_ID 0x6C2u
 #define AMS_ECU_COMPACT_PROTOCOL_VERSION 1u
 
 /* Passive AMS diagnostic/logger range. These frames are recorded and decoded
@@ -173,6 +174,18 @@ typedef struct
     int8_t parallel_cell;
 } ams_cell_info_t;
 
+/* 0x6C2, the last cell chip that reset by itself. Same rules as 0x6C1. */
+typedef struct
+{
+    int16_t sequence;
+    int16_t chip_mask;          /* bit 0: segment 0. 0: none since power-up. */
+    int16_t full;               /* 1: full restart, 0: quiet recovery. */
+    int16_t bms_dropped;
+    int32_t duration_ms;        /* -1 also while it runs. */
+    int16_t quiet_count;
+    int16_t full_count;
+} ams_chip_reset_t;
+
 typedef struct
 {
     uint16_t state;
@@ -272,6 +285,11 @@ typedef struct
     uint8_t cell_info[AMS_FRAME_DLC];
     uint32_t cell_info_rx_count;
     uint32_t last_cell_info_rx_tick;
+
+    /* 0x6C2, 1 Hz and after an event, information only. ams_chip_reset(). */
+    uint8_t chip_reset[AMS_FRAME_DLC];
+    uint32_t chip_reset_rx_count;
+    uint32_t last_chip_reset_rx_tick;
 
     /* Advisory 0x68B canonical pack-current source diagnostics. Source ID is
      * never used to select a different torque model or grant authority. */
@@ -386,6 +404,7 @@ bool ams_parse_can_frame(ams_t *dev, uint32_t std_id, bool is_standard, uint8_t 
 bool ams_slow_current_fresh(const ams_t *dev, uint32_t now_ms, uint32_t max_age_ms);
 bool ams_fast_current_fresh(const ams_t *dev, uint32_t now_ms, uint32_t max_age_ms);
 ams_cell_info_t ams_cell_info(const ams_t *dev, uint32_t now_ms);
+ams_chip_reset_t ams_chip_reset(const ams_t *dev, uint32_t now_ms);
 bool ams_is_known_can_id(uint32_t std_id);
 bool ams_is_logger_can_id(uint32_t std_id);
 void ams_invalidate_can_frame(ams_t *dev, uint32_t std_id);

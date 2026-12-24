@@ -86,6 +86,7 @@ ID_NAMES = {
     0x6BF: "AMS_TUNING_META",
     0x6C0: "AMS_TUNING_SOP_META",
     0x6C1: "AMS_CELL_INFO",
+    0x6C2: "AMS_CHIP_RESET",
     0x6F0: "ECU_AMS_DIAG_FEEDBACK",
 }
 
@@ -436,6 +437,16 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
             "charge_power_0p1kW": be_i16(data, 2),
             "sop_reason_flags_full32": be_u32(data, 4),
         }
+    if can_id == 0x6C2:
+        event = data[1] != 0
+        return {
+            "sequence": data[0], "chip_mask": data[1],
+            "full_restart": data[2] & 1 if event else None,
+            "bms_ok_dropped": data[2] >> 1 & 1 if event else None,
+            # None: no event yet, or a full restart that still runs.
+            "duration_ms": be_u16(data, 3) if data[2] & 4 else None,
+            "quiet_recoveries": data[5], "full_restarts": data[6],
+        }
     if can_id == 0x6C1:
         # None: the AMS marked the value not valid.
         flags = data[0]
@@ -525,6 +536,21 @@ def summarize_session(path: Path) -> None:
     reason = int(rows[-1]["last_rejection_reason"])
     name = REJECTION_REASONS[reason] if reason < len(REJECTION_REASONS) else "unknown"
     print(f"last rejection: {name} ({reason})")
+    if "ams_reset_seq" not in rows[0]:
+        return
+    for key in ("ams_quiet_recoveries", "ams_full_restarts"):
+        values = [int(row[key]) for row in rows if row[key] != "-1"]
+        print(f"{key}: {f'{values[0]} at the start, {values[-1]} at the end' if values else 'not known'}")
+    seen = None
+    for row in rows:
+        now = [row[key] for key in ("ams_reset_seq", "ams_reset_chips", "ams_reset_full",
+                                    "ams_reset_bms_dropped", "ams_reset_ms")]
+        if now[1] not in ("-1", "0") and now != seen:
+            seen = now
+            chips = [str(bit) for bit in range(8) if int(now[1]) >> bit & 1]
+            print(f"  chip {', '.join(chips)} reset: {'full restart' if now[2] == '1' else 'quiet'}, "
+                  f"{now[4] if now[4] != '-1' else 'still running, ?'} ms, "
+                  f"BMS_OK {'dropped' if now[3] == '1' else 'stayed'}")
 
 
 def iter_records(raw: bytes) -> Iterable[tuple[int, int, int, int, int, bytes]]:
