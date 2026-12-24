@@ -468,7 +468,7 @@ static void canbus_try_send_ams_feedback(app_data_t *data,
           data->board.ams.compact_health_valid && !data->board.ams.compact_health_stale &&
           data->board.ams.compact_health_sane &&
           data->board.ams.usable_cell_count == AMS_TOTAL_CELL_COUNT &&
-          data->board.ams.usable_temp_count == AMS_TOTAL_TEMP_COUNT ? 1u : 0u) |
+          ams_temperature_coverage_ok(&data->board.ams) ? 1u : 0u) |
                   ((data->board.ams.power_authority_valid &&
                     !data->board.ams.power_authority_stale) ? 2u : 0u) |
                   (data->board.ams.logger_snapshot_complete ? 4u : 0u) |

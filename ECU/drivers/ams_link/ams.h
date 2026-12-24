@@ -392,6 +392,7 @@ void ams_invalidate_can_frame(ams_t *dev, uint32_t std_id);
 void ams_update_stale(ams_t *dev, uint32_t now_ms);
 bool ams_allows_torque(const ams_t *dev);
 /* Everything in ams_allows_torque() except SoP power authority. */
+bool ams_temperature_coverage_ok(const ams_t *dev);
 bool ams_health_ok(const ams_t *dev);
 /* A fresh power limit that allows discharge. */
 bool ams_discharge_allowed(const ams_t *dev);
