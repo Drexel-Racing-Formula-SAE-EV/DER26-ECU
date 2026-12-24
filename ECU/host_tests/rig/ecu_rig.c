@@ -203,10 +203,12 @@ static uint8_t last[2048][8];                        /* stuck AMS: repeats its l
 #define ASEND(id) do { if(F.ams_stuck) memcpy(d, last[id], 8); else memcpy(last[id], d, 8); if(!q && !chance(F.ams_loss)) rx(id, d); } while(0)
   if(T % 20u == 7u) { acc += amps_seen; nacc++; memset(d, 0, 8); be(d, (int)lrint(amps_seen * 10)); d[2] = !F.ams_iinvalid; d[3] = fseq++; if(!no_fast) ASEND(0x68Cu); }
   if(T % 100u == 8u) { const double avg = nacc ? acc / nacc : 0; acc = 0; nacc = 0;
-    const bool v = !F.ams_vinvalid; memset(d, 0, 8); d[0] = AMS_ECU_COMPACT_PROTOCOL_VERSION; d[1] = seq++; d[2] = 1; d[3] = (uint8_t)((ams_bms_ok ? 1 : 0) | (v ? 0x10 : 0) | (F.ams_iinvalid ? 0 : 0x20) | (F.ams_warn ? 8 : 0) | 0x40); ASEND(0x680u);
+    const char *missing = getenv("RIG_TEMP_MISSING");
+    const int lost = T >= 22000u && missing ? atoi(missing) : 0;
+    const bool v = !F.ams_vinvalid; memset(d, 0, 8); d[0] = AMS_ECU_COMPACT_PROTOCOL_VERSION; d[1] = seq++; d[2] = 1; d[3] = (uint8_t)((ams_bms_ok ? 1 : 0) | (v ? 0x10 : 0) | (F.ams_iinvalid ? 0 : 0x20) | (F.ams_warn ? 8 : 0) | (lost > 2 ? 0 : 0x40) | (lost > 0 ? 8 : 0)); ASEND(0x680u);
     memset(d, 0, 8); be(d, 2220); be(d + 2, (int)lrint(avg * 10)); be(d + 4, 3700); be(d + 6, 3710); ASEND(0x681u);
     memset(d, 0, 8); be(d, 300); be(d + 2, 200); be(d + 4, 250); d[6] = 50; if(F.ams_warn) { be(d, 470); be(d + 2, 430); be(d + 4, 450); d[7] = 5; } ASEND(0x682u);
-    memset(d, 0, 8); d[6] = AMS_TOTAL_CELL_COUNT; d[7] = AMS_TOTAL_TEMP_COUNT; ASEND(0x683u);
+    memset(d, 0, 8); d[6] = AMS_TOTAL_CELL_COUNT; d[7] = (uint8_t)(AMS_TOTAL_TEMP_COUNT - lost); ASEND(0x683u);
     uint8_t p[DER26_POWER_CORE_FRAME_COUNT][8]; const uint8_t ok = DER26_POWER_FLAG_VALID | DER26_POWER_FLAG_AUTHORITY_VALID;
     if(v && !F.ams_iinvalid && !limit_zero()) make_bundle(ctr, p, ok, ok); else make_zero_bundle(ctr, p);
     if(v && !F.ams_iinvalid && !limit_zero() && dcl_0p1a != 800) { put_u16(p[0], 2u, (uint16_t)dcl_0p1a); for(int k = 2; k < 4; k++) if(p[3][k] * 10 > dcl_0p1a) p[3][k] = (uint8_t)(dcl_0p1a / 10);
