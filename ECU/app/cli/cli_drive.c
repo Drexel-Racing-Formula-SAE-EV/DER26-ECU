@@ -383,7 +383,7 @@ int rtd_cmd(int argc, char *argv[])
 		rtd_why_item(!data->rtd_button, "RTD button held: release it first");
 	if(st != (unsigned)RTD_ENABLED)
 	{
-		rtd_why_item(data->rtd_brake_applied, ECU_BSE_MISMATCH_WARN_ONLY ? "press the brake: neither sensor is at 30%" : "RTD requires both brake sensors at 30% or more");
+		rtd_why_item(data->rtd_brake_applied, (ECU_BSE_MISMATCH_WARN_ONLY && ECU_WHEELS_UP_60S) ? "press the brake: neither sensor is at 30%" : "RTD requires both brake sensors at 30% or more");
 		rtd_why_item(data->cascadia_ok, "MTR_OK from CM200 not asserted");
 	}
 	rtd_why_item(!data->can_start_pending, "CAN has not started: bus busy or shorted, still trying");

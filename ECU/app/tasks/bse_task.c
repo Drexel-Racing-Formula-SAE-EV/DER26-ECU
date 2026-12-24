@@ -72,10 +72,6 @@ void bse_task_fn(void *arg)
     pressure_sensor_t *bse2 = &data->board.bse2;
 #if ECU_BSE_MISMATCH_WARN_ONLY
     ecu_elapsed_fault_timer_t warning_timer = {0};
-#else
-    float brake_raw;
-    bool bse_range_ok;
-    bool bse_plausible;
 #endif
     bool adc_ok;
     uint32_t entry;
@@ -120,7 +116,7 @@ void bse_task_fn(void *arg)
         if(bse2->count < data->bse2_count_min) data->bse2_count_min = bse2->count;
         if(bse2->count > data->bse2_count_max) data->bse2_count_max = bse2->count;
 
-#if ECU_BSE_MISMATCH_WARN_ONLY
+#if ECU_BSE_MISMATCH_WARN_ONLY && ECU_WHEELS_UP_60S
         const bool ok1 = pressure_sensor_in_range(bse1->count, BSE_IMPLAUSIBILITY_MAX, BSE_IMPLAUSIBILITY_MIN);
         const bool ok2 = pressure_sensor_in_range(bse2->count, BSE_IMPLAUSIBILITY_MAX, BSE_IMPLAUSIBILITY_MIN);
         if(!ok1 && !ok2)
@@ -143,7 +139,7 @@ void bse_task_fn(void *arg)
         data->rtd_brake_applied = fmaxf(use1, use2) >= ECU_RTD_BRAKE_MIN_PERCENT;
         set_brakelight(data->rtd_brake_applied || (data->brake >= BRAKE_LIGHT_THRESH));
 #else
-        bse_range_ok = (pressure_sensor_in_range(bse1->count, BSE_IMPLAUSIBILITY_MAX, BSE_IMPLAUSIBILITY_MIN) &&
+        const bool bse_range_ok = (pressure_sensor_in_range(bse1->count, BSE_IMPLAUSIBILITY_MAX, BSE_IMPLAUSIBILITY_MIN) &&
                         pressure_sensor_in_range(bse2->count, BSE_IMPLAUSIBILITY_MAX, BSE_IMPLAUSIBILITY_MIN));
 
         if(!bse_range_ok)
@@ -160,15 +156,21 @@ void bse_task_fn(void *arg)
         const bool bse_split =
             fabsf(bse1->percent - bse2->percent) >
             (float)PLAUSIBILITY_THRESH;
-        bse_plausible = !ecu_elapsed_fault_timer_update(
-            &plausibility_timer, bse_split, entry,
-            ECU_BSE_IMPLAUSIBILITY_LIMIT_MS);
-        data->bse_fault = !bse_plausible;
+#if ECU_BSE_MISMATCH_WARN_ONLY
+        data->bse_warning = ecu_elapsed_fault_timer_update(
+            &warning_timer, bse_split, entry, ECU_BSE_IMPLAUSIBILITY_LIMIT_MS);
+        (void)ecu_elapsed_fault_timer_update(&plausibility_timer, false, entry,
+                                             ECU_BSE_IMPLAUSIBILITY_LIMIT_MS);
+        data->bse_fault = false;
+#else
+        data->bse_fault = ecu_elapsed_fault_timer_update(
+            &plausibility_timer, bse_split, entry, ECU_BSE_IMPLAUSIBILITY_LIMIT_MS);
+#endif
         data->rtd_brake_applied = !bse_split &&
                                  bse1->percent >= ECU_RTD_BRAKE_MIN_PERCENT &&
                                  bse2->percent >= ECU_RTD_BRAKE_MIN_PERCENT;
 
-        brake_raw = (bse1->percent + bse2->percent) / 2.0f;
+        const float brake_raw = (bse1->percent + bse2->percent) / 2.0f;
         data->brake = (int)brake_raw;
         set_brakelight(data->bse_fault || (data->brake >= BRAKE_LIGHT_THRESH));
 
