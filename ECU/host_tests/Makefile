@@ -156,6 +156,7 @@ help:
 	@echo "  make data-logger-build-gate Syntax-compile the production logger with host stubs"
 	@echo "  make can-v4-contract-gate Verify DER26-CAN-V4 IDs/filter/commit/feedback contracts"
 	@echo "  make can-clock-contract-gate Verify 1M/500k/250k HSE-derived CAN timing"
+	@echo "  make derflash-test Run the USB update tool against a fake serial port"
 	@echo "  make ci         Run unit, regression, power protocol, SIL, gates, and analyzer targets"
 	@echo "  make clean      Remove build outputs"
 
@@ -507,6 +508,10 @@ can-clock-contract-gate:
 	$(PYTHON) -m py_compile $(REPO_ROOT)/Tools/logs/decode_can_log.py
 	$(PYTHON) tools/test_can_log_decoder.py $(REPO_ROOT)
 
+.PHONY: derflash-test
+derflash-test:
+	$(PYTHON) $(REPO_ROOT)/Tools/flash/test_derflash.py
+
 static-allocation-gate:
 	@! grep -R -n -E 'xTaskCreate\(' $(ECU_ROOT)/app/tasks $(ECU_ROOT)/app/app.c || \
 		(echo "ERROR: dynamic task creation found"; exit 1)
@@ -520,9 +525,9 @@ static-allocation-gate:
 		(echo "ERROR: FreeRTOS dynamic allocation remains enabled"; exit 1)
 	@echo "PASS ECU application RTOS objects are statically allocated"
 
-ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate analyze
+ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test analyze
 
-clang-ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate clang-analyze
+clang-ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test clang-analyze
 
 prevehicle-ci: ci asan ubsan stress-long
 	@echo "PASS ECU pre-vehicle CI, sanitizers and long stress"
