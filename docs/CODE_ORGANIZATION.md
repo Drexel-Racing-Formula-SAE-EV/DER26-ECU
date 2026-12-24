@@ -21,7 +21,8 @@ Each source file sits next to its header, in the folder for its layer. The firmw
 
 - `app.c`, `app.h`: shared app state, startup and the safe-output function.
 - `board.c`, `board.h`: creates every device the ECU uses, with its pins and pedal calibration.
-- `cli.c`: serial terminal input and output. The commands are in `tasks/cli_task.c`.
+- `cli.c`: serial terminal input and output.
+- `cli/`: the terminal commands, one file per topic: `status`, `ams`, `drive`, `storage` and `cooling`. The list of all commands is in `tasks/cli_task.c`.
 - `tasks/`: one file per FreeRTOS task: `apps`, `bse`, `bppc`, `rtd`, `canbus`, `cool`, `dashboard`, `cli`, `error` and `acc`.
 - `logging/`: the SD card log.
 - `update/`: flashing the ECU, and flashing the AMS through the ECU.

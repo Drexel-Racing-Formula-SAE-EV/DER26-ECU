@@ -518,13 +518,13 @@ derflash-test:
 	$(PYTHON) $(REPO_ROOT)/Tools/flash/test_derflash.py
 
 static-allocation-gate:
-	@! grep -R -n -E 'xTaskCreate\(' $(ECU_ROOT)/app/tasks $(ECU_ROOT)/app/app.c || \
+	@! grep -R -n -E 'xTaskCreate\(' $(ECU_ROOT)/app/tasks $(ECU_ROOT)/app/cli $(ECU_ROOT)/app/app.c || \
 		(echo "ERROR: dynamic task creation found"; exit 1)
 	@! grep -R -n -E 'xQueueCreate\(' $(FIRMWARE_DIRS) || \
 		(echo "ERROR: dynamic queue creation found"; exit 1)
 	@! grep -R -n -E 'osMutexNew\(NULL\)' $(FIRMWARE_DIRS) || \
 		(echo "ERROR: mutex without static control-block attributes found"; exit 1)
-	@test $$(grep -R -h -E 'xTaskCreateStatic\(' $(ECU_ROOT)/app/tasks/*.c | wc -l) -eq 10 || \
+	@test $$(grep -R -h -E 'xTaskCreateStatic\(' $(ECU_ROOT)/app/tasks/*.c $(ECU_ROOT)/app/cli/*.c | wc -l) -eq 10 || \
 		(echo "ERROR: expected 10 statically created application tasks"; exit 1)
 	@grep -q 'configSUPPORT_DYNAMIC_ALLOCATION[[:space:]]*0' $(ECU_ROOT)/board/Core/Inc/FreeRTOSConfig.h || \
 		(echo "ERROR: FreeRTOS dynamic allocation remains enabled"; exit 1)

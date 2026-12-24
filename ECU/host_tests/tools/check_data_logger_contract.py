@@ -13,7 +13,9 @@ app_h = (root / "app/app.h").read_text()
 app_c = (root / "app/app.c").read_text()
 irq = (root / "board/Core/Src/stm32f7xx_it.c").read_text()
 canbus = (root / "drivers/canbus.c").read_text()
-cli = (root / "app/tasks/cli_task.c").read_text()
+cli = "\n".join(
+    p.read_text() for p in [root / "app/tasks/cli_task.c", *sorted((root / "app/cli").glob("*.c"))]
+)
 sd = (root / "drivers/storage/sdcard_service.c").read_text()
 ams = (root / "drivers/ams_link/ams.c").read_text()
 ams_h = (root / "drivers/ams_link/ams.h").read_text()
