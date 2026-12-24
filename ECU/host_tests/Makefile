@@ -426,7 +426,7 @@ analyze: make-build-dir
 
 DRIVE_60S := -DECU_BUILD_PROFILE=1 -DECU_DRIVE_60S=1 -DECU_AMS_SEGMENT_COUNT=4
 DRIVE_60S_GATES := ECU_PINMAP_VALIDATED ECU_APPS_CALIBRATION_VALIDATED ECU_BSE_CALIBRATION_VALIDATED \
-	ECU_DISCRETE_INPUTS_VALIDATED ECU_AMS_PROTOCOL_VALIDATED ECU_CURRENT_LIMITER_VALIDATED ECU_COOLING_VALIDATED \
+	ECU_DISCRETE_INPUTS_VALIDATED ECU_AMS_PROTOCOL_VALIDATED ECU_CURRENT_LIMITER_VALIDATED ECU_INVERTER_RESTART_VALIDATED ECU_COOLING_VALIDATED \
 	ECU_RTOS_MEMORY_VALIDATED ECU_WCET_VALIDATED ECU_CAN_LOAD_VALIDATED ECU_WATCHDOG_VALIDATED ECU_SAFE_OUTPUTS_VALIDATED
 
 profile-gates:
@@ -485,7 +485,7 @@ profile-gates:
 	fi; \
 	for gate in "BSPD-OK" "CM200 broadcast" "DCL/CCL torque clamp" $(DRIVE_60S_GATES); do \
 		grep -q "$$gate" $$err || { echo "ERROR: the driving build does not ask for $$gate"; rm -f $$err; exit 1; }; \
-	done; echo "PASS driving build is locked and names all 15 open flags"; rm -f $$err
+	done; echo "PASS driving build is locked and names all 16 open flags"; rm -f $$err
 	$(CC) $(CFLAGS_COMMON) $(DRIVE_60S) $(DRIVE_60S_GATES:%=-D%=1) -DECU_CM200_CAN_CONTRACT_VALIDATED=1 \
 		-DECU_AMS_POWER_CLAMP_VALIDATED=1 -fsyntax-only $(CORE_SRC)
 	@! $(CC) $(CFLAGS_COMMON) $(DRIVE_60S) $(DRIVE_60S_GATES:%=-D%=1) -DECU_CM200_CAN_CONTRACT_VALIDATED=1 \
@@ -543,6 +543,7 @@ can-clock-contract-gate:
 	$(PYTHON) tools/check_can_clock_contract.py $(ECU_ROOT)
 	$(PYTHON) -m py_compile $(REPO_ROOT)/Tools/logs/decode_can_log.py
 	$(PYTHON) tools/test_can_log_decoder.py $(REPO_ROOT)
+	$(PYTHON) tools/test_inverter_restart.py $(REPO_ROOT)
 
 .PHONY: derflash-test
 derflash-test:

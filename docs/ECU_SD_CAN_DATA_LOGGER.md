@@ -85,6 +85,8 @@ python Tools/logs/decode_can_log.py CAN000.BIN
 
 `python Tools/logs/decode_can_log.py ECU000.CSV` prints a summary of the session: firmware, reset cause, CAN errors and raw sensor ranges.
 
+`python Tools/logs/inverter_restart.py CAN000.BIN` prints how long the inverter takes from enabled (`0x0AA`) to its first torque echo (`0x0AC`): each enable, count, median and maximum.
+
 The generated CSV includes identifier names for the compact AMS, dynamic power, current-source, and `0x690-0x6C0` passive V4 telemetry streams, relocated estimator/compatibility IDs `0x6B1/0x6B2`, and ECU→AMS feedback `0x6F0`; historical pre-V4 `0x069/0x421` names remain available for old-log decoding. Derived tables include separate EKF, covariance, SoH, SoP, and fuse CSVs while `CAN###.BIN` remains the source of truth.
 
 ## Runtime CLI

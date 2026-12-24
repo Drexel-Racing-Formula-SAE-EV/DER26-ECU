@@ -233,6 +233,12 @@
 #ifndef ECU_CURRENT_LIMITER_VALIDATED
 #define ECU_CURRENT_LIMITER_VALIDATED 0
 #endif
+/* Inverter restart time measured on this car (Tools/logs/inverter_restart.py). The
+ * driving build faults after 100 ms of wrong torque echoes, and the inverter may
+ * echo 0 Nm for a while after an enable. */
+#ifndef ECU_INVERTER_RESTART_VALIDATED
+#define ECU_INVERTER_RESTART_VALIDATED 0
+#endif
 /* Residual-monitor measurement uncertainty is part of the vehicle release
  * evidence, not a magic test-only constant. Values are in 0.1 A so they remain
  * usable in preprocessor gates and are converted to amperes by canbus_task. */
@@ -303,7 +309,7 @@
      ECU_AMS_PROTOCOL_VALIDATED && \
      (ECU_MEASURED_CURRENT_LIMITER || \
       (ECU_CURRENT_MODEL_VALIDATED && ECU_CURRENT_RESIDUAL_VALIDATED)) && \
-     (!ECU_DRIVE_60S || ECU_CURRENT_LIMITER_VALIDATED) && \
+     (!ECU_DRIVE_60S || (ECU_CURRENT_LIMITER_VALIDATED && ECU_INVERTER_RESTART_VALIDATED)) && \
      ECU_COOLING_VALIDATED && \
      ECU_RTOS_MEMORY_VALIDATED && ECU_WCET_VALIDATED && \
      ECU_CAN_LOAD_VALIDATED && ECU_WATCHDOG_VALIDATED && \
@@ -328,6 +334,9 @@
 #endif
 #if ECU_DRIVE_60S && !ECU_CURRENT_LIMITER_VALIDATED
 #error "Vehicle release evidence missing for the measured-current limiter (ECU_CURRENT_LIMITER_VALIDATED)"
+#endif
+#if ECU_DRIVE_60S && !ECU_INVERTER_RESTART_VALIDATED
+#error "Vehicle release evidence missing for the inverter restart time (ECU_INVERTER_RESTART_VALIDATED)"
 #endif
 #if !ECU_CURRENT_MODEL_VALIDATED && !ECU_MEASURED_CURRENT_LIMITER
 #error "Vehicle release evidence missing for pack current model (ECU_CURRENT_MODEL_VALIDATED)"
