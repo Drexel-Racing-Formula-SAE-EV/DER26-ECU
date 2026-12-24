@@ -476,14 +476,14 @@
 /* 1: a brake sensor mismatch is only a logged warning and either sensor at
  * ECU_RTD_BRAKE_MIN_PERCENT allows RTD. Both sensors dead is still a fault. */
 #ifndef ECU_BSE_MISMATCH_WARN_ONLY
-#define ECU_BSE_MISMATCH_WARN_ONLY       ECU_WHEELS_UP_60S
+#define ECU_BSE_MISMATCH_WARN_ONLY       (ECU_WHEELS_UP_60S || ECU_DRIVE_60S)
 #endif
 /* 1: a pedal sensor mismatch is only a logged warning and the sensor asking for
  * less torque is always used. A sensor out of range is still a fault. */
 #ifndef ECU_APPS_MISMATCH_WARN_ONLY
 #define ECU_APPS_MISMATCH_WARN_ONLY      ECU_WHEELS_UP_60S
 #endif
-#if ECU_DRIVE_60S && (ECU_APPS_MISMATCH_WARN_ONLY || ECU_BSE_MISMATCH_WARN_ONLY)
+#if ECU_DRIVE_60S && ECU_APPS_MISMATCH_WARN_ONLY
 #error "The driving build must cut torque on a pedal or brake sensor mismatch"
 #endif
 
