@@ -285,7 +285,7 @@ void apps_task_fn(void *arg)
             int16_t capability_limited_0p1nm =
                 cm200_clamp_motoring_torque(&data->board.cm200,
                                             target_torque_0p1nm);
-#if ECU_WHEELS_UP_60S
+#if ECU_PACK_60S
             if(capability_limited_0p1nm > ECU_WHEELS_UP_MOTORING_CEILING_0P1NM)
             {
                 capability_limited_0p1nm = ECU_WHEELS_UP_MOTORING_CEILING_0P1NM;
@@ -329,7 +329,7 @@ void apps_task_fn(void *arg)
                 data->board.cm200.frame[CM200_FRAME_TORQUE_TIMER].sane &&
                 !data->board.cm200.frame[CM200_FRAME_TORQUE_TIMER].stale;
             state_snapshot = data->torque_clamp_state;
-#if ECU_WHEELS_UP_CHARACTERIZATION
+#if ECU_MEASURED_CURRENT_LIMITER
             const ecu_char_limiter_t char_limiter_snapshot = data->char_limiter;
             const bool char_current_fresh =
                 ams_slow_current_fresh(&data->board.ams, snapshot_ms,
@@ -393,7 +393,7 @@ void apps_task_fn(void *arg)
             const bool dwt_available = stm32f767_cycle_counter_available();
             const uint32_t clamp_start_cycles =
                 stm32f767_cycle_counter_read();
-#if ECU_WHEELS_UP_CHARACTERIZATION
+#if ECU_MEASURED_CURRENT_LIMITER
             /* Characterization: no model clamp. Measured-current limiter,
              * motoring only, fixed ceiling. Re-checked at the CAN commit. */
             (void)state_snapshot;

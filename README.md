@@ -2,7 +2,7 @@
 
 STM32F767ZI + FreeRTOS firmware for the Drexel Electric Racing DER26 vehicle ECU.
 
-**Newest release: r24**, preset `wheels-up-60s`. That is a wheels-off-the-ground build for the 60S pack. It is not a driving build.
+**Newest release: r24**, preset `wheels-up-60s`. That is a wheels-off-the-ground build for the 60S pack. It is not a driving build. The [driving build](docs/DRIVING_BUILD_60S.md), preset `drive-60s`, is locked until its checks are proven.
 
 The ECU acquires driver and vehicle inputs, supervises the AMS and CM200 inverter, generates a bounded torque request, controls supporting low-voltage functions such as coolant pumping, and records vehicle/CAN data to SD storage.
 

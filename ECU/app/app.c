@@ -200,8 +200,8 @@ void app_create()
 	app.coolant_temp_out = 0.0;
 	app.coolant_telemetry_valid = false;
 	app.coolant_fault_flags = 0u;
-	/* Wheels-up starts at full pump speed even with the AUTO curve qualified. */
-	app.coolant_pump_mode = ECU_WHEELS_UP_60S ? 1u : 0u;
+	/* The 60S car starts at full pump speed even with the AUTO curve qualified. */
+	app.coolant_pump_mode = ECU_PACK_60S ? 1u : 0u;
 	app.coolant_pump_manual_percent = 100.0f;
 	app.coolant_pump_command_percent = 100.0f;
 	app.coolant_pump_s_duty_percent = 100.0f;

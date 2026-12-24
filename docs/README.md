@@ -12,6 +12,7 @@ This directory is the maintained documentation set for the DER26 ECU firmware.
 - [Repository layout](REPOSITORY_LAYOUT.md) — what belongs where and what is intentionally excluded.
 - [Changelog](CHANGELOG.md) — condensed current release history.
 - [Attribution](ATTRIBUTION.md) — project/vendor ownership boundaries.
+- [Driving build for the 60S pack](DRIVING_BUILD_60S.md) — what it changes, the current limiter, and what is still to prove.
 - [History](history/) — notes from finished work, such as the first wheels-up build.
 
 ## Interfaces and control contracts

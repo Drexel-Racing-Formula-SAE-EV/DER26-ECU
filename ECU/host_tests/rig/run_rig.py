@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Run every ECU fault scenario and compare with the expected outcome.
-usage: run_rig.py <rig binary> [random runs]
+usage: run_rig.py <rig binary> [random runs] [drive]
 D  keeps driving, ready-to-drive and AIRs untouched, full torque at the end
 L  torque off until the pedal is lifted, ready-to-drive and AIRs untouched
 R  ready-to-drive lost, AIRs opened, re-arm to drive
 A  as R, and the driver re-armed and drove
 S  ready-to-drive lost with the AIRs still closed, and the driver re-armed and drove
 X  ECU reset needed
+drive: the binary is the 60S driving build, see DRIVE.
 
 Everything runs twice with the same expectations: with an inverter that restarts
 at once, and with one that needs time (CM_RESTART_MS in ecu_rig.c). KNOWN lists
@@ -17,6 +18,11 @@ rig = sys.argv[1]; runs = int(sys.argv[2]) if len(sys.argv) > 2 else 200
 #         0    1-6     7-11   12-14 15-19  20-24  25-27 28-33   34-36 37-40
 expect = 'D' + 'DDDDDD' + 'DDLLD' + 'DLR' + 'DLDLX' + 'DDDLD' + 'DDD' + 'DDDDDD' + 'DDD' + 'LRLD' + \
          'DDDDDDD' + 'L' + 'DDDD' + 'AL' + 'SD' + 'D'
+# The driving build keeps the rules of the vehicle profile: faults of 3 s are over its
+# 2 s hold, an inverter reboot latches, and +60 A stays below its 70 A.
+DRIVE = {10: 'X', 13: 'R', 18: 'X', 23: 'R', 37: 'D', 54: 'X'}
+drive = sys.argv[3:] == ['drive']
+if drive: expect = ''.join(DRIVE.get(i, c) for i, c in enumerate(expect))
 n = int(subprocess.run([rig], capture_output=True, text=True).stdout)
 assert n == len(expect), (n, len(expect))
 # Scenario 11: each 60 ms CAN dropout makes the ECU disable the inverter, which
@@ -43,6 +49,13 @@ def run_all(restart):
     wrong = [o for o in ex_out if 'RULE' in o or o.startswith('STUCK') or not o]
     print(f'random faults with a random driver: {runs} runs, {len(wrong)} broke a rule'); print(''.join(wrong[:6]), end='')
     return bool(bad or fails or wrong)
+if drive:
+    failed = [run_all(0)]
+    # An inverter that echoes 0 Nm for 100 ms after an enable fails the strict echo
+    # check of this build, on the first press. Open question, not a pass.
+    slow = subprocess.run([rig, '0'], capture_output=True, text=True).stdout
+    failed.append('NEEDS ECU RESET' not in slow)
+    print('KNOWN with a slow inverter restart: the echo check stops this build'); sys.exit('FAIL ECU fault rig, driving build' if any(failed) else print('PASS ECU fault rig, driving build') or 0)
 failed = [run_all(0), run_all(None)]
 print(f'KNOWN with a slow inverter restart: {len(KNOWN)} scenario still breaks a rule (KN above)')
 sys.exit('FAIL ECU fault rig' if any(failed) else print('PASS ECU fault rig') or 0)

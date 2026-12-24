@@ -181,7 +181,7 @@ static void publish_prediction_locked(app_data_t *data,
     data->current_prediction = prediction;
 }
 
-#if ECU_WHEELS_UP_CHARACTERIZATION
+#if ECU_MEASURED_CURRENT_LIMITER
 /* Characterization replacement for the model residual monitor: a measured-
  * current limiter and hard trip. Its latched fault is published through
  * current_model_residual_fault so every existing removal path applies. */
@@ -202,6 +202,13 @@ static void update_characterization_monitor(app_data_t *data, uint32_t now_ms)
             (float)data->cm200_command_torque_0p1nm * 0.1f,
         .ceiling_nm = (float)ECU_WHEELS_UP_MOTORING_CEILING_0P1NM * 0.1f,
         .current_limit_a = ECU_CHAR_CURRENT_LIMIT_A,
+        .torque_feedback_nm =
+            (float)data->board.cm200.torque_feedback_0p1nm * 0.1f,
+        .motor_speed_rpm = (float)data->board.cm200.motor_speed_rpm,
+        .bus_voltage_v = (float)data->board.cm200.dc_bus_voltage_0p1v * 0.1f,
+        .operating_point_valid =
+            (cm200_frame_age_ms(&data->board.cm200, CM200_FRAME_MOTOR_POSITION, now_ms) <= ECU_CHAR_MAX_POINT_AGE_MS) &&
+            (cm200_frame_age_ms(&data->board.cm200, CM200_FRAME_VOLTAGE, now_ms) <= ECU_CHAR_MAX_POINT_AGE_MS),
         .sample_tick_ms = data->board.ams.last_electrical_rx_tick,
         .sample_sequence = data->board.ams.compact_electrical_sequence,
         .now_ms = now_ms,
@@ -278,6 +285,8 @@ static void char_commit_reverify(const app_data_t *data,
     else if(candidate->selected_torque_nm >
             data->char_limiter.torque_limit_nm)
     {
+        /* The limit moved since the command was worked out: send the limit. */
+        *committed_torque_nm = floorf(data->char_limiter.torque_limit_nm * 10.0f) * 0.1f;
         *reason = ECU_CLAMP_REASON_LATE_AUTHORITY_TIGHTENING;
     }
     else
@@ -290,7 +299,7 @@ static void char_commit_reverify(const app_data_t *data,
 
 static void update_current_residual_monitor(app_data_t *data, uint32_t now_ms)
 {
-#if ECU_WHEELS_UP_CHARACTERIZATION
+#if ECU_MEASURED_CURRENT_LIMITER
     update_characterization_monitor(data, now_ms);
     return;
 #endif
@@ -645,7 +654,7 @@ void canbus_task_fn(void *arg)
 
             int16_t positive_cap_0p1nm =
                 data->board.cm200.motor_torque_available_0p1nm;
-#if ECU_WHEELS_UP_60S
+#if ECU_PACK_60S
             /* Recheck the ceiling on the queued command at the mailbox. */
             if(positive_cap_0p1nm > ECU_WHEELS_UP_MOTORING_CEILING_0P1NM)
             {
@@ -696,7 +705,7 @@ void canbus_task_fn(void *arg)
             {
                 candidate = &request.torque_contract.candidate;
                 commit_reason = candidate->reason;
-#if ECU_WHEELS_UP_CHARACTERIZATION
+#if ECU_MEASURED_CURRENT_LIMITER
                 char_commit_reverify(data, candidate, &verification,
                                      commit_now_ms,
                                      &committed_torque_nm, &commit_reason);

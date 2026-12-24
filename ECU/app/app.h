@@ -100,7 +100,7 @@
 
 #define MAXTRQ 200 /* Maximum requested motoring torque in Nm at 100% APPS. */
 /* Torque at 100% pedal. A build with a lower ceiling uses all of the pedal for it. */
-#if ECU_WHEELS_UP_60S
+#if ECU_PACK_60S
 #define PEDAL_FULL_TORQUE_0P1NM ECU_WHEELS_UP_MOTORING_CEILING_0P1NM
 #else
 #define PEDAL_FULL_TORQUE_0P1NM (MAXTRQ * 10)
@@ -216,7 +216,7 @@ typedef struct {
 	ecu_pack_current_calibration_runtime_t pack_current_calibration_runtime;
 	ecu_torque_clamp_state_t torque_clamp_state;
 	ecu_current_residual_monitor_t current_residual_monitor;
-	/* Used only by ECU_WHEELS_UP_CHARACTERIZATION builds. */
+	/* Used only by ECU_MEASURED_CURRENT_LIMITER builds. */
 	ecu_char_limiter_t char_limiter;
 	ecu_current_prediction_snapshot_t current_prediction;
 	volatile int16_t ams_cm200_voltage_delta_0p1v;

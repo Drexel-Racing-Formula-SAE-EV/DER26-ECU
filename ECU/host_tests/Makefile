@@ -163,7 +163,7 @@ help:
 make-build-dir:
 	mkdir -p $(BUILD_DIR)
 
-unit: make-build-dir fast-current ams-cell-info characterization-limiter torque-path
+unit: make-build-dir fast-current ams-cell-info characterization-limiter torque-path limiter-sim
 	$(CC) $(CFLAGS_COMMON) $(LEGACY_AMS_GATE_FLAG) $(UNIT_SRC) -o $(UNIT_BIN) $(LDLIBS)
 	$(UNIT_BIN)
 	$(CC) $(CFLAGS_COMMON) $(HOST_STUB_CFLAGS) unit/pedal_event_test.c ../logic/pedals/ecu_pedal_event.c ../drivers/sensors/poten.c ../drivers/sensors/map.c ../logic/faults/ecu_safety.c -o build/pedal_event_test $(LDLIBS)
@@ -211,11 +211,20 @@ ams-why-decode: make-build-dir
 fault-rig: make-build-dir
 	bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/ecu_rig
 	python3 rig/run_rig.py $(BUILD_DIR)/ecu_rig 300
+	RIG_BUILD=drive bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/ecu_rig_drive
+	python3 rig/run_rig.py $(BUILD_DIR)/ecu_rig_drive 300 drive
 
 .PHONY: torque-path
 torque-path: make-build-dir
 	bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/torque_path_test torque_path_test.c
 	$(BUILD_DIR)/torque_path_test
+
+.PHONY: limiter-sim
+limiter-sim: make-build-dir
+	bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/limiter_sim limiter_sim.c
+	$(BUILD_DIR)/limiter_sim check
+	RIG_BUILD=drive bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/limiter_sim_drive limiter_sim.c
+	$(BUILD_DIR)/limiter_sim_drive check
 
 .PHONY: fast-current
 fast-current: make-build-dir
@@ -415,6 +424,11 @@ analyze: make-build-dir
 	$(CC) $(CFLAGS_COMMON) $(STORAGE_CFLAGS) -fanalyzer -fsyntax-only $(SDCARD_SERVICE_SRC)
 	$(CC) $(CFLAGS_COMMON) -fanalyzer -fsyntax-only $(CALIBRATION_ARTIFACT_SRC)
 
+DRIVE_60S := -DECU_BUILD_PROFILE=1 -DECU_DRIVE_60S=1 -DECU_AMS_SEGMENT_COUNT=4
+DRIVE_60S_GATES := ECU_PINMAP_VALIDATED ECU_APPS_CALIBRATION_VALIDATED ECU_BSE_CALIBRATION_VALIDATED \
+	ECU_DISCRETE_INPUTS_VALIDATED ECU_AMS_PROTOCOL_VALIDATED ECU_CURRENT_LIMITER_VALIDATED ECU_COOLING_VALIDATED \
+	ECU_RTOS_MEMORY_VALIDATED ECU_WCET_VALIDATED ECU_CAN_LOAD_VALIDATED ECU_WATCHDOG_VALIDATED ECU_SAFE_OUTPUTS_VALIDATED
+
 profile-gates:
 	$(CC) $(CFLAGS_COMMON) -DECU_BUILD_PROFILE=0 -fsyntax-only $(CORE_SRC)
 	$(CC) $(CFLAGS_COMMON) -DECU_BUILD_PROFILE=2 -fsyntax-only $(CORE_SRC)
@@ -465,6 +479,18 @@ profile-gates:
 	else \
 		echo "ERROR: fully acknowledged vehicle profile failed"; cat $$err; rm -f $$err; exit 1; \
 	fi
+	@err=$$(mktemp); \
+	if $(CC) $(CFLAGS_COMMON) $(DRIVE_60S) -DECU_BSPD_INTERFACE_3V3_VALIDATED=0 -fsyntax-only $(CORE_SRC) >/dev/null 2>$$err; then \
+		echo "ERROR: the driving build compiled without evidence"; rm -f $$err; exit 1; \
+	fi; \
+	for gate in "BSPD-OK" "CM200 broadcast" "DCL/CCL torque clamp" $(DRIVE_60S_GATES); do \
+		grep -q "$$gate" $$err || { echo "ERROR: the driving build does not ask for $$gate"; rm -f $$err; exit 1; }; \
+	done; echo "PASS driving build is locked and names all 15 open flags"; rm -f $$err
+	$(CC) $(CFLAGS_COMMON) $(DRIVE_60S) $(DRIVE_60S_GATES:%=-D%=1) -DECU_CM200_CAN_CONTRACT_VALIDATED=1 \
+		-DECU_AMS_POWER_CLAMP_VALIDATED=1 -fsyntax-only $(CORE_SRC)
+	@! $(CC) $(CFLAGS_COMMON) $(DRIVE_60S) $(DRIVE_60S_GATES:%=-D%=1) -DECU_CM200_CAN_CONTRACT_VALIDATED=1 \
+		-DECU_AMS_POWER_CLAMP_VALIDATED=1 -DECU_APPS_MISMATCH_WARN_ONLY=1 -fsyntax-only $(CORE_SRC) 2>/dev/null || \
+		(echo "ERROR: the driving build accepts a pedal mismatch warning"; exit 1)
 
 clang-analyze: make-build-dir
 	$(CLANG) $(CFLAGS_COMMON) $(CLANG_ANALYZE_FLAGS) $(POWER_CONSUMER_SRC)

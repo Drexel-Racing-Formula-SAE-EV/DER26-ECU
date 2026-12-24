@@ -15,6 +15,10 @@ static ecu_char_monitor_input_t sample(float amps, float committed_nm,
         .measured_pack_current_a = amps,
         .dcl_a = 200.0f,
         .committed_torque_nm = committed_nm,
+        .torque_feedback_nm = committed_nm,
+        .motor_speed_rpm = 100.0f,          /* slow: the ceiling is the only limit */
+        .bus_voltage_v = 220.0f,
+        .operating_point_valid = true,
         .ceiling_nm = CEIL,
         .current_limit_a = ILIM,
         .sample_tick_ms = now,
@@ -47,7 +51,7 @@ int main(void)
     assert(sel(&l, 100.0f) == 14.8f);
     ecu_char_limiter_init(&l);
 
-    /* Ramp: +2 Nm per new sample, bounded by committed + headroom. */
+    /* The limit rises to the 150 Nm ceiling. */
     float committed = 0.0f;
     uint32_t t = 1000u;
     for(uint32_t seq = 1u; seq <= 200u; seq++, t += 100u)
@@ -65,22 +69,21 @@ int main(void)
     (void)ecu_char_limiter_update(&l, &in);
     assert(l.torque_limit_nm == before);
 
-    /* Back-off above 80 % of the limit (40 A), no trip. */
+    /* Below the limit nothing is taken back. */
     in = sample(45.0f, committed, 201u, t += 100u);
     assert(!ecu_char_limiter_update(&l, &in));
-    assert(l.torque_limit_nm <= before - 10.0f + 0.01f);
-    assert(l.backoff_count == 1u);
+    assert((l.torque_limit_nm == before) && (l.backoff_count == 0u));
 
-    /* DCL below 50 A becomes the limit: 35 A > 0.8 * 30 A backs off. */
-    in = sample(35.0f, committed, 202u, t += 100u);
-    in.dcl_a = 30.0f;                           /* 35 A > 30 A DCL */
+    /* 60 A that the commands do not explain: 500 Nm/s from the torque applied,
+     * and a trip after 300 ms over the limit. */
     const float start_nm = committed;
-    assert(!ecu_char_limiter_update(&l, &in));
-    assert(l.torque_limit_nm <= start_nm - 50.0f + 0.01f);   /* 500 Nm/s */
-    in.sample_sequence = 203u; in.committed_torque_nm = sel(&l, 100.0f);
-    assert(!ecu_char_limiter_update(&l, &in));
-    in.sample_sequence = 204u; in.committed_torque_nm = sel(&l, 100.0f);
-    assert(ecu_char_limiter_update(&l, &in));   /* still over after 300 ms: trip */
+    for(uint32_t k = 1u; k <= 3u; k++)
+    {
+        in = sample(60.0f, committed, 201u + k, t += 100u);
+        assert(ecu_char_limiter_update(&l, &in) == (k == 3u));
+        if(k == 1u) assert(fabsf(l.torque_limit_nm - (start_nm - 50.0f)) < 0.01f);
+        committed = sel(&l, 100.0f);
+    }
     assert(l.fault_reason == ECU_CHAR_FAULT_OVERCURRENT);
     assert(sel(&l, 100.0f) == 0.0f);
 
@@ -146,7 +149,7 @@ int main(void)
     assert(!ecu_char_limiter_update(&l, &in) && (l.torque_limit_nm == 0.0f));
     in = sample(10.0f, 0.0f, 2u, 2000u);
     assert(!ecu_char_limiter_update(&l, &in));
-    assert((l.torque_limit_nm > 0.0f) && (l.torque_limit_nm <= 2.01f));
+    assert((l.torque_limit_nm > 0.0f) && (l.torque_limit_nm <= 10.01f));
 
     /* Stale measurement at zero torque: no trip, but no torque either. */
     ecu_char_limiter_init(&l);
@@ -176,11 +179,10 @@ int main(void)
     assert(!ecu_char_limiter_update(&l, &in) && (l.lost_count == 1u));
 
     /* ---- 0x68C fast current ---- */
-    /* Same ramp rate as 0x681: 20 Nm/s. */
+    /* 500 Nm/s: 100 Nm after 0.2 s, the ceiling after 0.3 s. */
     ecu_char_limiter_init(&l);
     committed = 0.0f;
-    in = sample(10.0f, 0.0f, 1u, 1000u);
-    for(uint32_t k = 0u; k < 50u; k++)
+    for(uint32_t k = 0u; k <= 15u; k++)
     {
         in = sample(10.0f, committed, 1u + (k / 5u), 1000u + (k / 5u) * 100u);
         in.now_ms = 1000u + k * 20u;
@@ -188,8 +190,9 @@ int main(void)
         in.fast_tick_ms = in.now_ms; in.fast_valid = true;
         assert(!ecu_char_limiter_update(&l, &in));
         committed = sel(&l, 200.0f);
+        if(k == 10u) assert((committed > 95.0f) && (committed < 115.0f));
     }
-    assert(l.using_fast && (committed > 18.0f) && (committed <= 20.01f));
+    assert(l.using_fast && (committed == CEIL));
 
     /* Each sample over the limit backs off 10 Nm, the fifteenth trips. */
     ecu_char_limiter_init(&l);
@@ -262,6 +265,49 @@ int main(void)
             assert(!ecu_char_limiter_update(&l, &in));
         }
         assert((cut == 100u) ? (sel(&l, 80.0f) == 80.0f) : (sel(&l, 80.0f) <= 11.0f));
+    }
+
+    /* ---- speed and voltage ---- */
+    /* 3000 rpm, 220 V, real gain 0.90, current 100 ms late: torque starts at the
+     * safe estimate, never passes the limit, and settles at 95 % of it. */
+    ecu_char_limiter_init(&l);
+    float nm = 0.0f, amps_line[5] = {0}, peak = 0.0f, amps = 0.0f;
+    const float per_nm = 3000.0f * 0.10472f / 0.90f / 220.0f;
+    for(uint32_t k = 0u; k < 200u; k++)
+    {
+        in = sample(0.0f, nm, 1u + (k / 5u), 1000u + (k / 5u) * 100u);
+        in.motor_speed_rpm = 3000.0f;
+        in.now_ms = in.fast_tick_ms = 1000u + k * 20u;
+        in.fast_valid = true; in.fast_sequence = k + 1u;
+        in.fast_current_a = amps_line[k % 5u];
+        amps_line[k % 5u] = nm * per_nm;
+        assert(!ecu_char_limiter_update(&l, &in));
+        nm = sel(&l, 150.0f);
+        amps = nm * per_nm;
+        if(amps > peak) peak = amps;
+        if(k == 5u) assert(fabsf(amps - ILIM * 0.95f * ECU_CHAR_GAIN_START / 0.90f) < 0.6f);
+    }
+    assert((amps > 0.94f * ILIM) && (peak < 0.97f * ILIM) && (fabsf(l.gain - 0.90f) < 0.01f));
+
+    /* Twice the speed or a lower AMS limit takes torque off on the next cycle, with
+     * no new current sample, and neither counts as an over-current. */
+    const float at_speed = l.torque_limit_nm;
+    in.now_ms += 10u; in.motor_speed_rpm = 6000.0f;
+    assert(!ecu_char_limiter_update(&l, &in) && (l.torque_limit_nm < 0.5f * at_speed));
+    in.motor_speed_rpm = 3000.0f; in.now_ms += 10u;
+    in.dcl_a = 20.0f; in.fast_sequence++; in.fast_current_a = amps; in.fast_tick_ms = in.now_ms;
+    assert(!ecu_char_limiter_update(&l, &in) && (l.torque_limit_nm < 0.4f * at_speed));
+    assert(l.over_limit_ms == 0u);
+
+    /* No speed or no voltage: no torque. */
+    for(uint32_t k = 0u; k < 3u; k++)
+    {
+        l.torque_limit_nm = 80.0f;
+        in = sample(10.0f, 80.0f, 900u + k, 90000u + k * 100u);
+        if(k == 0u) in.operating_point_valid = false;
+        if(k == 1u) in.bus_voltage_v = 0.0f;
+        if(k == 2u) in.motor_speed_rpm = NAN;
+        assert(!ecu_char_limiter_update(&l, &in) && (l.torque_limit_nm == 0.0f));
     }
 
     puts("PASS characterization limiter");
