@@ -544,6 +544,7 @@ can-clock-contract-gate:
 	$(PYTHON) -m py_compile $(REPO_ROOT)/Tools/logs/decode_can_log.py
 	$(PYTHON) tools/test_can_log_decoder.py $(REPO_ROOT)
 	$(PYTHON) tools/test_inverter_restart.py $(REPO_ROOT)
+	$(PYTHON) tools/test_torque_step_lag.py $(REPO_ROOT)
 
 .PHONY: derflash-test
 derflash-test:
