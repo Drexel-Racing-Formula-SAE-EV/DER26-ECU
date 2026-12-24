@@ -103,6 +103,8 @@ typedef struct
 {
     float torque_limit_nm;      /* current dynamic ceiling, 0..ceiling */
     float gain;                 /* see ECU_CHAR_GAIN_START */
+    float ceiling_current_a;    /* Effective limit used at the last update. */
+    float predicted_ceiling_nm;  /* Current-based ceiling before ramp and torque caps. */
     float speed_rad_s;
     float speed_rate_rad_s2;
     uint32_t last_update_ms;
@@ -162,6 +164,9 @@ bool ecu_char_limiter_update(ecu_char_limiter_t *lim,
 
 /* Effective current limit: min(fixed limit, DCL); 0 if unusable. */
 float ecu_char_effective_limit_a(float current_limit_a, float dcl_a);
+
+/* Round a nonnegative torque down to the 0.1 Nm wire resolution. */
+float ecu_char_quantize_torque_down(float torque_nm);
 
 /* Torque the APPS task may request. Motoring only, never above the ceiling,
  * the CM200 positive capability or the dynamic limit. Returns 0 when any

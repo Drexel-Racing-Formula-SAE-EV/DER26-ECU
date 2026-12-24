@@ -334,6 +334,8 @@ bool ecu_char_limiter_update(ecu_char_limiter_t *lim,
                      (over ? ECU_CHAR_OVER_FRACTION : ECU_CHAR_TARGET_FRACTION) *
                      in->bus_voltage_v / speed;
     }
+    lim->ceiling_current_a = limit_a;
+    lim->predicted_ceiling_nm = allowed_nm;
     lim->torque_limit_nm = at_least(0.0f,
         at_most(limit, at_most(allowed_nm, in->ceiling_nm)));
     return false;
@@ -362,9 +364,13 @@ float ecu_char_select_torque(const ecu_char_limiter_t *lim,
     if(t > cm200_positive_cap_nm) t = cm200_positive_cap_nm;
     if(t > lim->torque_limit_nm) t = lim->torque_limit_nm;
     if(t < 0.0f) t = 0.0f;
-    /* Quantize down to the 0.1 Nm command resolution. */
-    const float steps = floorf(t * 10.0f);
+    return ecu_char_quantize_torque_down(t);
+}
+
+float ecu_char_quantize_torque_down(float torque_nm)
+{
+    const float steps = floorf(torque_nm * 10.0f);
     const float quantized = steps / 10.0f;
     /* Multiplication can round up to the next command step. */
-    return (quantized <= t) ? quantized : (steps - 1.0f) / 10.0f;
+    return (quantized <= torque_nm) ? quantized : (steps - 1.0f) / 10.0f;
 }

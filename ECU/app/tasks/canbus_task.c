@@ -59,6 +59,23 @@ static int16_t torque_nm_to_0p1nm(float torque_nm)
     return (int16_t)lrintf(scaled);
 }
 
+static int16_t encode_cm200_command(uint8_t *packet, uint8_t counter,
+                                    float *torque_nm)
+{
+    const int16_t torque_0p1nm = torque_nm_to_0p1nm(*torque_nm);
+    *torque_nm = (float)torque_0p1nm * 0.1f;
+    if(torque_0p1nm == 0)
+    {
+        ecu_cm200_build_disable_packet(packet);
+    }
+    else
+    {
+        ecu_cm200_build_torque_packet(packet, torque_0p1nm);
+    }
+    ecu_cm200_apply_rolling_counter(packet, counter);
+    return torque_0p1nm;
+}
+
 static ecu_current_interval_t interval_union(ecu_current_interval_t first,
                                               ecu_current_interval_t second)
 {
@@ -282,17 +299,33 @@ static void char_commit_reverify(const app_data_t *data,
     {
         *reason = ECU_CLAMP_REASON_CM200_CAPABILITY_CHANGED;
     }
-    else if(candidate->selected_torque_nm >
-            data->char_limiter.torque_limit_nm)
-    {
-        /* The limit moved since the command was worked out: send the limit. */
-        *committed_torque_nm = floorf(data->char_limiter.torque_limit_nm * 10.0f) * 0.1f;
-        *reason = ECU_CLAMP_REASON_LATE_AUTHORITY_TIGHTENING;
-    }
     else
     {
-        *committed_torque_nm = candidate->selected_torque_nm;
-        *reason = candidate->reason;
+        const ecu_char_limiter_t *lim = &data->char_limiter;
+        const float limit_a = ecu_char_effective_limit_a(ECU_CHAR_CURRENT_LIMIT_A,
+                                                          v->dcl_a);
+        float cap_nm = lim->torque_limit_nm;
+        if(limit_a < lim->ceiling_current_a)
+        {
+            float predicted_nm = lim->predicted_ceiling_nm *
+                                 (limit_a / lim->ceiling_current_a);
+            const float current_a = fabsf(lim->last_measured_a);
+            if(current_a > limit_a && current_a <= lim->ceiling_current_a)
+            {
+                predicted_nm *= ECU_CHAR_OVER_FRACTION / ECU_CHAR_TARGET_FRACTION;
+            }
+            cap_nm = fminf(cap_nm, predicted_nm);
+        }
+        if(candidate->selected_torque_nm > cap_nm)
+        {
+            *committed_torque_nm = ecu_char_quantize_torque_down(cap_nm);
+            *reason = ECU_CLAMP_REASON_LATE_AUTHORITY_TIGHTENING;
+        }
+        else
+        {
+            *committed_torque_nm = candidate->selected_torque_nm;
+            *reason = candidate->reason;
+        }
     }
 }
 #endif
@@ -723,23 +756,8 @@ void canbus_task_fn(void *arg)
                 canbus->last_rejection_tick = commit_now_ms;
                 canbus->last_rejection_reason = (uint32_t)commit_reason;
             }
-            const int16_t committed_0p1nm =
-                torque_nm_to_0p1nm(committed_torque_nm);
-            if(committed_0p1nm == 0)
-            {
-                committed_torque_nm = 0.0f;
-                ecu_cm200_build_disable_packet(request.packet.data);
-            }
-            else
-            {
-                /* The clamp output is already command-quantized. */
-                committed_torque_nm = (float)committed_0p1nm * 0.1f;
-                ecu_cm200_build_torque_packet(request.packet.data,
-                                              committed_0p1nm);
-            }
-
-            ecu_cm200_apply_rolling_counter(request.packet.data,
-                                            transmitted_counter);
+            int16_t committed_0p1nm = encode_cm200_command(
+                request.packet.data, transmitted_counter, &committed_torque_nm);
             uint32_t transmitted_mailbox = 0u;
             tx_status = canbus_transmit_ready_tracked(
                 canbus, &request.packet, &transmitted_mailbox);
@@ -767,8 +785,8 @@ void canbus_task_fn(void *arg)
                 tx_status = canbus_wait_tx_complete(
                     canbus, transmitted_mailbox,
                     CANBUS_CM200_TX_COMPLETE_TIMEOUT_MS);
-                /* Known not sent (lost arbitration or a bus error): send the
-                 * same command and counter again while it is fresh. */
+                /* Known not sent: keep the counter, and recheck measured-current
+                 * commands against fresh authority before loading the retry. */
                 for(uint32_t k = 0u; (k < ECU_CM200_COMMAND_RESENDS) &&
                     (tx_status == HAL_ERROR) &&
                     ((uint32_t)(HAL_GetTick() - commit_now_ms) <
@@ -780,9 +798,42 @@ void canbus_task_fn(void *arg)
                         taskEXIT_CRITICAL();
                         break;
                     }
+#if ECU_MEASURED_CURRENT_LIMITER
+                    if(committed_0p1nm != 0)
+                    {
+                        const uint32_t retry_now_ms = HAL_GetTick();
+                        ams_update_stale(&data->board.ams, retry_now_ms);
+                        cm200_update_stale(&data->board.cm200, retry_now_ms);
+                        der26_power_immediate_authority_t retry_authority = {0};
+                        ecu_torque_commit_verification_t retry = verification;
+                        retry.authority_valid = ams_get_immediate_power_authority(
+                            &data->board.ams, retry_now_ms, &retry_authority);
+                        retry.discharge_authorized = retry_authority.discharge.authorized != 0u;
+                        retry.dcl_a = retry_authority.discharge.current_limit_a;
+                        retry.cm200_positive_cap_nm = fminf(retry.cm200_positive_cap_nm,
+                            (float)data->board.cm200.motor_torque_available_0p1nm * 0.1f);
+                        retry.commit_timestamp_us = retry_now_ms * 1000u;
+                        retry.safety_gate_valid = safety_gate_valid_locked(data);
+                        float retry_nm;
+                        ecu_torque_clamp_reason_t retry_reason;
+                        char_commit_reverify(data, candidate, &retry, retry_now_ms,
+                                             &retry_nm, &retry_reason);
+                        if(torque_nm_to_0p1nm(retry_nm) < committed_0p1nm)
+                        {
+                            committed_torque_nm = retry_nm;
+                            commit_reason = retry_reason;
+                            committed_0p1nm = encode_cm200_command(request.packet.data,
+                                transmitted_counter, &committed_torque_nm);
+                        }
+                    }
+#endif
                     transmitted_mailbox = 0u;
                     tx_status = canbus_transmit_ready_tracked(
                         canbus, &request.packet, &transmitted_mailbox);
+#if ECU_MEASURED_CURRENT_LIMITER
+                    cm200_note_command_pending(&data->board.cm200, tx_status == HAL_OK,
+                                               transmitted_counter, committed_0p1nm);
+#endif
                     taskEXIT_CRITICAL();
                     if(tx_status != HAL_OK)
                     {
