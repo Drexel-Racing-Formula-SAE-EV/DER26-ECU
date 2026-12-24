@@ -29,8 +29,8 @@ header[10:12] = RECORD.size.to_bytes(2, "little")
 header[12:15] = bytes((2, 8, 0))
 raw = bytes(header)
 raw += rec(100, 1, 0x6AD, bytes((1, 9, 0, 1)) + (1234).to_bytes(4, "big"))
-raw += rec(101, 2, 0x6A0, bytes((0, 0)) + (3500).to_bytes(2, "big") + (3501).to_bytes(2, "big") + (0xFFFF).to_bytes(2, "big"))
-raw += rec(102, 3, 0x6A1, bytes((0, 0)) + (225).to_bytes(2, "big", signed=True) + (-50).to_bytes(2, "big", signed=True) + (-32768).to_bytes(2, "big", signed=True))
+raw += rec(101, 2, 0x6A0, bytes(((9 << 3) | 2, 0)) + (3500).to_bytes(2, "big") + (0).to_bytes(2, "big") + (0xFFFF).to_bytes(2, "big"))
+raw += rec(102, 3, 0x6A1, bytes(((9 << 3) | 2, 0)) + (225).to_bytes(2, "big", signed=True) + (-50).to_bytes(2, "big", signed=True) + (-32768).to_bytes(2, "big", signed=True))
 raw += rec(103, 4, 0x6AE, (125).to_bytes(2, "big", signed=True) + (-120).to_bytes(2, "big", signed=True) + (120).to_bytes(2, "big") + (121).to_bytes(2, "big"))
 raw += rec(104, 5, 0x6AF, bytes((0x7F, 4, 0, 6)) + (55).to_bytes(2, "big") + (20).to_bytes(2, "big"))
 raw += rec(105, 6, 0x6B0, (-123456).to_bytes(4, "big", signed=True) + (-321).to_bytes(2, "big", signed=True) + bytes((2, 1)))
@@ -66,6 +66,7 @@ with tempfile.TemporaryDirectory() as td:
     assert len(rows) == 25
     assert rows[1]["id_name"] == "AMS_LOG_CELL_DETAIL"
     assert '"cell0_mV":3500' in rows[1]["decoded_fields_json"]
+    assert json.loads(rows[1]["decoded_fields_json"])["cell1_mV"] is None
     assert rows[6]["id_name"] == "AMS_ESTIMATOR_V4"
     assert rows[7]["id_name"] == "AMS_LOG_TX_SCHEDULER"
     assert '"protected_deadline_miss":3' in rows[7]["decoded_fields_json"]
@@ -97,10 +98,13 @@ with tempfile.TemporaryDirectory() as td:
     assert cells[0]["logger_sequence"] == "9"
     assert cells[0]["measurement_sequence"] == "1234"
     assert cells[0]["millivolts"] == "3500"
+    assert cells[0]["segment"] == "2"
+    assert cells[1]["millivolts"] == "" and cells[1]["valid"] == "0"
     assert cells[2]["valid"] == "0"
 
     with (directory / "decoded_ams_temps.csv").open(newline="") as f:
         temps = list(csv.DictReader(f))
+    assert temps[0]["segment"] == "2"
     assert temps[0]["temp_0p1C"] == "225"
     assert temps[1]["temp_0p1C"] == "-50"
     assert temps[2]["valid"] == "0"

@@ -41,6 +41,12 @@ int main(void)
     ecu_char_limiter_init(&l);
     assert(sel(&l, 100.0f) == 0.0f);
 
+    l.torque_limit_nm = nextafterf(14.8f, 0.0f);
+    assert(sel(&l, 100.0f) == 14.7f);
+    l.torque_limit_nm = 14.8f;
+    assert(sel(&l, 100.0f) == 14.8f);
+    ecu_char_limiter_init(&l);
+
     /* Ramp: +2 Nm per new sample, bounded by committed + headroom. */
     float committed = 0.0f;
     uint32_t t = 1000u;

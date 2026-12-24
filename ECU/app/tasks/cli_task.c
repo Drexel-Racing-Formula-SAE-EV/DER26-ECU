@@ -499,7 +499,7 @@ static int ams_why(const ams_t *a)
 	             AMS_WHY_BIT(a->diag_watchdog_flags, 1) ? "IWDG started" :
 	             "IWDG not started (BMS_OK held low)");
 
-	snprintf(d, sizeof(d), "AMS can_fault:%u logger_hb:%u (soft faults block ECU torque)",
+	snprintf(d, sizeof(d), "AMS can_fault:%u logger_hb:%u (soft faults are diagnostic)",
 	         AMS_WHY_BIT(a->diag_hb_flags, 6), AMS_WHY_BIT(a->diag_safety_flags, 6));
 	ams_why_line(!AMS_WHY_BIT(a->diag_hb_flags, 4), "soft faults", d);
 
