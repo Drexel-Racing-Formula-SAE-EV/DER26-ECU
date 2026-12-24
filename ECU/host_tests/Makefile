@@ -237,6 +237,10 @@ fault-rig: make-build-dir
 	python3 rig/run_rig.py $(BUILD_DIR)/ecu_rig 300
 	RIG_BUILD=drive bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/ecu_rig_drive
 	python3 rig/run_rig.py $(BUILD_DIR)/ecu_rig_drive 300 drive
+	RIG_RELAXED=1 bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/ecu_rig_relaxed
+	python3 rig/run_rig.py $(BUILD_DIR)/ecu_rig_relaxed 300 relaxed
+	RIG_RELAXED=1 RIG_BUILD=drive bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/ecu_rig_drive_relaxed
+	python3 rig/run_rig.py $(BUILD_DIR)/ecu_rig_drive_relaxed 300 drive relaxed
 
 .PHONY: torque-path
 torque-path: make-build-dir

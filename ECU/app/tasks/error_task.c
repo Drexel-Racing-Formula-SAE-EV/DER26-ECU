@@ -71,6 +71,9 @@ void error_task_fn(void *arg)
     ecu_persistent_fault_init(&sdc_soft_filter, supervisor_start_tick);
     bool sdc_soft_tripped = true;
     ecu_persistent_fault_t hv_bms_filter = {0};
+#if ECU_TEST_RELAXED
+    bool inverter_seen_ready = false;
+#endif
 
     ecu_discrete_filter_init(&imd_filter);
     ecu_discrete_filter_init(&bms_filter);
@@ -148,8 +151,9 @@ void error_task_fn(void *arg)
         data->canbus_fault = (data->canbus_rx_fault || data->canbus_tx_fault || data->canbus_hw_fault);
 
         raw_high = (HAL_GPIO_ReadPin(MTR_Fault_GPIO_Port, MTR_Fault_Pin) == GPIO_PIN_SET);
+        const bool mtr_fault_raw = ECU_MTR_FAULT_ACTIVE_HIGH ? raw_high : !raw_high;
         data->cascadia_error = ecu_discrete_fault_update(&mtr_fault_filter,
-                                                         ECU_MTR_FAULT_ACTIVE_HIGH ? raw_high : !raw_high,
+                                                         mtr_fault_raw,
                                                          ECU_DISCRETE_ASSERT_SAMPLES,
                                                          ECU_DISCRETE_CLEAR_SAMPLES);
 
@@ -189,7 +193,8 @@ void error_task_fn(void *arg)
 //						    );
         base_hard_fault = (data->coolant_fault ||
                            data->torque_clamp_overrun_fault ||
-                           data->cascadia_error ||
+                           /* ECU_TEST_RELAXED: goes to the CM200 supervisor. */
+                           (data->cascadia_error && !ECU_TEST_RELAXED) ||
                            data->startup_fault ||
                            data->can_start_pending ||
                            data->task_heartbeat_fault);
@@ -239,6 +244,7 @@ void error_task_fn(void *arg)
         cascadia_enable_allowed = (!ECU_OUTPUTS_INHIBITED &&
                                    !cm200_supervisor.startup_timeout_latched &&
                                    !cm200_supervisor.runtime_fault_latched &&
+                                   !cm200_supervisor.power_off &&
                                    ecu_faults_clear(&cm200_power_faults));
         /* Sequence unchanged from the known-good DER26 build: MTR_EN, then
          * Cascadia_ON ECU_CM200_POWER_SEQUENCE_DELAY_MS later. Added: once
@@ -273,16 +279,19 @@ void error_task_fn(void *arg)
             cascadia_enable_tick = entry;
         }
 
+        data->cm200_fault_now = cm200_immediate_fault || mtr_fault_raw;
         data->cm200_fault = ecu_cm200_supervisor_update(&cm200_supervisor,
                                                         data->cascadia_on,
                                                         cm200_feedback_ready,
-                                                        cm200_immediate_fault,
+                                                        cm200_immediate_fault ||
+                                                        (data->cascadia_error && ECU_TEST_RELAXED),
                                                         entry);
         data->cm200_feedback_seen = cm200_supervisor.ever_ready;
         data->cm200_startup_timeout = cm200_supervisor.startup_timeout_latched;
         data->cm200_runtime_fault_latched = cm200_supervisor.runtime_fault_latched;
 
-        if(data->cm200_startup_timeout || data->cm200_runtime_fault_latched)
+        if(data->cm200_startup_timeout || data->cm200_runtime_fault_latched ||
+           cm200_supervisor.power_off)
         {
             set_cascadia_on(0);
             set_cascadia_enable(0);
@@ -323,7 +332,13 @@ void error_task_fn(void *arg)
                                                        sdc_soft_now,
                                                        entry,
                                                        ECU_SDC_SOFT_FAULT_PERSIST_MS,
-                                                       ECU_SDC_SOFT_FAULT_RECOVER_MS);
+                                                       ECU_SDC_SOFT_FAULT_RECOVER_MS)
+#if ECU_TEST_RELAXED
+            /* Lost AMS messages or CAN keep Firmware_OK low at start only. Later
+             * they cut torque; the AMS opens the AIRs itself if it has to. */
+            && sdc_soft_tripped
+#endif
+            ;
         data->sdc_soft_fault_tripped = sdc_soft_tripped;
         shutdown_faults = (ecu_fault_inputs_t){
             .hard_fault = data->hard_fault,
@@ -333,6 +348,11 @@ void error_task_fn(void *arg)
             .cm200_fault = data->cm200_fault,
             .canbus_fault = sdc_soft_tripped,
         };
+#if ECU_TEST_RELAXED
+        /* HV stays on through an inverter fault while there are tries left. */
+        inverter_seen_ready = inverter_seen_ready || !data->cm200_fault;
+        shutdown_faults.cm200_fault = !inverter_seen_ready;
+#endif
 
         firmware_ok_allowed = (!ECU_OUTPUTS_INHIBITED &&
                                !rtd_trip_pulse_active &&

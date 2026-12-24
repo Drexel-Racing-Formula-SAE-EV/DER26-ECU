@@ -150,6 +150,7 @@ typedef struct {
 	volatile bool cm200_feedback_seen;
 	volatile bool cm200_startup_timeout;
 	volatile bool cm200_runtime_fault_latched;
+	volatile bool cm200_fault_now;	/* reported by the inverter in this cycle */
 	volatile bool dashboard_fault;
 	volatile bool mq_fault;
 	

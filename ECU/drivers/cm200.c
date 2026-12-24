@@ -232,6 +232,7 @@ static void update_torque_echo_integrity(cm200_t *dev, uint32_t now_ms)
     {
         dev->torque_echo_synced = true;
         dev->torque_echo_mismatch_count = 0u;
+        dev->torque_echo_over_count = 0u;
         dev->torque_echo_fault = false;
         return;
     }
@@ -250,7 +251,21 @@ static void update_torque_echo_integrity(cm200_t *dev, uint32_t now_ms)
     dev->torque_echo_mismatch_total++;
     const bool limit_reached = dev->torque_echo_mismatch_count >= CM200_INTEGRITY_MISMATCH_LIMIT;
     dev->torque_echo_warning = dev->torque_echo_warning || limit_reached;
-#if CM200_INTEGRITY_WARN_ONLY
+#if CM200_ECHO_OVER_CUTS
+    int16_t asked = (dev->last_command_torque_0p1nm > 0) ? dev->last_command_torque_0p1nm : 0;
+    if(dev->have_previous_command_tx && (dev->previous_command_torque_0p1nm > asked))
+    {
+        asked = dev->previous_command_torque_0p1nm;
+    }
+    if(dev->command_pending && (dev->pending_command_torque_0p1nm > asked))
+    {
+        asked = dev->pending_command_torque_0p1nm;
+    }
+    dev->torque_echo_over_count = (dev->commanded_torque_0p1nm <= asked) ? 0u :
+        (uint8_t)(dev->torque_echo_over_count + (dev->torque_echo_over_count < UINT8_MAX));
+    dev->torque_echo_synced = true;
+    dev->torque_echo_fault = dev->torque_echo_over_count >= CM200_INTEGRITY_MISMATCH_LIMIT;
+#elif CM200_INTEGRITY_WARN_ONLY
     dev->torque_echo_synced = true;
     dev->torque_echo_fault = false;
 #else
@@ -481,9 +496,14 @@ void cm200_update_stale(cm200_t *dev, uint32_t now_ms)
         return;
     }
 
+    dev->old_frames = 0u;
     for(uint8_t i = 0u; i < (uint8_t)CM200_FRAME_COUNT; i++)
     {
         const uint32_t timeout = frame_timeout((cm200_frame_index_t)i);
+        if((uint32_t)(now_ms - dev->frame[i].last_rx_tick) > CM200_FAULT_MESSAGE_MAX_AGE_MS)
+        {
+            dev->old_frames |= 1u << i;
+        }
         dev->frame[i].stale = (!dev->frame[i].valid ||
             ((uint32_t)(now_ms - dev->frame[i].last_rx_tick) > timeout));
     }
@@ -536,13 +556,19 @@ bool cm200_has_immediate_fault(const cm200_t *dev)
         return true;
     }
 
-    return ((dev->frame[CM200_FRAME_FAULTS].valid &&
+#if defined(ECU_TEST_RELAXED) && ECU_TEST_RELAXED
+#define FRESH(frame) ((dev->old_frames & (1u << (frame))) == 0u)
+#else
+#define FRESH(frame) true
+#endif
+    return ((dev->frame[CM200_FRAME_FAULTS].valid && FRESH(CM200_FRAME_FAULTS) &&
              ((dev->post_faults != 0u) || (dev->run_faults != 0u))) ||
-            (dev->frame[CM200_FRAME_INTERNAL_STATES].valid &&
+            (dev->frame[CM200_FRAME_INTERNAL_STATES].valid && FRESH(CM200_FRAME_INTERNAL_STATES) &&
              ((dev->vsm_state == 7u) || (dev->vsm_state == 15u))) ||
             dev->counter_fault ||
-            dev->torque_echo_fault ||
+            (dev->torque_echo_fault && FRESH(CM200_FRAME_TORQUE_TIMER)) ||
             dev->timer_reset_fault);
+#undef FRESH
 }
 
 bool cm200_feedback_healthy(const cm200_t *dev)
