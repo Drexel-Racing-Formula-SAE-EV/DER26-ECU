@@ -64,6 +64,35 @@ static int lowest_command(int event, int value, uint32_t reason)
     return lowest;
 }
 
+/* Inject a fresh positive DCL at mailbox readiness, after APPS computed torque. */
+static void lower_dcl_before_commit(void)
+{
+    app.board.ams.power_consumer.active_immediate.discharge.current_limit_a = 5.0f;
+    before_commit = NULL;
+}
+
+static int mailbox_torque(void)
+{
+    assert(mb.busy && mb.id == CM_CANBUS_ID);
+    return (int16_t)(mb.d[0] | (mb.d[1] << 8));
+}
+
+static void assert_late_dcl(void)
+{
+    run(1000u);
+    const int previous_nm = cm.cmd;
+    assert(previous_nm > 500);
+    before_commit = lower_dcl_before_commit;
+    for(unsigned i = 0; i < 30u && before_commit != NULL; i++)
+    {
+        run(1u);
+    }
+    assert(before_commit == NULL && app.cm200_target_torque_0p1nm > 500);
+    /* Inspect the first mailbox load before the next current-monitor cycle. */
+    const int limited_nm = mailbox_torque();
+    assert(limited_nm > 0 && limited_nm < previous_nm / 2);
+}
+
 int main(void)
 {
     char *args[] = {"torque_path_test", "0", NULL};
@@ -101,6 +130,8 @@ int main(void)
         if(app.throttle == 100 && target == 1500) seen |= 4u;
     }
     assert(seen == 7u);
+
+    assert_late_dcl();
 
     puts("PASS torque path");
     return 0;
