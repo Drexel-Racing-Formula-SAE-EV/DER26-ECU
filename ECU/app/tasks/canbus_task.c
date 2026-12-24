@@ -181,7 +181,7 @@ static void publish_prediction_locked(app_data_t *data,
     data->current_prediction = prediction;
 }
 
-#if ECU_WHEELS_UP_CHARACTERIZATION
+#if ECU_MEASURED_CURRENT_LIMITER
 /* Characterization replacement for the model residual monitor: a measured-
  * current limiter and hard trip. Its latched fault is published through
  * current_model_residual_fault so every existing removal path applies. */
@@ -290,7 +290,7 @@ static void char_commit_reverify(const app_data_t *data,
 
 static void update_current_residual_monitor(app_data_t *data, uint32_t now_ms)
 {
-#if ECU_WHEELS_UP_CHARACTERIZATION
+#if ECU_MEASURED_CURRENT_LIMITER
     update_characterization_monitor(data, now_ms);
     return;
 #endif
@@ -645,7 +645,7 @@ void canbus_task_fn(void *arg)
 
             int16_t positive_cap_0p1nm =
                 data->board.cm200.motor_torque_available_0p1nm;
-#if ECU_WHEELS_UP_60S
+#if ECU_PACK_60S
             /* Recheck the ceiling on the queued command at the mailbox. */
             if(positive_cap_0p1nm > ECU_WHEELS_UP_MOTORING_CEILING_0P1NM)
             {
@@ -696,7 +696,7 @@ void canbus_task_fn(void *arg)
             {
                 candidate = &request.torque_contract.candidate;
                 commit_reason = candidate->reason;
-#if ECU_WHEELS_UP_CHARACTERIZATION
+#if ECU_MEASURED_CURRENT_LIMITER
                 char_commit_reverify(data, candidate, &verification,
                                      commit_now_ms,
                                      &committed_torque_nm, &commit_reason);

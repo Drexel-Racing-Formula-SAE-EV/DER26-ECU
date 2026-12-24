@@ -12,6 +12,13 @@ if [[ "$ECU_BUILD_PROFILE" == wheels-up-60s ]]; then
   ECU_WHEELS_UP_60S=1
   ECU_AMS_SEGMENT_COUNT=4
 fi
+ECU_DRIVE_60S=0
+if [[ "$ECU_BUILD_PROFILE" == drive-60s ]]; then
+  [[ "${ECU_AMS_SEGMENT_COUNT:-4}" == 4 ]] || { echo "The 60S pack has four SMBs" >&2; exit 2; }
+  ECU_BUILD_PROFILE=1
+  ECU_DRIVE_60S=1
+  ECU_AMS_SEGMENT_COUNT=4
+fi
 ECU_AMS_SEGMENT_COUNT="${ECU_AMS_SEGMENT_COUNT:-5}"
 ECU_BSPD_INTERFACE_3V3_VALIDATED="${ECU_BSPD_INTERFACE_3V3_VALIDATED:-0}"
 ECU_CM200_CAN_CONTRACT_VALIDATED="${ECU_CM200_CAN_CONTRACT_VALIDATED:-0}"
@@ -33,7 +40,7 @@ case "$ECU_WHEELS_UP_CHARACTERIZATION" in
 esac
 
 if [[ "$ECU_BUILD_PROFILE" != "0" && "$ECU_BUILD_PROFILE" != "1" ]]; then
-  echo "ECU_BUILD_PROFILE must be 0 (bench), 1 (vehicle) or wheels-up-60s"
+  echo "ECU_BUILD_PROFILE must be 0 (bench), 1 (vehicle), wheels-up-60s or drive-60s"
   exit 1
 fi
 # Accept explicit operator reports for this target only. Do not infer CAN
@@ -41,14 +48,14 @@ fi
 wheel_inputs=()
 for name in ECU_PINMAP_VALIDATED ECU_APPS_CALIBRATION_VALIDATED \
     ECU_BSE_CALIBRATION_VALIDATED ECU_DISCRETE_INPUTS_VALIDATED ECU_COOLING_VALIDATED \
-    ECU_CURRENT_MODEL_VALIDATED ECU_CURRENT_RESIDUAL_VALIDATED \
+    ECU_CURRENT_MODEL_VALIDATED ECU_CURRENT_RESIDUAL_VALIDATED ECU_CURRENT_LIMITER_VALIDATED \
     ECU_RTOS_MEMORY_VALIDATED ECU_WCET_VALIDATED ECU_WATCHDOG_VALIDATED \
     ECU_SAFE_OUTPUTS_VALIDATED ECU_AMS_PROTOCOL_VALIDATED ECU_CAN_LOAD_VALIDATED \
     ECU_CURRENT_RESIDUAL_UNCERTAINTY_NEG_0P1A \
     ECU_CURRENT_RESIDUAL_UNCERTAINTY_POS_0P1A; do
   [[ -v "$name" ]] || continue
-  if [[ "$ECU_WHEELS_UP_60S" != 1 ]]; then
-    echo "$name is only accepted for wheels-up-60s" >&2
+  if [[ "$ECU_WHEELS_UP_60S" != 1 && "$ECU_DRIVE_60S" != 1 ]]; then
+    echo "$name is only accepted for wheels-up-60s and drive-60s" >&2
     exit 2
   fi
   value="${!name}"
@@ -67,6 +74,8 @@ case "$ECU_AMS_SEGMENT_COUNT" in
   4)
     if [[ "$ECU_WHEELS_UP_60S" == 1 ]]; then
       output_root="$ROOT_DIR/build-ecu-wheels-up-60s"
+    elif [[ "$ECU_DRIVE_60S" == 1 ]]; then
+      output_root="$ROOT_DIR/build-ecu-drive-60s"
     else
       [[ "$ECU_BUILD_PROFILE" == 0 ]] || { echo "4 SMBs require ECU bench profile 0" >&2; exit 1; }
       output_root="$ROOT_DIR/build-ecu-bench-60s"
@@ -129,6 +138,7 @@ CFLAGS=(
   -DSTM32F767xx
   "-DECU_BUILD_PROFILE=${ECU_BUILD_PROFILE}"
   "-DECU_WHEELS_UP_60S=${ECU_WHEELS_UP_60S}"
+  "-DECU_DRIVE_60S=${ECU_DRIVE_60S}"
   "-DECU_AMS_SEGMENT_COUNT=${ECU_AMS_SEGMENT_COUNT}"
   "-DECU_BSPD_INTERFACE_3V3_VALIDATED=${ECU_BSPD_INTERFACE_3V3_VALIDATED}"
   "-DECU_CM200_CAN_CONTRACT_VALIDATED=${ECU_CM200_CAN_CONTRACT_VALIDATED}"
@@ -137,6 +147,25 @@ CFLAGS=(
   "${wheel_inputs[@]}"
   "${boot_flags[@]}"
 )
+
+if [[ "$ECU_DRIVE_60S" == 1 ]]; then
+  printf '%s\n' "${CFLAGS[@]}" > "$BUILD_DIR/BUILD_FLAGS.txt"
+  # ecu_config.h refuses the build too; this names everything at once.
+  missing=()
+  for name in ECU_BSPD_INTERFACE_3V3_VALIDATED ECU_CM200_CAN_CONTRACT_VALIDATED \
+      ECU_AMS_POWER_CLAMP_VALIDATED ECU_PINMAP_VALIDATED ECU_APPS_CALIBRATION_VALIDATED \
+      ECU_BSE_CALIBRATION_VALIDATED ECU_DISCRETE_INPUTS_VALIDATED ECU_AMS_PROTOCOL_VALIDATED \
+      ECU_CURRENT_LIMITER_VALIDATED ECU_COOLING_VALIDATED ECU_RTOS_MEMORY_VALIDATED \
+      ECU_WCET_VALIDATED ECU_CAN_LOAD_VALIDATED ECU_WATCHDOG_VALIDATED \
+      ECU_SAFE_OUTPUTS_VALIDATED; do
+    [[ "${!name:-0}" == 1 ]] || missing+=("$name")
+  done
+  if (( ${#missing[@]} )); then
+    echo "The driving build is locked. Still to prove on the car:" >&2
+    printf '  %s\n' "${missing[@]}" >&2
+    exit 1
+  fi
+fi
 
 if [[ "$ECU_WHEELS_UP_60S" == 1 ]]; then
   # Preserve the attempted configuration even if a release check fails.
@@ -249,7 +278,7 @@ if [[ "$ECU_USB_BOOT" == 1 ]]; then
   python3 "$ROOT_DIR/Tools/flash/dfu_pack.py" --board ecu --app "$BUILD_DIR/DER26-ECU.bin" \
     --boot "$BUILD_DIR/ECU-bootloader.bin" --out "$BUILD_DIR" \
     --cells "$((ECU_AMS_SEGMENT_COUNT * 15))" --profile "$ECU_BUILD_PROFILE" \
-    --version "$(git -C "$ROOT_DIR" rev-parse --short=10 HEAD 2>/dev/null || echo nogit) $([[ "$ECU_WHEELS_UP_60S" == 1 ]] && echo wheels-up-60s || echo "profile$ECU_BUILD_PROFILE")"
+    --version "$(git -C "$ROOT_DIR" rev-parse --short=10 HEAD 2>/dev/null || echo nogit) $([[ "$ECU_WHEELS_UP_60S" == 1 ]] && echo wheels-up-60s || { [[ "$ECU_DRIVE_60S" == 1 ]] && echo drive-60s || echo "profile$ECU_BUILD_PROFILE"; })"
 fi
 arm-none-eabi-objdump -h -S "$BUILD_DIR/DER26-ECU.elf" > "$BUILD_DIR/DER26-ECU.list"
 

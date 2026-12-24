@@ -27,18 +27,36 @@
 #ifndef ECU_WHEELS_UP_60S
 #define ECU_WHEELS_UP_60S 0
 #endif
+/* Driving on the ground with the 60S pack. The fault rules are those of the full
+ * vehicle profile, not the relaxed ones of the wheels-up build. */
+#ifndef ECU_DRIVE_60S
+#define ECU_DRIVE_60S 0
+#endif
 #ifndef ECU_AMS_SEGMENT_COUNT
 #define ECU_AMS_SEGMENT_COUNT 5u
 #endif
 #if ECU_AMS_SEGMENT_COUNT != 4u && ECU_AMS_SEGMENT_COUNT != 5u
 #error "ECU_AMS_SEGMENT_COUNT must be 4 or 5"
 #endif
+#if (ECU_DRIVE_60S != 0) && (ECU_DRIVE_60S != 1)
+#error "ECU_DRIVE_60S must be 0 or 1"
+#endif
+#if ECU_DRIVE_60S && ECU_WHEELS_UP_60S
+#error "A build is either wheels-up or driving"
+#endif
+#if ECU_DRIVE_60S && (ECU_BUILD_PROFILE != ECU_BUILD_PROFILE_VEHICLE || ECU_AMS_SEGMENT_COUNT != 4u)
+#error "The 60S driving build requires the four-segment vehicle profile"
+#endif
+/* What belongs to the car with the 60S pack, wheels up or driving. */
+#define ECU_PACK_60S (ECU_WHEELS_UP_60S || ECU_DRIVE_60S)
+#if ECU_PACK_60S
+#define ECU_WHEELS_UP_MOTORING_CEILING_0P1NM 1500
+#endif
 #if ECU_WHEELS_UP_60S
 #if ECU_WHEELS_UP_60S != 1 || ECU_BUILD_PROFILE != ECU_BUILD_PROFILE_VEHICLE || ECU_AMS_SEGMENT_COUNT != 4u
 #error "Physical wheels-up requires the four-segment vehicle profile"
 #endif
-#define ECU_WHEELS_UP_MOTORING_CEILING_0P1NM 1500
-#elif ECU_AMS_SEGMENT_COUNT == 4u && ECU_BUILD_PROFILE != ECU_BUILD_PROFILE_BENCH
+#elif !ECU_DRIVE_60S && ECU_AMS_SEGMENT_COUNT == 4u && ECU_BUILD_PROFILE != ECU_BUILD_PROFILE_BENCH
 #error "The four-segment AMS configuration requires the inhibited ECU bench profile"
 #endif
 
@@ -55,18 +73,21 @@
 #if (ECU_WHEELS_UP_CHARACTERIZATION != 0) && (ECU_WHEELS_UP_CHARACTERIZATION != 1)
 #error "ECU_WHEELS_UP_CHARACTERIZATION must be 0 or 1"
 #endif
-#if ECU_WHEELS_UP_CHARACTERIZATION
-#if !ECU_WHEELS_UP_60S
+#if ECU_WHEELS_UP_CHARACTERIZATION && !ECU_WHEELS_UP_60S
 #error "Characterization requires the wheels-up 60S vehicle profile"
 #endif
+/* The driving build uses the same measured-current limiter, because the current
+ * model is not calibrated. */
+#define ECU_MEASURED_CURRENT_LIMITER (ECU_WHEELS_UP_CHARACTERIZATION || ECU_DRIVE_60S)
+#if ECU_MEASURED_CURRENT_LIMITER
 #if defined(ECU_CURRENT_MODEL_VALIDATED) && ECU_CURRENT_MODEL_VALIDATED
-#error "Characterization build cannot claim ECU_CURRENT_MODEL_VALIDATED"
+#error "A measured-current limiter build cannot claim ECU_CURRENT_MODEL_VALIDATED"
 #endif
 #if defined(ECU_CURRENT_RESIDUAL_VALIDATED) && ECU_CURRENT_RESIDUAL_VALIDATED
-#error "Characterization build cannot claim ECU_CURRENT_RESIDUAL_VALIDATED"
+#error "A measured-current limiter build cannot claim ECU_CURRENT_RESIDUAL_VALIDATED"
 #endif
 /* Hard pack-current limit; the limiter uses min(this, AMS DCL). Motoring only. */
-#define ECU_CHAR_CURRENT_LIMIT_A 50.0f
+#define ECU_CHAR_CURRENT_LIMIT_A (ECU_DRIVE_60S ? 70.0f : 50.0f)
 #endif
 
 /* Immutable source-package provenance for this reviewed TESTDAY drop.
@@ -77,7 +98,8 @@
 #endif
 #define ECU_CAN_LOGGER_SCHEMA_REVISION "LOGGER3"
 #define ECU_BUILD_CONFIG_FINGERPRINT \
-    (0xEC021007u ^ (ECU_WHEELS_UP_CHARACTERIZATION ? 0x00C4A700u : 0u))
+    (0xEC021007u ^ (ECU_WHEELS_UP_CHARACTERIZATION ? 0x00C4A700u : 0u) ^ \
+     (ECU_DRIVE_60S ? 0x00D21600u : 0u))
 
 #if ((ECU_BUILD_PROFILE != ECU_BUILD_PROFILE_BENCH) && \
      (ECU_BUILD_PROFILE != ECU_BUILD_PROFILE_VEHICLE) && \
@@ -90,6 +112,8 @@
 #define ECU_BUILD_PROFILE_NAME "wheels-up-60s-char"
 #elif ECU_WHEELS_UP_60S
 #define ECU_BUILD_PROFILE_NAME "wheels-up-60s-1m"
+#elif ECU_DRIVE_60S
+#define ECU_BUILD_PROFILE_NAME "drive-60s"
 #else
 #define ECU_BUILD_PROFILE_NAME "vehicle"
 #endif
@@ -204,6 +228,11 @@
 #ifndef ECU_CURRENT_RESIDUAL_VALIDATED
 #define ECU_CURRENT_RESIDUAL_VALIDATED 0
 #endif
+/* The measured-current limiter held the limit without a trip in a logged run on
+ * this car. Only the driving build needs it. */
+#ifndef ECU_CURRENT_LIMITER_VALIDATED
+#define ECU_CURRENT_LIMITER_VALIDATED 0
+#endif
 /* Residual-monitor measurement uncertainty is part of the vehicle release
  * evidence, not a magic test-only constant. Values are in 0.1 A so they remain
  * usable in preprocessor gates and are converted to amperes by canbus_task. */
@@ -225,16 +254,16 @@
 #endif
 
 /* Coolant inlet/outlet thermistors and loop pressure sensor. The 60S
- * wheels-up car has none: their absence is not a fault, and the pump is
+ * car has none: their absence is not a fault, and the pump is
  * locked at full speed (no closed-loop control). The flow sensor remains
  * monitored. */
 #ifndef ECU_COOLANT_TEMP_PRESSURE_SENSORS_INSTALLED
-#define ECU_COOLANT_TEMP_PRESSURE_SENSORS_INSTALLED (!ECU_WHEELS_UP_60S)
+#define ECU_COOLANT_TEMP_PRESSURE_SENSORS_INSTALLED (!ECU_PACK_60S)
 #endif
-/* Flow-meter supervision. Off on the 60S wheels-up car: the pump is locked
+/* Flow-meter supervision. Off on the 60S car: the pump is locked
  * at full speed, so no coolant reading changes any decision there. */
 #ifndef ECU_COOLANT_FLOW_SENSOR_REQUIRED
-#define ECU_COOLANT_FLOW_SENSOR_REQUIRED (!ECU_WHEELS_UP_60S)
+#define ECU_COOLANT_FLOW_SENSOR_REQUIRED (!ECU_PACK_60S)
 #endif
 #if (ECU_COOLANT_FLOW_SENSOR_REQUIRED != 0) && (ECU_COOLANT_FLOW_SENSOR_REQUIRED != 1)
 #error "ECU_COOLANT_FLOW_SENSOR_REQUIRED must be 0 or 1"
@@ -272,8 +301,9 @@
     (ECU_PINMAP_VALIDATED && ECU_APPS_CALIBRATION_VALIDATED && \
      ECU_BSE_CALIBRATION_VALIDATED && ECU_DISCRETE_INPUTS_VALIDATED && \
      ECU_AMS_PROTOCOL_VALIDATED && \
-     (ECU_WHEELS_UP_CHARACTERIZATION || \
+     (ECU_MEASURED_CURRENT_LIMITER || \
       (ECU_CURRENT_MODEL_VALIDATED && ECU_CURRENT_RESIDUAL_VALIDATED)) && \
+     (!ECU_DRIVE_60S || ECU_CURRENT_LIMITER_VALIDATED) && \
      ECU_COOLING_VALIDATED && \
      ECU_RTOS_MEMORY_VALIDATED && ECU_WCET_VALIDATED && \
      ECU_CAN_LOAD_VALIDATED && ECU_WATCHDOG_VALIDATED && \
@@ -296,10 +326,13 @@
 #if !ECU_AMS_PROTOCOL_VALIDATED
 #error "Vehicle release evidence missing for AMS protocol on the target pair (ECU_AMS_PROTOCOL_VALIDATED)"
 #endif
-#if !ECU_CURRENT_MODEL_VALIDATED && !ECU_WHEELS_UP_CHARACTERIZATION
+#if ECU_DRIVE_60S && !ECU_CURRENT_LIMITER_VALIDATED
+#error "Vehicle release evidence missing for the measured-current limiter (ECU_CURRENT_LIMITER_VALIDATED)"
+#endif
+#if !ECU_CURRENT_MODEL_VALIDATED && !ECU_MEASURED_CURRENT_LIMITER
 #error "Vehicle release evidence missing for pack current model (ECU_CURRENT_MODEL_VALIDATED)"
 #endif
-#if !ECU_CURRENT_RESIDUAL_VALIDATED && !ECU_WHEELS_UP_CHARACTERIZATION
+#if !ECU_CURRENT_RESIDUAL_VALIDATED && !ECU_MEASURED_CURRENT_LIMITER
 #error "Vehicle release evidence missing for current residual monitoring (ECU_CURRENT_RESIDUAL_VALIDATED)"
 #endif
 #if !ECU_COOLING_VALIDATED
@@ -355,17 +388,17 @@
 #define ECU_IWDG_RELOAD_REGISTER    999u
 
 /* Discrete input semantics after the external interface circuitry. */
-/* Only for the inverting interface on the 60S wheels-up rig.
+/* Only for the inverting interface on the 60S car.
  * The original fail-low interface must keep the default polarity. */
 #ifndef ECU_BSPD_INVERTING_INTERFACE
-#define ECU_BSPD_INVERTING_INTERFACE (ECU_WHEELS_UP_60S ? 1 : 0)
+#define ECU_BSPD_INVERTING_INTERFACE (ECU_PACK_60S ? 1 : 0)
 #endif
-#if ECU_BSPD_INVERTING_INTERFACE == 1 && ECU_WHEELS_UP_60S
+#if ECU_BSPD_INVERTING_INTERFACE == 1 && ECU_PACK_60S
 #define ECU_BSPD_OK_ACTIVE_HIGH       0
 #elif ECU_BSPD_INVERTING_INTERFACE == 0
 #define ECU_BSPD_OK_ACTIVE_HIGH       1
 #else
-#error "Inverting BSPD interface requires the 60S wheels-up profile"
+#error "Inverting BSPD interface requires a 60S vehicle profile"
 #endif
 #define ECU_BMS_FAIL_ACTIVE_HIGH      1
 #define ECU_IMD_FAIL_ACTIVE_HIGH      1
@@ -433,6 +466,9 @@
 #ifndef ECU_APPS_MISMATCH_WARN_ONLY
 #define ECU_APPS_MISMATCH_WARN_ONLY      ECU_WHEELS_UP_60S
 #endif
+#if ECU_DRIVE_60S && (ECU_APPS_MISMATCH_WARN_ONLY || ECU_BSE_MISMATCH_WARN_ONLY)
+#error "The driving build must cut torque on a pedal or brake sensor mismatch"
+#endif
 
 /* CM200 command contract from 0A-0163-04. */
 #define ECU_CM200_FORWARD_DIRECTION   1u
@@ -445,12 +481,12 @@
 #define ECU_TORQUE_FALL_STEP_0P1NM     200u
 /* Sample the pedal every 2 ms and command a change at once instead of at the
  * next 10 ms cycle. The model clamp assumes a 10 ms command period, so only the
- * characterization build (measured-current limiter) uses this. */
+ * builds with the measured-current limiter use this. */
 #ifndef ECU_PEDAL_EVENTS
-#define ECU_PEDAL_EVENTS ECU_WHEELS_UP_CHARACTERIZATION
+#define ECU_PEDAL_EVENTS ECU_MEASURED_CURRENT_LIMITER
 #endif
-#if ECU_PEDAL_EVENTS && !ECU_WHEELS_UP_CHARACTERIZATION
-#error "ECU_PEDAL_EVENTS is only reviewed for the characterization build"
+#if ECU_PEDAL_EVENTS && !ECU_MEASURED_CURRENT_LIMITER
+#error "ECU_PEDAL_EVENTS is only reviewed for the measured-current limiter"
 #endif
 #define ECU_CM200_POWER_SEQUENCE_DELAY_MS 3000u
 /* Minimum time the CM200 stays unpowered before a new power-up sequence. */

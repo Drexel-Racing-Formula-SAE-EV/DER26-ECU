@@ -481,7 +481,7 @@ int char_cmd(int argc, char *argv[])
 {
 	(void)argc;
 	(void)argv;
-#if ECU_WHEELS_UP_CHARACTERIZATION
+#if ECU_MEASURED_CURRENT_LIMITER
 	static const char *const reasons[] = {
 		"none", "overcurrent", "measurement_lost", "input_invalid"};
 	ecu_char_limiter_t l;
@@ -539,7 +539,7 @@ int char_cmd(int argc, char *argv[])
 	         (unsigned long)l.over_limit_ms);
 	cli_printline(cli, outline);
 #else
-	cli_printline(cli, "not a characterization build (ECU_WHEELS_UP_CHARACTERIZATION=0)");
+	cli_printline(cli, "this build has no measured-current limiter");
 #endif
 	return 0;
 }
