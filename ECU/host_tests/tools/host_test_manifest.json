@@ -12,6 +12,36 @@
     "status": "host-executed",
     "target": "drivers/cross-stress"
   },
+  "app/cli/cli_ams.c": {
+    "status": "target-and-static",
+    "target": "core-host-syntax/headless-build",
+    "rationale": "CLI commands for AMS status and updates."
+  },
+  "app/cli/cli_common.c": {
+    "status": "target-and-static",
+    "target": "core-host-syntax/headless-build",
+    "rationale": "CLI argument parsing."
+  },
+  "app/cli/cli_cooling.c": {
+    "status": "target-and-static",
+    "target": "core-host-syntax/headless-build",
+    "rationale": "CLI cooling command."
+  },
+  "app/cli/cli_drive.c": {
+    "status": "target-and-static",
+    "target": "core-host-syntax/headless-build",
+    "rationale": "CLI commands for the pedals, brakes, RTD, inverter and power limits."
+  },
+  "app/cli/cli_status.c": {
+    "status": "target-and-static",
+    "target": "core-host-syntax/headless-build",
+    "rationale": "CLI commands for ECU status, CAN, tasks, clock and faults."
+  },
+  "app/cli/cli_storage.c": {
+    "status": "target-and-static",
+    "target": "core-host-syntax/headless-build",
+    "rationale": "CLI commands for the SD card and data logger."
+  },
   "app/logging/ecu_data_logger.c": {
     "status": "target-and-static",
     "target": "task-contract-gate/core-host-syntax/headless-build",

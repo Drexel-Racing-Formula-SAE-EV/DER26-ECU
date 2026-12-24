@@ -65,7 +65,7 @@ The application uses FreeRTOS with task ownership split by functional responsibi
 - `canbus_task.c` — CAN supervision, command publication, protocol consumers.
 - `cool_task.c` — coolant sensing/control.
 - `dashboard_task.c` — dashboard-facing state.
-- `cli_task.c` — service diagnostics.
+- `cli_task.c` — service diagnostics. The commands are in `ECU/app/cli/`.
 - `error_task.c` — fault aggregation/safety supervision.
 - `acc_task.c` — supporting acquisition/state path retained by the current project.
 

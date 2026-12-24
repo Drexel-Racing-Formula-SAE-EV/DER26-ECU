@@ -39,7 +39,11 @@ can_c = read("drivers/canbus.c")
 can_task = read("app/tasks/canbus_task.c")
 isr = read("board/Core/Src/stm32f7xx_it.c")
 logger = read("app/logging/ecu_data_logger.c")
-cli = read("app/tasks/cli_task.c")
+cli = "\n".join(
+    read(rel)
+    for rel in ["app/tasks/cli_task.c"]
+    + sorted(p.relative_to(root).as_posix() for p in (root / "app/cli").glob("*.c"))
+)
 
 if '#define DER26_CAN_CONTRACT_NAME "DER26-CAN-V4"' not in app:
     raise SystemExit("FAIL ECU banner/contract name is not DER26-CAN-V4")
