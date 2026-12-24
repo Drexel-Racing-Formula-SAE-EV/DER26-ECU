@@ -1,6 +1,7 @@
 /* Pedal to CAN frame, through the real pedal and CAN tasks of the ECU rig. */
 #define RIG_MAIN rig_main
 #include "ecu_rig.c"
+#include "logic/pedals/ecu_pedal_curve.h"
 #include <assert.h>
 
 static void run(uint32_t ms)
@@ -95,6 +96,20 @@ static void assert_late_dcl(void)
 
 int main(void)
 {
+    const int16_t ceiling = ECU_WHEELS_UP_MOTORING_CEILING_0P1NM;
+    int16_t previous = 0;
+    for(uint8_t pedal = 0u; pedal <= 100u; pedal++)
+    {
+        const int16_t linear = ecu_pedal_torque_request(pedal, ceiling, false);
+        const int16_t squared = ecu_pedal_torque_request(pedal, ceiling, true);
+        assert(linear == (pedal * ceiling) / 100);
+        assert(squared >= previous && squared <= linear);
+        previous = squared;
+    }
+    assert(ecu_pedal_torque_request(0u, ceiling, true) == 0);
+    assert(ecu_pedal_torque_request(50u, ceiling, true) == ceiling / 4);
+    assert(previous == ceiling);
+
     char *args[] = {"torque_path_test", "0", NULL};
     setenv("RIG_CM_RESTART_MS", "0", 1);
     assert(rig_main(2, args) == 0);     /* leaves the car driving at 40 % pedal */

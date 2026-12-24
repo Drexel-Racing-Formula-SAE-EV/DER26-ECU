@@ -96,10 +96,18 @@
 #ifndef ECU_BUILD_SOURCE_REVISION
 #define ECU_BUILD_SOURCE_REVISION "DER26-ECU-v2.10.7-SAFETY2-20260827"
 #endif
+/* Select the demand curve only. Pedal plausibility still uses raw position. */
+#ifndef ECU_PEDAL_SQUARED
+#define ECU_PEDAL_SQUARED 0
+#endif
+#if (ECU_PEDAL_SQUARED != 0) && (ECU_PEDAL_SQUARED != 1)
+#error "ECU_PEDAL_SQUARED must be 0 or 1"
+#endif
+
 #define ECU_CAN_LOGGER_SCHEMA_REVISION "LOGGER3"
 #define ECU_BUILD_CONFIG_FINGERPRINT \
     (0xEC021007u ^ (ECU_WHEELS_UP_CHARACTERIZATION ? 0x00C4A700u : 0u) ^ \
-     (ECU_DRIVE_60S ? 0x00D21600u : 0u))
+     (ECU_DRIVE_60S ? 0x00D21600u : 0u) ^ (ECU_PEDAL_SQUARED ? 1u : 0u))
 
 #if ((ECU_BUILD_PROFILE != ECU_BUILD_PROFILE_BENCH) && \
      (ECU_BUILD_PROFILE != ECU_BUILD_PROFILE_VEHICLE) && \

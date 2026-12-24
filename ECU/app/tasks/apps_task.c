@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "logic/pedals/ecu_pedal_curve.h"
 #include "logic/pedals/ecu_pedal_event.h"
 #include "main.h"
 #include "app/tasks/apps_task.h"
@@ -256,7 +257,8 @@ void apps_task_fn(void *arg)
         {
             last_cycle.torque_active = true;
             const int16_t target_torque_0p1nm =
-                (int16_t)((data->throttle * PEDAL_FULL_TORQUE_0P1NM) / 100);
+                ecu_pedal_torque_request(data->throttle, PEDAL_FULL_TORQUE_0P1NM,
+                                         ECU_PEDAL_SQUARED != 0);
 
             der26_power_immediate_authority_t authority;
             ecu_torque_clamp_state_t state_snapshot;
