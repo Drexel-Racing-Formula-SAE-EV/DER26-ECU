@@ -92,7 +92,6 @@ void error_task_fn(void *arg)
         ecu_fault_inputs_t power_faults;
         ecu_fault_inputs_t shutdown_faults;
         ecu_fault_inputs_t cm200_power_faults;
-        bool ams_health_fault;
         bool sdc_soft_now;
         uint32_t comms_now_ms;
 
@@ -104,7 +103,7 @@ void error_task_fn(void *arg)
         comms_now_ms = HAL_GetTick();
         ams_update_stale(&data->board.ams, comms_now_ms);
         data->ams_fault = !ams_allows_torque(&data->board.ams);
-        ams_health_fault = !ams_health_ok(&data->board.ams);
+        data->ams_health_fault = !ams_health_ok(&data->board.ams);
         cm200_update_stale(&data->board.cm200, comms_now_ms);
         cm200_feedback_ready = cm200_feedback_healthy(&data->board.cm200);
         cm200_torque_ready = cm200_allows_torque(&data->board.cm200);
@@ -306,7 +305,7 @@ void error_task_fn(void *arg)
          * dropping HV. Pedal plausibility is torque-only (rules require motor
          * power off, which the torque gate does). Missing SoP authority is a
          * limit, not a fault, and never opens the SDC. */
-        sdc_soft_now = ams_health_fault ||
+        sdc_soft_now = data->ams_health_fault ||
                        data->canbus_fault ||
                        data->canbus_rx_fault ||
                        data->canbus_tx_fault

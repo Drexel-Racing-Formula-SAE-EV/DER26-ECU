@@ -15,9 +15,9 @@ the rules that the slow restart breaks today. They are printed, any other broken
 rule fails, and so does an entry that no longer breaks."""
 import concurrent.futures as cf, os, subprocess, sys
 rig = sys.argv[1]; runs = int(sys.argv[2]) if len(sys.argv) > 2 else 200
-#         0    1-6     7-11   12-14 15-19  20-24  25-27 28-33   34-36 37-40
+#         0    1-6     7-11   12-14 15-19  20-24  25-27 28-33   34-36 37-40 ... 58-60: 0 A limit, 61-62: real AMS faults
 expect = 'D' + 'DDDDDD' + 'DDLLD' + 'DLR' + 'DLDLX' + 'DDDLD' + 'DDD' + 'DDDDDD' + 'DDD' + 'LRLD' + \
-         'DDDDDDD' + 'L' + 'DDDD' + 'AL' + 'SD' + 'D'
+         'DDDDDDD' + 'L' + 'DDDD' + 'AL' + 'SD' + 'D' + 'LDD' + 'RR'
 # The driving build keeps the rules of the vehicle profile: faults of 3 s are over its
 # 2 s hold, an inverter reboot latches, and +60 A stays below its 70 A.
 DRIVE = {10: 'X', 13: 'R', 18: 'X', 23: 'R', 37: 'D', 54: 'X'}
