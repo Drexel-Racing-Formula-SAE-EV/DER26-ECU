@@ -270,8 +270,7 @@ static void char_commit_reverify(const app_data_t *data,
     {
         *reason = ECU_CLAMP_REASON_DEADLINE_OVERRUN;
     }
-    else if((candidate->capability_generation != v->capability_generation) ||
-            (candidate->selected_torque_nm < 0.0f) ||
+    else if((candidate->selected_torque_nm < 0.0f) ||
             (candidate->selected_torque_nm > v->cm200_positive_cap_nm))
     {
         *reason = ECU_CLAMP_REASON_CM200_CAPABILITY_CHANGED;

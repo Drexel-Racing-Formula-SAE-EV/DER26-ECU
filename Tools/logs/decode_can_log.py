@@ -477,6 +477,14 @@ RESET_FLAGS = {
 }
 
 
+# ecu_torque_clamp_reason_t, in order.
+REJECTION_REASONS = (
+    "none", "zero request", "input invalid", "calibration invalid", "AMS limit invalid",
+    "direction inhibit", "current limit", "reversal wait", "search exhausted",
+    "limit tightened late", "transition limit", "operating point changed",
+    "CM200 capability below the command", "current trip", "execution bound", "command too old")
+
+
 def summarize_session(path: Path) -> None:
     """Print firmware, reset cause, CAN errors and raw sensor ranges."""
     number = path.stem[3:]
@@ -510,6 +518,13 @@ def summarize_session(path: Path) -> None:
         print(f"{key}: {f'{min(values)} to {max(values)}' if values else 'not known'}")
     known = [row["ams_parallel_warn"] for row in rows if row["ams_parallel_warn"] != "-1"]
     print(f"rows with a parallel connection warning: {known.count('1') if known else 'not known'}")
+    if "commit_rejections" not in rows[0]:
+        return
+    print(f"commit_rejections: {rows[0]['commit_rejections']} at the start, "
+          f"{rows[-1]['commit_rejections']} at the end")
+    reason = int(rows[-1]["last_rejection_reason"])
+    name = REJECTION_REASONS[reason] if reason < len(REJECTION_REASONS) else "unknown"
+    print(f"last rejection: {name} ({reason})")
 
 
 def iter_records(raw: bytes) -> Iterable[tuple[int, int, int, int, int, bytes]]:
