@@ -402,6 +402,10 @@ int RIG_MAIN(int argc, char **argv)
     if(G.lossy_arming && T < INJ) F.ams_loss = F.cm_loss = F.ecu_tx_loss = armed_at ? 0 : .05;
     if(xp && T >= INJ && app.rtd_mode == RTD_ENABLED && T > armed_at + 1500u) explore_driver(T - INJ);
     if(T >= INJ) s->f(T - INJ);
+    const char *brake_case = getenv("RIG_BRAKE_CASE");
+    if(brake_case && T >= INJ && T < INJ + 1000u)
+      F.bse1 = !strcmp(brake_case, "dead") ? 1 : 1 + lerp(BSE1_MIN, BSE1_MAX, 20);
+    if(brake_case && T == INJ + 1000u) F.bse1 = 0;
     bus_step(); ams_step();
     static uint32_t open_at = 0; if(!air_closed && T >= 9000u && T - open_at > 1500u && fw_ok && ams_bms_ok && (!open_at || G.rearm)) air_closed = true;
     if(air_closed && (!fw_ok || !ams_bms_ok)) { air_closed = false; open_at = T; if(T >= INJ) air_open++; if(trace) printf("%u AIRs open fw=%d bms=%d\n", T, fw_ok, ams_bms_ok); }
@@ -412,7 +416,7 @@ int RIG_MAIN(int argc, char **argv)
     if(T >= INJ) { if(torque < mn) mn = torque; if(cm.cmd == 0) zero++; if(torque < .9 * before) below = true; if(below && !t90 && torque >= .9 * before) t90 = T - INJ;
       if(torque - prev > maxjump) maxjump = torque - prev; prev = torque; }
     check_rules(); if(xp && T >= INJ) explore_rules();
-    if(trace && T >= INJ && (T - INJ) % (argc > 2 && !strcmp(argv[2], "t2") ? 1u : 50u) == 0u && T < INJ + 4000u) printf("%u cmd %d tq %.1f A %.1f lim %.1f rtd %d f: ams%d can%d%d%d apps%d bse%d bp%d cm%d/%d\n", T, cm.cmd, torque, amps, app.char_limiter.torque_limit_nm, app.rtd_mode, app.ams_fault, app.canbus_rx_fault, app.canbus_tx_fault, app.canbus_hw_fault, app.apps_fault, app.bse_fault, app.bppc_fault, app.cm200_fault, app.cm200_ready);
+    if(trace && T >= INJ && (T - INJ) % (argc > 2 && !strcmp(argv[2], "t2") ? 1u : 50u) == 0u && T < INJ + 4000u) printf("%u cmd %d tq %.1f A %.1f lim %.1f rtd %d f: ams%d can%d%d%d apps%d bse%d warn%d bp%d cm%d/%d\n", T, cm.cmd, torque, amps, app.char_limiter.torque_limit_nm, app.rtd_mode, app.ams_fault, app.canbus_rx_fault, app.canbus_tx_fault, app.canbus_hw_fault, app.apps_fault, app.bse_fault, app.bse_warning, app.bppc_fault, app.cm200_fault, app.cm200_ready);
   }
   const char *end = torque >= .9 * before ? "recovers" : app.char_limiter.fault_latched || app.cm200_runtime_fault_latched || app.board.canbus.tx_outcome_uncertain_latched ? "NEEDS ECU RESET" : rtd_lost ? "needs RTD again" : (throttle_pct > 5 ? "lift pedal, then drives" : "REDUCED TORQUE");
   if(rnd) return bad_rules != 0;
@@ -420,7 +424,7 @@ int RIG_MAIN(int argc, char **argv)
   const bool full_drive = cm.cmd > 300 || cm.cmd * .1 * rpm * .10472 / bus_v > .5 * ECU_CHAR_CURRENT_LIMIT_A;
   if(xp) { const bool lat = app.char_limiter.fault_latched || app.cm200_runtime_fault_latched || app.board.canbus.tx_outcome_uncertain_latched;
     printf("%s rtd_lost %d air %d why %s%s%s%s", bad_rules ? "RULE " : full_drive ? "drives" : lat ? "RESET " : "STUCK ", rtd_lost, air_open, app.char_limiter.fault_latched ? "limiter " : "", app.cm200_runtime_fault_latched ? "cm200 " : "", app.board.canbus.tx_outcome_uncertain_latched ? "tx " : "", lat ? "" : "- ");
-    if(!full_drive) printf("[rtd %d cmd %d fw %d ams%d can%d%d%d apps%d bse%d bp%d cm%d/%d tq %.0f A %.0f lim %.0f] ", app.rtd_mode, cm.cmd, fw_ok, app.ams_fault, app.canbus_rx_fault, app.canbus_tx_fault, app.canbus_hw_fault, app.apps_fault, app.bse_fault, app.bppc_fault, app.cm200_fault, app.cm200_ready, torque, amps, app.char_limiter.torque_limit_nm);
+    if(!full_drive) printf("[rtd %d cmd %d fw %d ams%d can%d%d%d apps%d bse%d warn%d bp%d cm%d/%d tq %.0f A %.0f lim %.0f] ", app.rtd_mode, cm.cmd, fw_ok, app.ams_fault, app.canbus_rx_fault, app.canbus_tx_fault, app.canbus_hw_fault, app.apps_fault, app.bse_fault, app.bppc_fault, app.cm200_fault, app.cm200_ready, torque, amps, app.char_limiter.torque_limit_nm);
     for(int i = 0; i < nev; i++) printf("| %s @%u %ums %.2f ", en[ev[i].e], ev[i].at, ev[i].len, ev[i].v); printf("\n"); return bad_rules != 0; }
   char back[16]; if(!below) strcpy(back, "  -   "); else if(t90) snprintf(back, sizeof back, "%4.1f s", t90 / 1000.0); else strcpy(back, "never ");
   if(s->pre) printf("  [arming tries %d, torque before pedal %.1f Nm, max %.0f rpm, max %.0f A] ", tries, rest_torque, rpm_max, amps_max);
