@@ -29,7 +29,7 @@ typedef enum
     EV_CAN, EV_CAN_START, EV_AMS_HEALTH, EV_AMS_NO_TORQUE, EV_AMS_LIMIT_HELD,
     EV_AMS_BACKUP_LIMIT, EV_APPS, EV_BSE, EV_BRAKE_THROTTLE, EV_APPS_WARNING,
     EV_BSE_WARNING, EV_CURRENT_TRIP, EV_TORQUE_LOOP_LATE, EV_COOLANT, EV_TASK_STUCK,
-    EV_HV_WHILE_BMS_LOW, EV_SD_CARD, EV_READY_TO_DRIVE,
+    EV_HV_WHILE_BMS_LOW, EV_SD_CARD, EV_ACCELEROMETER, EV_ACC_BUS_FREED, EV_READY_TO_DRIVE,
     EV_AMS_BLOCKER, /* and one for each bit */
     EV_COUNT = EV_AMS_BLOCKER + AMS_BLOCKERS
 } event_id_t;
@@ -66,6 +66,8 @@ static const struct { const char *name; uint32_t shut_down_ms; } event[EV_AMS_BL
     [EV_TASK_STUCK] = {"TASK_STUCK", 0u},
     [EV_HV_WHILE_BMS_LOW] = {"HV_WHILE_BMS_LOW", NEVER},
     [EV_SD_CARD] = {"SD_CARD_NOT_LOGGING", NEVER},
+    [EV_ACCELEROMETER] = {"ACCELEROMETER", NEVER},
+    [EV_ACC_BUS_FREED] = {"ACCELEROMETER_BUS_FREED", NEVER},
     [EV_READY_TO_DRIVE] = {"READY_TO_DRIVE", NEVER},
 };
 
@@ -89,7 +91,7 @@ typedef struct
 static event_state_t state[EV_COUNT];
 static ecu_event_row_t row[ROWS];
 static volatile uint32_t head, tail, lost;
-static uint32_t restarts_seen, echoes_seen;
+static uint32_t restarts_seen, echoes_seen, bus_freed_seen;
 static bool firmware_ok_seen;
 
 /* Written by the CAN receive interrupt. */
@@ -97,6 +99,7 @@ static uint8_t reason[8];
 static uint32_t reason_ms, blockers_seen;
 static bool reason_known;
 static ecu_ams_noise_t noise;
+static volatile uint8_t ams_setup;      /* byte 7 of 0x6C4 */
 static crash_record_t ams_crash, ams_crash_parts;
 static uint8_t ams_crash_have;
 static bool ams_crash_new;
@@ -105,9 +108,10 @@ void ecu_event_log_init(void)
 {
     memset(state, 0, sizeof(state));
     head = tail = lost = 0u;
-    restarts_seen = echoes_seen = 0u;
+    restarts_seen = echoes_seen = bus_freed_seen = 0u;
     firmware_ok_seen = false;
     reason_known = false;
+    ams_setup = 0u;
     blockers_seen = 0u;
     memset(&noise, 0, sizeof(noise));
     memset(&ams_crash, 0, sizeof(ams_crash));
@@ -211,6 +215,9 @@ void ecu_event_log_sample(const app_data_t *app, uint32_t stuck_tasks, uint32_t 
     update(EV_TASK_STUCK, stuck_tasks != 0u, (int32_t)stuck_tasks, now);
     update(EV_HV_WHILE_BMS_LOW, app->hv_bms_warning, inv->dc_bus_voltage_0p1v, now);
     update(EV_SD_CARD, !ecu_data_logger_card_ok(now), 0, now);
+    update(EV_ACCELEROMETER, app->acc_fault, 0, now);
+    update(EV_ACC_BUS_FREED, app->acc_bus_freed != bus_freed_seen, (int32_t)app->acc_bus_freed, now);
+    bus_freed_seen = app->acc_bus_freed;
     update(EV_READY_TO_DRIVE, app->rtd_mode == RTD_ENABLED, 0, now);
     for(uint8_t bit = 0u; bit < AMS_BLOCKERS; bit++)
     {
@@ -277,6 +284,7 @@ void ecu_event_log_can_isr(uint32_t id, const uint8_t d[8], uint32_t now)
         for(size_t i = 0u; i < 4u; i++) noise.bad_reply[i] += d[1u + i];
         noise.spi_error += d[5];
         noise.bad_current += d[6];
+        ams_setup = d[7];
     }
     else if((id == AMS_CRASH_ID) && crash_frame_decode(&ams_crash_parts, &ams_crash_have, d))
     {
@@ -287,6 +295,24 @@ void ecu_event_log_can_isr(uint32_t id, const uint8_t d[8], uint32_t now)
             ams_crash_new = true;
         }
     }
+}
+
+uint8_t ecu_event_log_ams_register(void) { return ams_setup & 0x1Fu; }
+uint8_t ecu_event_log_ams_brownout(void) { return ams_setup >> 5u; }
+int32_t ecu_event_log_ams_relaxed(void) { return reason_known ? ((reason[0] >> 3u) & 1) : -1; }
+
+/* The table in the AMS's app/diagnostics/ams_reg_table.c, in order. */
+const char *ecu_ams_register_name(uint8_t number)
+{
+    static const char *const name[] = {
+        "none", "CAN_BTR", "CAN_MCR", "CAN_FILTER_MODE", "CAN_FILTER_SCALE", "CAN_FILTER_FIFO",
+        "CAN_FILTER_ON", "CAN_FILTERS", "ADC1_CR1", "ADC1_SAMPLE_TIME", "ADC2_CR1",
+        "ADC2_SAMPLE_TIME", "ADC_CLOCK", "SPI6_CR1", "SPI6_CR2", "TIM1_MODE", "TIM1_PERIOD",
+        "TIM2_MODE", "TIM2_PERIOD", "TIM3_MODE", "TIM3_PERIOD", "TIM4_MODE", "TIM4_PERIOD",
+        "TIM5_MODE", "TIM5_PERIOD", "GPIOA_MODE", "GPIOB_MODE", "GPIOC_MODE", "GPIOD_MODE",
+        "GPIOE_MODE", "GPIOF_MODE", "GPIOG_MODE",
+    };
+    return (number < (sizeof(name) / sizeof(name[0]))) ? name[number] : "?";
 }
 
 ecu_ams_noise_t ecu_event_log_noise(void)

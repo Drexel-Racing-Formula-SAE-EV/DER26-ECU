@@ -36,6 +36,13 @@ void board_init(board_t *dev)
 	canbus_device_init(&dev->canbus, dev->stm32f767.hcan1, &dev->stm32f767.can1_txheader);
 	cli_device_init(&dev->cli, dev->stm32f767.huart3);
 	pwm_device_init(&dev->ssa, TIM3, dev->stm32f767.htim3, 65535, &TIM3->CCR4, 4);
+	board_accelerometer_init(dev);
+
+	dashboard_init(&dev->dashboard, dev->stm32f767.huart7);
+}
+
+void board_accelerometer_init(board_t *dev)
+{
 	mpu6050_config_t mpu6050_conf = {0};
 	mpu6050_conf.addr_7bit = MPU6050_ADDR1;
 	mpu6050_conf.sample_rate_divisor = 0;
@@ -45,6 +52,4 @@ void board_init(board_t *dev)
 	mpu6050_conf.acc_scale = AFS_SEL_2;
 	mpu6050_conf.clock = CLKSEL_INT_8MHZ;
 	mpu6050_init(&dev->mpu6050, &mpu6050_conf, dev->stm32f767.hi2c2);
-
-	dashboard_init(&dev->dashboard, dev->stm32f767.huart7);
 }

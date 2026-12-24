@@ -22,8 +22,9 @@ assert (f["feed_count"], f["block_count"], f["since_last_feed_0p1s"]) == (258, 5
 f = decode.decode_fields(0x6C3, bytes((0xB3, 0x01, 0x01, 0x10, 0x81, 0x12, 14, 9)))
 assert f["blockers"] == ["voltage", "temperature", "hard fault"] and f["place"] == "cell"
 assert f["segment"] == 2 and f["index"] == 14 and f["bms_ok"] == 1 and f["limit_held"] == 1
-f = decode.decode_fields(0x6C4, bytes((0x12, 5, 255, 0, 2, 4, 7, 0)))
-assert f == {"sequence": 1, "bus_off": 2, "bad_replies": [5, 255, 0, 2], "spi_errors": 4, "bad_current": 7}
+f = decode.decode_fields(0x6C4, bytes((0x12, 5, 255, 0, 2, 4, 7, 0x8D)))
+assert f == {"sequence": 1, "bus_off": 2, "bad_replies": [5, 255, 0, 2], "spi_errors": 4, "bad_current": 7,
+             "changed_register": 13, "brownout_level": "level 3"}
 
 with tempfile.TemporaryDirectory() as td:
     logs = Path(td)

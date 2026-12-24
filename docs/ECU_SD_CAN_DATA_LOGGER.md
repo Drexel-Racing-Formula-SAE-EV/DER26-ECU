@@ -32,6 +32,8 @@ The bench build attempts to start a session automatically after startup and retr
 
 `python Tools/logs/event_summary.py EVT000.CSV` lists them by count and total time.
 
+`REGISTER_CHANGED` names a setup register of the ECU (CAN, ADC, SPI, I2C, timers, pin modes) that is not what it was 5 s after start, with the old and new value. `AMS_REGISTER_CHANGED` names one of the AMS. Both boards look once per second and write nothing back. `brownout_level` in `META###.TXT` and `AMS_BROWNOUT_LEVEL` are the brown-out reset levels from the option bytes. `ACCELEROMETER_BUS_FREED` counts how often the accelerometer held its I2C bus and was clocked free.
+
 ## Crashes
 
 After a hard fault, a failed assert or a stack overflow the ECU sets its outputs safe, saves a record in RAM that survives a reset, and resets at once. The third crash within 60 s waits for the watchdog instead. A watchdog reset also gives a record, with the task that stopped. The next start copies the record to flash (`0x08010000`, 64 KB, kept through a power-off and a firmware update over USB or CAN), writes it to the next `EVT` and `META` file and sends it once on CAN (`0x6F1`, same layout as the AMS's `0x6C5`). `crash` on the command line lists the last 20. A build without the bootloader keeps only the last one, until power-off. Flashing a `first-install.bin` with a debugger erases the list.

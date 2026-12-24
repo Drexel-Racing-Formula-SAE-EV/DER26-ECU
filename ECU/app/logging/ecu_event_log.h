@@ -54,6 +54,13 @@ void ecu_event_detail(const ecu_event_row_t *row, char *out, size_t size);
 /* Every frame, from the CAN receive interrupt. */
 void ecu_event_log_can_isr(uint32_t id, const uint8_t data[8], uint32_t now_ms);
 ecu_ams_noise_t ecu_event_log_noise(void);
+/* From 0x6C4. The last setup register of the AMS that changed, 0: none; and its
+ * reg_brownout_code(). */
+uint8_t ecu_event_log_ams_register(void);
+uint8_t ecu_event_log_ams_brownout(void);
+/* Built with AMS_TEST_RELAXED: 1, without: 0, not known: -1. */
+int32_t ecu_event_log_ams_relaxed(void);
+const char *ecu_ams_register_name(uint8_t number);
 /* -1: the AMS does not send 0x6C3. */
 int32_t ecu_event_log_blockers(uint32_t now_ms);
 int32_t ecu_event_log_limit_reason(uint32_t now_ms);

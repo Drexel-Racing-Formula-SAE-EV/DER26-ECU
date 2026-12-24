@@ -17,6 +17,7 @@
 #include "cmsis_os.h"
 #include "app/logging/ecu_crash.h"
 #include "app/logging/ecu_event_log.h"
+#include "app/logging/ecu_reg_table.h"
 #include "app/update/ecu_ams_link.h"
 #include "app/update/ecu_dfu.h"
 #include "drivers/storage/sdcard_service.h"
@@ -107,6 +108,9 @@ typedef struct
     uint32_t last_reported_ams_crc;
     uint32_t last_reported_event_lost;
     bool crash_logged;
+    uint8_t last_reported_ams_register;
+    uint8_t last_reported_ams_brownout;
+    int32_t last_reported_ams_relaxed;  /* in this file, -1: not yet */
 } logger_state_t;
 
 static logger_state_t g_logger;
@@ -393,6 +397,16 @@ static void events_locked(void)
     }
 }
 
+static void register_locked(void *context, uint8_t number, const char *name,
+                            uint32_t was, uint32_t is)
+{
+    char text[64];
+    (void)context;
+    (void)snprintf(text, sizeof(text), "%s 0x%08lX to 0x%08lX", name,
+                   (unsigned long)was, (unsigned long)is);
+    event_locked("REGISTER_CHANGED", number, text);
+}
+
 static bool crash_locked(const char *event, const crash_record_t *record)
 {
     char text[280];
@@ -474,6 +488,7 @@ static bool open_session(const app_data_t *app)
         "DER26 ECU SD/CAN logger\r\n"
         "schema=%u\r\nfirmware=%u.%u.%u\r\nprofile=%s\r\n"
         "ecu_image=%s\r\nams_image=%s\r\nreset_cause=0x%08lX\r\n"
+        "brownout_level=%s\r\n"
         "test_relaxed=%u\r\nsource_revision=%s\r\nconfig_fingerprint=0x%08lX\r\n"
         "can_contract=%s\r\nlogger_schema=%s\r\nbuild_date=%s\r\nbuild_time=%s\r\n"
         "session=%u\r\ndecoded=%s\r\nraw=%s\r\nevents=%s\r\n"
@@ -483,6 +498,7 @@ static bool open_session(const app_data_t *app)
         LOGGER_FILE_SCHEMA, VER_MAJOR, VER_MINOR, VER_BUG,
         ECU_BUILD_PROFILE_NAME,
         ecu_fw, ams_fw, (unsigned long)app->reset_cause,
+        reg_brownout_name(ecu_brownout_code()),
         (unsigned)ECU_TEST_RELAXED, ECU_BUILD_SOURCE_REVISION,
         (unsigned long)ECU_BUILD_CONFIG_FINGERPRINT,
         DER26_CAN_CONTRACT_NAME, ECU_CAN_LOGGER_SCHEMA_REVISION,
@@ -526,6 +542,8 @@ static bool open_session(const app_data_t *app)
         (void)crash_locked("ECU_CRASH", &crash);
     }
     ecu_event_log_repeat_active();
+    g_logger.last_reported_ams_relaxed = -1;
+    g_logger.last_reported_ams_brownout = 0u;
     g_logger.ams_fw_reported = false;
     if(logger_sync_locked() && !g_logger.file_failed) g_logger.crash_logged = true;
     sdcard_service_unlock();
@@ -975,6 +993,26 @@ static void logger_task_fn(void *arg)
             events_locked();
             crash_record_t ams_crash;
             if(ecu_event_log_ams_crash(&ams_crash)) (void)crash_locked("AMS_CRASH", &ams_crash);
+
+            ecu_reg_check_poll(now, register_locked);
+            const uint8_t ams_register = ecu_event_log_ams_register();
+            if(ams_register != g_logger.last_reported_ams_register)
+            {
+                g_logger.last_reported_ams_register = ams_register;
+                event_locked("AMS_REGISTER_CHANGED", ams_register, ecu_ams_register_name(ams_register));
+            }
+            const int32_t ams_relaxed = ecu_event_log_ams_relaxed();
+            if(ams_relaxed != g_logger.last_reported_ams_relaxed)
+            {
+                g_logger.last_reported_ams_relaxed = ams_relaxed;
+                event_locked("AMS_TEST_RELAXED", (uint32_t)ams_relaxed, "1_is_the_test_version");
+            }
+            const uint8_t ams_brownout = ecu_event_log_ams_brownout();
+            if(ams_brownout != g_logger.last_reported_ams_brownout)
+            {
+                g_logger.last_reported_ams_brownout = ams_brownout;
+                event_locked("AMS_BROWNOUT_LEVEL", ams_brownout, reg_brownout_name(ams_brownout));
+            }
 
             if(g_logger.ring.dropped != g_logger.last_reported_drop)
             {

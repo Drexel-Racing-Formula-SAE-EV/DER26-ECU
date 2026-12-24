@@ -12,6 +12,7 @@
 
 #include "main.h"
 #include "app/tasks/acc_task.h"
+#include "board/i2c2_bus.h"
 
 /**
  * @brief Actual ACC task function
@@ -59,6 +60,11 @@ void acc_task_fn(void *arg)
         ret = mpu6050_read(mpu6050);
         if(ret) data->acc_fault = true;
         else data->acc_fault = false;
+        if(ret && i2c2_bus_free(data->board.stm32f767.hi2c2))
+        {
+            data->acc_bus_freed++;
+            board_accelerometer_init(&data->board);
+        }
 
         osDelayUntil(entry + (1000 / ACC_FREQ));
     }

@@ -93,5 +93,6 @@ typedef struct {
 } board_t;
 
 void board_init(board_t *dev);
+void board_accelerometer_init(board_t *dev);
 
 #endif

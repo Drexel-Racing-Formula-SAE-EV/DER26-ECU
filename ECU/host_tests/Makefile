@@ -85,7 +85,7 @@ SDCARD_SERVICE_BIN := $(BUILD_DIR)/sdcard_service_tests
 
 FATFS_ROOT := $(ECU_ROOT)/board/Middlewares/Third_Party/FatFs/src
 LOGGER_STORAGE_SRC := storage/logger_storage_test.c storage/sd_card_sim.c \
-	$(ECU_ROOT)/app/logging/ecu_event_log.c $(ECU_ROOT)/logic/faults/crash_log.c \
+	$(ECU_ROOT)/app/logging/ecu_event_log.c $(ECU_ROOT)/logic/faults/crash_log.c $(ECU_ROOT)/logic/faults/reg_check.c \
 	$(ECU_ROOT)/drivers/storage/sdcard_service.c \
 	$(ECU_ROOT)/board/FATFS/Target/user_diskio_spi.c \
 	$(ECU_ROOT)/board/FATFS/Target/user_diskio.c \
@@ -196,6 +196,14 @@ sdcard-service: make-build-dir
 	$(CC) $(CFLAGS_COMMON) $(STORAGE_CFLAGS) $(SDCARD_SERVICE_SRC) \
 		-o $(SDCARD_SERVICE_BIN) $(LDLIBS)
 	$(SDCARD_SERVICE_BIN)
+
+reg-check-test: make-build-dir
+	$(CC) -std=c11 -Wall -Wextra -Werror -I$(ECU_ROOT) unit/reg_check_test.c $(ECU_ROOT)/logic/faults/reg_check.c -o $(BUILD_DIR)/reg_check_test
+	$(BUILD_DIR)/reg_check_test
+
+i2c-bus-test: make-build-dir
+	$(CC) $(CFLAGS_COMMON) $(HOST_STUB_CFLAGS) unit/i2c_bus_test.c -o $(BUILD_DIR)/i2c_bus_test
+	$(BUILD_DIR)/i2c_bus_test
 
 # Crash record through a reset and a power-off.
 ecu-crash-test: make-build-dir
@@ -594,9 +602,9 @@ static-allocation-gate:
 		(echo "ERROR: FreeRTOS dynamic allocation remains enabled"; exit 1)
 	@echo "PASS ECU application RTOS objects are statically allocated"
 
-ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test analyze
+ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test analyze
 
-clang-ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test clang-analyze
+clang-ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test clang-analyze
 
 prevehicle-ci: ci asan ubsan stress-long
 	@echo "PASS ECU pre-vehicle CI, sanitizers and long stress"
