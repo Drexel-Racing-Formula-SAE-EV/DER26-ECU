@@ -275,6 +275,30 @@ static void ams_cell_info_print(const ams_t *ams)
 	}
 }
 
+/* 0x6C2: information only. */
+static void ams_chip_reset_print(const ams_t *ams)
+{
+	const ams_chip_reset_t r = ams_chip_reset(ams, HAL_GetTick());
+
+	if(r.sequence < 0)
+	{
+		cli_printline(cli, (ams->chip_reset_rx_count == 0u) ?
+		              "AMS chip recovery: not sent by this AMS firmware" :
+		              "AMS chip recovery: not known, no new frame");
+		return;
+	}
+	snprintf(outline, CLI_LINESZ, "AMS chip recovery: quiet:%d full:%d",
+	         r.quiet_count, r.full_count);
+	cli_printline(cli, outline);
+	if(r.chip_mask != 0)
+	{
+		snprintf(outline, CLI_LINESZ, "  last: chips 0x%02X %s%s, %ld ms",
+		         (unsigned)r.chip_mask, (r.full == 1) ? "full restart" : "quiet",
+		         (r.bms_dropped == 1) ? ", BMS_OK dropped" : "", (long)r.duration_ms);
+		cli_printline(cli, outline);
+	}
+}
+
 int get_ams_status(int argc, char *argv[])
 {
 	ams_t snap;
@@ -379,5 +403,6 @@ int get_ams_status(int argc, char *argv[])
              (unsigned)snap.tx_sched_flags);
     cli_printline(cli, outline);
 	ams_cell_info_print(&snap);
+	ams_chip_reset_print(&snap);
 	return 0;
 }

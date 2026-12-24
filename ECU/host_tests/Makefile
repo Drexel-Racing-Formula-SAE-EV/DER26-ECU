@@ -237,6 +237,8 @@ fast-current: make-build-dir
 ams-cell-info: make-build-dir
 	$(CC) $(CFLAGS_COMMON) power/ams_cell_info_test.c $(CORE_SRC) -o $(BUILD_DIR)/ams_cell_info_tests $(LDLIBS)
 	$(BUILD_DIR)/ams_cell_info_tests
+	$(CC) $(CFLAGS_COMMON) power/ams_chip_reset_test.c $(CORE_SRC) -o $(BUILD_DIR)/ams_chip_reset_tests $(LDLIBS)
+	$(BUILD_DIR)/ams_chip_reset_tests
 
 characterization-limiter: make-build-dir
 	$(CC) $(CFLAGS_COMMON) power/characterization_limiter_test.c $(ECU_ROOT)/logic/torque/ecu_characterization_limiter.c -o $(BUILD_DIR)/characterization_limiter_tests $(LDLIBS)

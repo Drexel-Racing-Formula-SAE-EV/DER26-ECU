@@ -140,6 +140,24 @@ Values that are not valid are sent as `0xFF`. An AMS older than this frame never
 sends it. The ECU then shows "not sent" and logs -1, and also logs -1 once the
 last frame is 3 s old. DER26-AMS holds the full description.
 
+### `0x6C2` cell-chip reset
+
+Sent at once after a cell chip reset, and again every second. Same rules as
+`0x6C1`: `ams` shows it, the SD log keeps it, nothing may act on it.
+
+| Byte | Meaning |
+|---:|---|
+| 0 | sequence: one step per quiet recovery, two per full restart |
+| 1 | chips, bit 0 is segment 0. 0: none since power-up |
+| 2 | bit 0: full restart, not quiet, 1: BMS_OK dropped, 2: finished |
+| 3-4 | ms from the last valid voltage to done, big-endian, `0xFFFF` while it runs |
+| 5 | quiet recoveries, stops at 254 |
+| 6 | full restarts after a chip reset, stops at 254 |
+| 7 | 0 |
+
+During a quiet recovery BMS_OK stays high and the AMS power limit can be 0 A.
+Torque is then 0 and ready-to-drive stays.
+
 The same authority exclusion applies to `0x6B5..0x6C0`. ECU accepts these IDs
 only for the bounded raw SD ring and offline decoder; no live AMS torque or
 safety structure consumes their payloads.

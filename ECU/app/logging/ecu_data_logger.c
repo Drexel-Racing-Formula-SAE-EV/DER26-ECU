@@ -150,7 +150,10 @@ static const char decoded_header[] =
     /* -1: not known, or the AMS is older than 0x6C1. */
     "ams_chip_resets,ams_chain_restarts,ams_weak_0p1pct,ams_weak_seg,"
     "ams_weak_cell,ams_weak_held,ams_parallel_warn,ams_parallel_seg,"
-    "ams_parallel_cell,commit_rejections,last_rejection_reason\r\n";
+    "ams_parallel_cell,commit_rejections,last_rejection_reason,"
+    /* -1: not known, or the AMS is older than 0x6C2. */
+    "ams_reset_seq,ams_reset_chips,ams_reset_full,ams_reset_bms_dropped,"
+    "ams_reset_ms,ams_quiet_recoveries,ams_full_restarts\r\n";
 
 static void compiler_barrier(void)
 {
@@ -758,11 +761,14 @@ static void write_decoded_locked(const app_data_t *app)
     U(app->reset_cause); U(app->hv_bms_warning);
     taskENTER_CRITICAL();
     const ams_cell_info_t cells = ams_cell_info(&app->board.ams, HAL_GetTick());
+    const ams_chip_reset_t reset = ams_chip_reset(&app->board.ams, HAL_GetTick());
     taskEXIT_CRITICAL();
     I(cells.chip_resets); I(cells.chain_restarts); I(cells.weak_charge_0p1pct);
     I(cells.weak_segment); I(cells.weak_cell); I(cells.weak_held);
     I(cells.parallel_warning); I(cells.parallel_segment); I(cells.parallel_cell);
     U(app->board.canbus.commit_rejections); U(app->board.canbus.last_rejection_reason);
+    I(reset.sequence); I(reset.chip_mask); I(reset.full); I(reset.bms_dropped);
+    I(reset.duration_ms); I(reset.quiet_count); I(reset.full_count);
     FMT("\r\n");
 #undef I
 #undef U
