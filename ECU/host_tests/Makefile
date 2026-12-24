@@ -163,7 +163,7 @@ help:
 make-build-dir:
 	mkdir -p $(BUILD_DIR)
 
-unit: make-build-dir fast-current ams-cell-info characterization-limiter torque-path
+unit: make-build-dir fast-current ams-cell-info characterization-limiter torque-path limiter-sim
 	$(CC) $(CFLAGS_COMMON) $(LEGACY_AMS_GATE_FLAG) $(UNIT_SRC) -o $(UNIT_BIN) $(LDLIBS)
 	$(UNIT_BIN)
 	$(CC) $(CFLAGS_COMMON) $(HOST_STUB_CFLAGS) unit/pedal_event_test.c ../logic/pedals/ecu_pedal_event.c ../drivers/sensors/poten.c ../drivers/sensors/map.c ../logic/faults/ecu_safety.c -o build/pedal_event_test $(LDLIBS)
@@ -211,11 +211,20 @@ ams-why-decode: make-build-dir
 fault-rig: make-build-dir
 	bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/ecu_rig
 	python3 rig/run_rig.py $(BUILD_DIR)/ecu_rig 300
+	RIG_BUILD=drive bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/ecu_rig_drive
+	python3 rig/run_rig.py $(BUILD_DIR)/ecu_rig_drive 300 drive
 
 .PHONY: torque-path
 torque-path: make-build-dir
 	bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/torque_path_test torque_path_test.c
 	$(BUILD_DIR)/torque_path_test
+
+.PHONY: limiter-sim
+limiter-sim: make-build-dir
+	bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/limiter_sim limiter_sim.c
+	$(BUILD_DIR)/limiter_sim check
+	RIG_BUILD=drive bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/limiter_sim_drive limiter_sim.c
+	$(BUILD_DIR)/limiter_sim_drive check
 
 .PHONY: fast-current
 fast-current: make-build-dir

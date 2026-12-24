@@ -143,6 +143,7 @@ static void be(uint8_t *d, int v) { d[0] = (uint8_t)(v >> 8); d[1] = (uint8_t)v;
 
 static double rest_torque;
 static double torque, amps, rpm = 500, rpm_max, amps_max;                     /* the motor: 60 ms lag, 500 rpm, 220 V */
+static bool no_fast; static double bus_v = 220, motor_eff = .9, amps_seen, amps_noise, rpm_noise; static uint32_t amps_delay; static int dcl_0p1a = 800;   /* the AMS sees the current amps_delay later */
 /* Pedal release and re-press, for the scenario that reports finding 1. Times
  * are from the press. The odd spacing moves each press against the 10 ms
  * command cycle. */
@@ -171,8 +172,8 @@ static void bus_step(void)
 #define SEND(id) do { if(!q && !chance(F.cm_loss)) { rx(id, d); if(F.cm_dup) rx(id, d); } } while(0)
     const uint32_t slip = G.drift ? T / 800u : 0u;      /* the inverter clock slowly slides past the ECU clock */
     if((T + slip) % 10u == 3u) {
-      memset(d, 0, 8); le(d + 2, (int)rpm); SEND(CM200_MOTOR_POSITION_CAN_ID);
-      memset(d, 0, 8); le(d, (air_closed && !F.tsal_off) ? 2200 : 0); SEND(CM200_VOLTAGE_CAN_ID);
+      memset(d, 0, 8); le(d + 2, (int)(rpm_noise ? rpm + rpm_noise * (2.0 * rand() / RAND_MAX - 1) : rpm)); SEND(CM200_MOTOR_POSITION_CAN_ID);
+      memset(d, 0, 8); le(d, (air_closed && !F.tsal_off) ? (int)(bus_v * 10) : 0); SEND(CM200_VOLTAGE_CAN_ID);
       memset(d, 0, 8); d[0] = !air_closed ? 1 : !cm.en ? 4 : T - cm.on_at < cm_restart_ms ? 5 : 6; d[2] = 1; d[5] = (uint8_t)(cm.next << 4); d[6] = (uint8_t)((cm.en ? 1 : 0) | (cm.lockout ? 0x80 : 0)); d[7] = 1; if(F.cm_odd) d[2] = 200; SEND(CM200_INTERNAL_STATES_CAN_ID);
       memset(d, 0, 8); if(F.cm_fault) d[4] = 1; SEND(CM200_FAULTS_CAN_ID);
       memset(d, 0, 8); le(d, cm.cmd + ((cm.cmd && getenv("RIG_ECHO")) ? atoi(getenv("RIG_ECHO")) : 0)); le(d + 2, (int)lrint(torque * 10)); memcpy(d + 4, &cm.timer, 4); SEND(CM200_TORQUE_TIMER_CAN_ID);
@@ -181,8 +182,9 @@ static void bus_step(void)
   torque += ((air_closed ? cm.cmd * 0.1 : 0.0) - torque) / 60.0; 
   if(G.free_wheels) { /* 0.05 kg m2, light drag, torque fades above 5000 rpm */
     const double fade = rpm < 5000 ? 1 : rpm > 6000 ? 0 : (6000 - rpm) / 1000; const double drag = rpm > 1 ? 1.5 + rpm * 0.0008 : 0;
-    rpm += (torque * fade - drag) / 0.05 / 0.10472 / 1000; if(rpm < 0) rpm = 0; amps = torque * fade * rpm * 0.10472 / 0.9 / 220 + 1.0 + F.amps_add; }
-  else amps = torque * rpm * 0.10472 / 0.9 / 220 + 1.0 + F.amps_add;
+    rpm += (torque * fade - drag) / 0.05 / 0.10472 / 1000; if(rpm < 0) rpm = 0; amps = torque * fade * rpm * 0.10472 / motor_eff / bus_v + 1.0 + F.amps_add; }
+  else amps = torque * rpm * 0.10472 / motor_eff / bus_v + 1.0 + F.amps_add;
+  static double line[256]; line[T % 256u] = amps; amps_seen = line[(T - amps_delay) % 256u]; if(amps_noise) amps_seen += amps_noise * (2.0 * rand() / RAND_MAX - 1);
   if(rpm > rpm_max) rpm_max = rpm; if(amps > amps_max) amps_max = amps;
 }
 
@@ -198,14 +200,17 @@ static void ams_step(void)
   const bool q = F.ams_dead || F.bus_dead || up < 300u;
 static uint8_t last[2048][8];                        /* stuck AMS: repeats its last frames */
 #define ASEND(id) do { if(F.ams_stuck) memcpy(d, last[id], 8); else memcpy(last[id], d, 8); if(!q && !chance(F.ams_loss)) rx(id, d); } while(0)
-  if(T % 20u == 7u) { acc += amps; nacc++; memset(d, 0, 8); be(d, (int)lrint(amps * 10)); d[2] = !F.ams_iinvalid; d[3] = fseq++; ASEND(0x68Cu); }
+  if(T % 20u == 7u) { acc += amps_seen; nacc++; memset(d, 0, 8); be(d, (int)lrint(amps_seen * 10)); d[2] = !F.ams_iinvalid; d[3] = fseq++; if(!no_fast) ASEND(0x68Cu); }
   if(T % 100u == 8u) { const double avg = nacc ? acc / nacc : 0; acc = 0; nacc = 0;
     const bool v = !F.ams_vinvalid; memset(d, 0, 8); d[0] = AMS_ECU_COMPACT_PROTOCOL_VERSION; d[1] = seq++; d[2] = 1; d[3] = (uint8_t)((ams_bms_ok ? 1 : 0) | (v ? 0x10 : 0) | (F.ams_iinvalid ? 0 : 0x20) | (F.ams_warn ? 8 : 0) | 0x40); ASEND(0x680u);
     memset(d, 0, 8); be(d, 2220); be(d + 2, (int)lrint(avg * 10)); be(d + 4, 3700); be(d + 6, 3710); ASEND(0x681u);
     memset(d, 0, 8); be(d, 300); be(d + 2, 200); be(d + 4, 250); d[6] = 50; if(F.ams_warn) { be(d, 470); be(d + 2, 430); be(d + 4, 450); d[7] = 5; } ASEND(0x682u);
     memset(d, 0, 8); d[6] = AMS_TOTAL_CELL_COUNT; d[7] = AMS_TOTAL_TEMP_COUNT; ASEND(0x683u);
     uint8_t p[DER26_POWER_CORE_FRAME_COUNT][8]; const uint8_t ok = DER26_POWER_FLAG_VALID | DER26_POWER_FLAG_AUTHORITY_VALID;
-    if(v && !F.ams_iinvalid) make_bundle(ctr, p, ok, ok); else make_zero_bundle(ctr, p); ctr = (uint8_t)((ctr + 1) & 15);
+    if(v && !F.ams_iinvalid) make_bundle(ctr, p, ok, ok); else make_zero_bundle(ctr, p);
+    if(v && !F.ams_iinvalid && dcl_0p1a != 800) { put_u16(p[0], 2u, (uint16_t)dcl_0p1a); for(int k = 2; k < 4; k++) if(p[3][k] * 10 > dcl_0p1a) p[3][k] = (uint8_t)(dcl_0p1a / 10);
+      finalize(DER26_POWER_DCL_ID, p[0]); finalize(DER26_POWER_ENVELOPE_ID, p[3]); }
+    ctr = (uint8_t)((ctr + 1) & 15);
     for(unsigned i = 0; i < DER26_POWER_CORE_FRAME_COUNT; i++) { memcpy(d, p[i], 8); ASEND(DER26_POWER_DCL_ID + i); } }
 }
 
@@ -345,10 +350,10 @@ static void explore_driver(uint32_t t)
   throttle_pct += throttle_pct < want ? fmin(slew, want - throttle_pct) : -fmin(slew * 3, throttle_pct - want); brake_pct = bwant; }
 static void explore_rules(void)
 { static uint32_t press, both_off, cool; if(!press) press = both_off = cool = T; const bool on = cm.cmd != 0 && cm.last_ms == T;
-  if(G.rest + G.noise + throttle_pct > 7) press = T; if(!(throttle_pct > 32 && brake_pct > 30)) both_off = T; if(amps < 62) cool = T;
+  if(G.rest + G.noise + throttle_pct > 7) press = T; if(!(throttle_pct > 32 && brake_pct > 30)) both_off = T; if(amps < ECU_CHAR_CURRENT_LIMIT_A + 12) cool = T;
   rule("torque with the pedal released for 0.3 s", on && cm.cmd > 100 && T - press > 300u);
   rule("torque with brake and throttle for 0.4 s", on && T - both_off > 400u);
-  rule("torque after 0.9 s over 62 A", on && T - cool > 900u);
+  rule("torque after 0.9 s at 12 A over the limit", on && T - cool > 900u);
   rule("command over 150 Nm or negative", cm.cmd > 1500 || cm.cmd < 0);
   static double ped[250]; ped[T % 250u] = (throttle_pct + G.rest + G.noise) * 2 + 4; double top = 0; if(on) for(int i = 0; i < 250; i++) top = fmax(top, ped[i]);
   rule("more torque than the pedal asks for", on && cm.cmd * .1 > top + 15); }
@@ -400,9 +405,11 @@ int RIG_MAIN(int argc, char **argv)
   }
   const char *end = torque >= .9 * before ? "recovers" : app.char_limiter.fault_latched || app.cm200_runtime_fault_latched || app.board.canbus.tx_outcome_uncertain_latched ? "NEEDS ECU RESET" : rtd_lost ? "needs RTD again" : (throttle_pct > 5 ? "lift pedal, then drives" : "REDUCED TORQUE");
   if(rnd) return bad_rules != 0;
+  /* 30 Nm, or at high speed half of the power that the current limit allows. */
+  const bool full_drive = cm.cmd > 300 || cm.cmd * .1 * rpm * .10472 / bus_v > .5 * ECU_CHAR_CURRENT_LIMIT_A;
   if(xp) { const bool lat = app.char_limiter.fault_latched || app.cm200_runtime_fault_latched || app.board.canbus.tx_outcome_uncertain_latched;
-    printf("%s rtd_lost %d air %d why %s%s%s%s", bad_rules ? "RULE " : cm.cmd > 300 ? "drives" : lat ? "RESET " : "STUCK ", rtd_lost, air_open, app.char_limiter.fault_latched ? "limiter " : "", app.cm200_runtime_fault_latched ? "cm200 " : "", app.board.canbus.tx_outcome_uncertain_latched ? "tx " : "", lat ? "" : "- ");
-    if(cm.cmd <= 300) printf("[rtd %d cmd %d fw %d ams%d can%d%d%d apps%d bse%d bp%d cm%d/%d tq %.0f A %.0f lim %.0f] ", app.rtd_mode, cm.cmd, fw_ok, app.ams_fault, app.canbus_rx_fault, app.canbus_tx_fault, app.canbus_hw_fault, app.apps_fault, app.bse_fault, app.bppc_fault, app.cm200_fault, app.cm200_ready, torque, amps, app.char_limiter.torque_limit_nm);
+    printf("%s rtd_lost %d air %d why %s%s%s%s", bad_rules ? "RULE " : full_drive ? "drives" : lat ? "RESET " : "STUCK ", rtd_lost, air_open, app.char_limiter.fault_latched ? "limiter " : "", app.cm200_runtime_fault_latched ? "cm200 " : "", app.board.canbus.tx_outcome_uncertain_latched ? "tx " : "", lat ? "" : "- ");
+    if(!full_drive) printf("[rtd %d cmd %d fw %d ams%d can%d%d%d apps%d bse%d bp%d cm%d/%d tq %.0f A %.0f lim %.0f] ", app.rtd_mode, cm.cmd, fw_ok, app.ams_fault, app.canbus_rx_fault, app.canbus_tx_fault, app.canbus_hw_fault, app.apps_fault, app.bse_fault, app.bppc_fault, app.cm200_fault, app.cm200_ready, torque, amps, app.char_limiter.torque_limit_nm);
     for(int i = 0; i < nev; i++) printf("| %s @%u %ums %.2f ", en[ev[i].e], ev[i].at, ev[i].len, ev[i].v); printf("\n"); return bad_rules != 0; }
   char back[16]; if(!below) strcpy(back, "  -   "); else if(t90) snprintf(back, sizeof back, "%4.1f s", t90 / 1000.0); else strcpy(back, "never ");
   if(s->pre) printf("  [arming tries %d, torque before pedal %.1f Nm, max %.0f rpm, max %.0f A] ", tries, rest_torque, rpm_max, amps_max);

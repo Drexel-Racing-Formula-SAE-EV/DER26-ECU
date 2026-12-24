@@ -202,6 +202,13 @@ static void update_characterization_monitor(app_data_t *data, uint32_t now_ms)
             (float)data->cm200_command_torque_0p1nm * 0.1f,
         .ceiling_nm = (float)ECU_WHEELS_UP_MOTORING_CEILING_0P1NM * 0.1f,
         .current_limit_a = ECU_CHAR_CURRENT_LIMIT_A,
+        .torque_feedback_nm =
+            (float)data->board.cm200.torque_feedback_0p1nm * 0.1f,
+        .motor_speed_rpm = (float)data->board.cm200.motor_speed_rpm,
+        .bus_voltage_v = (float)data->board.cm200.dc_bus_voltage_0p1v * 0.1f,
+        .operating_point_valid =
+            (cm200_frame_age_ms(&data->board.cm200, CM200_FRAME_MOTOR_POSITION, now_ms) <= ECU_CHAR_MAX_POINT_AGE_MS) &&
+            (cm200_frame_age_ms(&data->board.cm200, CM200_FRAME_VOLTAGE, now_ms) <= ECU_CHAR_MAX_POINT_AGE_MS),
         .sample_tick_ms = data->board.ams.last_electrical_rx_tick,
         .sample_sequence = data->board.ams.compact_electrical_sequence,
         .now_ms = now_ms,
@@ -278,6 +285,8 @@ static void char_commit_reverify(const app_data_t *data,
     else if(candidate->selected_torque_nm >
             data->char_limiter.torque_limit_nm)
     {
+        /* The limit moved since the command was worked out: send the limit. */
+        *committed_torque_nm = floorf(data->char_limiter.torque_limit_nm * 10.0f) * 0.1f;
         *reason = ECU_CLAMP_REASON_LATE_AUTHORITY_TIGHTENING;
     }
     else

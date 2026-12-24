@@ -507,11 +507,12 @@ int char_cmd(int argc, char *argv[])
 	         (double)ECU_WHEELS_UP_MOTORING_CEILING_0P1NM * 0.1);
 	cli_printline(cli, outline);
 	snprintf(outline, CLI_LINESZ,
-	         "CHAR I:%.1fA age:%lums limit:%.1fA (50A / DCL %.1fA) auth:%u dis:%u backoff_at:%.1fA",
+	         "CHAR I:%.1fA age:%lums limit:%.1fA (%.0fA / DCL %.1fA) auth:%u dis:%u hold:%.1fA gain:%.2f",
 	         (double)meas * 0.1, (unsigned long)age, (double)eff,
+	         (double)ECU_CHAR_CURRENT_LIMIT_A,
 	         (double)auth.discharge.current_limit_a, (unsigned)auth_valid,
 	         (unsigned)auth.discharge.authorized,
-	         (double)(eff * ECU_CHAR_BACKOFF_FRACTION));
+	         (double)(eff * ECU_CHAR_TARGET_FRACTION), (double)l.gain);
 	cli_printline(cli, outline);
 	if(fast_rx == 0u)
 	{

@@ -56,7 +56,7 @@ command_t cmds[] =
 	{"throttle", &get_throttle, "get the throttle percentage"},
 	{"apps", &apps_cmd, "APPS + BSE raw counts/volts, cal ranges, sweep min/max; apps reset"},
 	{"rtd", &rtd_cmd, "RTD state, inputs and what is blocking ready-to-drive"},
-	{"char", &char_cmd, "wheels-up characterization limiter status"},
+	{"char", &char_cmd, "measured-current limiter status"},
 	{"brakelight", &get_brakelight, "get the brake light status"},
 	{"brake", &get_brake, "get the brake percentage"},
 	{"gtime", &get_time, "get the RTC"},
