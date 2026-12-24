@@ -41,7 +41,8 @@ The bench build attempts to start a session automatically after startup and retr
 - AMS dynamic DCL/CCL and discharge/charge power authority.
 - CM200 readiness/fault, speed, DC voltage/current, commanded/feedback torque, temperatures, state, and fault words.
 - Raw ADC counts of both pedal and both brake sensors, CAN soft errors (lost arbitration included), torque command resends, the reset cause (`RCC_CSR`), and `hv_bms_warn`: the inverter reads high voltage while BMS_OK is low.
-- AMS cell information from `0x6C1`, at the end of the row: `ams_chip_resets`, `ams_chain_restarts`, `ams_weak_0p1pct` (charge of the weakest cell), `ams_weak_seg`, `ams_weak_cell`, `ams_weak_held` (1: measured at an earlier rest), `ams_parallel_warn`, `ams_parallel_seg` and `ams_parallel_cell`. Segments and cells count from 0. `-1` means not known, and is what an older AMS gives.
+- AMS cell information from `0x6C1`: `ams_chip_resets`, `ams_chain_restarts`, `ams_weak_0p1pct` (charge of the weakest cell), `ams_weak_seg`, `ams_weak_cell`, `ams_weak_held` (1: measured at an earlier rest), `ams_parallel_warn`, `ams_parallel_seg` and `ams_parallel_cell`. Segments and cells count from 0. `-1` means not known, and is what an older AMS gives.
+- `commit_rejections`: torque commands refused at the last check, counted since boot, and `last_rejection_reason` (`ecu_torque_clamp_reason_t`; the summary below prints its name).
 
 The AMS sends its image CRC, CAN contract and bootloader version, but not its version text.
 

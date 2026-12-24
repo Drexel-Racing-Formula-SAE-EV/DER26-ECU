@@ -150,7 +150,7 @@ static const char decoded_header[] =
     /* -1: not known, or the AMS is older than 0x6C1. */
     "ams_chip_resets,ams_chain_restarts,ams_weak_0p1pct,ams_weak_seg,"
     "ams_weak_cell,ams_weak_held,ams_parallel_warn,ams_parallel_seg,"
-    "ams_parallel_cell\r\n";
+    "ams_parallel_cell,commit_rejections,last_rejection_reason\r\n";
 
 static void compiler_barrier(void)
 {
@@ -762,6 +762,7 @@ static void write_decoded_locked(const app_data_t *app)
     I(cells.chip_resets); I(cells.chain_restarts); I(cells.weak_charge_0p1pct);
     I(cells.weak_segment); I(cells.weak_cell); I(cells.weak_held);
     I(cells.parallel_warning); I(cells.parallel_segment); I(cells.parallel_cell);
+    U(app->board.canbus.commit_rejections); U(app->board.canbus.last_rejection_reason);
     FMT("\r\n");
 #undef I
 #undef U

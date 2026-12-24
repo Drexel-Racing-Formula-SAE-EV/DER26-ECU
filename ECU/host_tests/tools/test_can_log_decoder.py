@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import re
+import runpy
 import struct
 import subprocess
 import sys
@@ -150,17 +151,21 @@ with tempfile.TemporaryDirectory() as td:
     source = (ROOT / "ECU/app/logging/ecu_data_logger.c").read_text()
     text = source.split("decoded_header[] =", 1)[1].split(";", 1)[0]
     names = "".join(re.findall(r'"([^"]*)"', text)).replace("\\r\\n", "").split(",")
-    assert names[-17:] == ["apps1_raw", "apps2_raw", "bse1_raw", "bse2_raw",
+    assert names[-19:] == ["apps1_raw", "apps2_raw", "bse1_raw", "bse2_raw",
                            "can_soft_errors", "can_resends", "reset_cause", "hv_bms_warn",
                            "ams_chip_resets", "ams_chain_restarts", "ams_weak_0p1pct",
                            "ams_weak_seg", "ams_weak_cell", "ams_weak_held",
-                           "ams_parallel_warn", "ams_parallel_seg", "ams_parallel_cell"]
+                           "ams_parallel_warn", "ams_parallel_seg", "ams_parallel_cell",
+                           "commit_rejections", "last_rejection_reason"]
+    reasons = (ROOT / "ECU/logic/torque/ecu_torque_clamp.h").read_text().count("    ECU_CLAMP_REASON_")
+    names_in_decoder = runpy.run_path(str(DECODER))["REJECTION_REASONS"]
+    assert len(names_in_decoder) == reasons
     session = directory / "ECU007.CSV"
     lines = [names]
-    for tail in (["3900", "3300", "421", "420", "2", "1", str(0x24000000), "0"] + ["-1"] * 9,
+    for tail in (["3900", "3300", "421", "420", "2", "1", str(0x24000000), "0"] + ["-1"] * 9 + ["0", "0"],
                  ["3200", "2200", "900", "800", "5", "3", str(0x24000000), "1",
-                  "0", "1", "573", "2", "7", "0", "1", "1", "14"]):
-        lines.append(["0"] * (len(names) - 17) + tail)
+                  "0", "1", "573", "2", "7", "0", "1", "1", "14", "6", "12"]):
+        lines.append(["0"] * (len(names) - 19) + tail)
     session.write_text("\r\n".join(",".join(line) for line in lines) + "\r\n12,3")
     (directory / "META007.TXT").write_text("ecu_image=crc=ED6803AD version=r24\r\n")
     shown = subprocess.run([sys.executable, str(DECODER), str(session)], check=True,
@@ -168,11 +173,17 @@ with tempfile.TemporaryDirectory() as td:
     for wanted in ("crc=ED6803AD", "rows: 2", "reset cause: reset pin, watchdog (0x24000000)",
                    "can_resends: 1 at the start, 3 at the end", "apps1_raw: 3200 to 3900",
                    "HV while BMS_OK is low: 1", "ams_chip_resets: 0 to 0",
-                   "ams_weak_0p1pct: 573 to 573", "parallel connection warning: 1"):
+                   "ams_weak_0p1pct: 573 to 573", "parallel connection warning: 1",
+                   "commit_rejections: 0 at the start, 6 at the end",
+                   "last rejection: CM200 capability below the command (12)"):
         assert wanted in shown, (wanted, shown)
 
-    # A log from an older ECU has no such columns, and an older AMS leaves -1.
-    session.write_text("\r\n".join(",".join(line[:-9]) for line in lines) + "\r\n")
+    # Logs from older ECUs lack the newest columns, and an older AMS leaves -1.
+    session.write_text("\r\n".join(",".join(line[:-2]) for line in lines) + "\r\n")
+    shown = subprocess.run([sys.executable, str(DECODER), str(session)], check=True,
+                           capture_output=True, text=True).stdout
+    assert "parallel connection warning: 1" in shown and "rejection" not in shown
+    session.write_text("\r\n".join(",".join(line[:-11]) for line in lines) + "\r\n")
     shown = subprocess.run([sys.executable, str(DECODER), str(session)], check=True,
                            capture_output=True, text=True).stdout
     assert "HV while BMS_OK is low: 1" in shown and "ams_" not in shown.split("rows:")[1]
