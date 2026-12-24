@@ -393,6 +393,8 @@ void ams_update_stale(ams_t *dev, uint32_t now_ms);
 bool ams_allows_torque(const ams_t *dev);
 /* Everything in ams_allows_torque() except SoP power authority. */
 bool ams_health_ok(const ams_t *dev);
+/* A fresh power limit that allows discharge. */
+bool ams_discharge_allowed(const ams_t *dev);
 bool ams_power_authority_allows_torque_command(
     const der26_power_immediate_authority_t *authority,
     int16_t torque_0p1nm);

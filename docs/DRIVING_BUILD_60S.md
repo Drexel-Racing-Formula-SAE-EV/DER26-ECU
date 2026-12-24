@@ -11,6 +11,7 @@
 | Pedal or brake sensor mismatch | warning | cuts torque after 90 ms |
 | Inverter echo, counter or timer mismatch | warning | fault |
 | AMS, CAN or inverter feedback lost | ready-to-drive lost after 5 s | after 2 s |
+| AMS healthy, but its limit is 0 A, missing or old | no torque, ready-to-drive stays | same |
 | Coolant sensors | none, pump at full speed | same |
 | BSPD input | inverting interface | same |
 

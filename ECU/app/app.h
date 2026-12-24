@@ -141,7 +141,8 @@ typedef struct {
 	volatile bool canbus_rx_fault;
 	volatile bool canbus_tx_fault;
 	volatile bool canbus_hw_fault;
-	volatile bool ams_fault;
+	volatile bool ams_fault;        /* no torque: the AMS is unhealthy or its limit is 0 A */
+	volatile bool ams_health_fault; /* the AMS is unhealthy, whatever its limit */
 	volatile bool sdc_soft_fault_tripped; /* AMS-health/CAN fault persisted -> Firmware_OK low */
 	volatile bool cm200_fault;
 	volatile bool cm200_ready;

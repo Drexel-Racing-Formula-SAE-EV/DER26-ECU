@@ -58,11 +58,11 @@ static void run_tasks(void)
 
 /* ------------------------------------------------------------ the faults */
 static struct { double ecu_tx_loss, ams_loss, cm_loss; bool ecu_tx_dead, ams_dead, cm_dead, bus_dead;
-  bool bms_fail, bms_real, imd_fail, bspd_fail, mtr_fault, tsal_off, mtr_nok; int apps1, apps2, bse1; bool ams_vinvalid, ams_iinvalid, ams_warn, cm_reset, cm_odd, cm_fault; double amps_add; bool ams_stuck, cm_dup, tx_mute; } F;
+  bool bms_fail, bms_real, imd_fail, bspd_fail, mtr_fault, tsal_off, mtr_nok; int apps1, apps2, bse1; bool ams_vinvalid, ams_iinvalid, ams_warn, cm_reset, cm_odd, cm_fault; double amps_add; bool ams_stuck, cm_dup, tx_mute, ams_zero; } F;
 static uint32_t can_free_at;   /* the bus is stuck until then */
 static double throttle_pct, brake_pct; static bool rtd_button;
 /* How this run differs from a normal drive (set before boot). */
-static struct { double rest; uint32_t ams_delay; bool drift, blip_arming, lossy_arming, free_wheels, pedal_down, rearm; double jitter; double noise; uint32_t late_max; bool explore; } G;
+static struct { double rest; uint32_t zero_until, ams_delay; bool drift, blip_arming, lossy_arming, free_wheels, pedal_down, rearm; double jitter; double noise; uint32_t late_max; bool explore; } G;
 
 /* --------------------------------------------------------- pins and ADCs */
 static bool fw_ok, mtr_en, cas_on, air_closed;
@@ -192,6 +192,7 @@ static void bus_step(void)
  * its own simulation (AMS host_tests/rig, RIG_FRAMES) instead of the model. */
 static FILE *replay; static bool replay_on;
 static bool ams_bms_ok; static uint32_t ams_boot; static double acc; static int nacc;
+static bool limit_zero(void) { return F.ams_zero || T < G.zero_until; }   /* healthy, but 0 A */
 static void ams_step(void)
 {
   if(replay_on) { static uint32_t h[2]; static uint8_t rd[8]; static bool have;
@@ -207,8 +208,8 @@ static uint8_t last[2048][8];                        /* stuck AMS: repeats its l
     memset(d, 0, 8); be(d, 300); be(d + 2, 200); be(d + 4, 250); d[6] = 50; if(F.ams_warn) { be(d, 470); be(d + 2, 430); be(d + 4, 450); d[7] = 5; } ASEND(0x682u);
     memset(d, 0, 8); d[6] = AMS_TOTAL_CELL_COUNT; d[7] = AMS_TOTAL_TEMP_COUNT; ASEND(0x683u);
     uint8_t p[DER26_POWER_CORE_FRAME_COUNT][8]; const uint8_t ok = DER26_POWER_FLAG_VALID | DER26_POWER_FLAG_AUTHORITY_VALID;
-    if(v && !F.ams_iinvalid) make_bundle(ctr, p, ok, ok); else make_zero_bundle(ctr, p);
-    if(v && !F.ams_iinvalid && dcl_0p1a != 800) { put_u16(p[0], 2u, (uint16_t)dcl_0p1a); for(int k = 2; k < 4; k++) if(p[3][k] * 10 > dcl_0p1a) p[3][k] = (uint8_t)(dcl_0p1a / 10);
+    if(v && !F.ams_iinvalid && !limit_zero()) make_bundle(ctr, p, ok, ok); else make_zero_bundle(ctr, p);
+    if(v && !F.ams_iinvalid && !limit_zero() && dcl_0p1a != 800) { put_u16(p[0], 2u, (uint16_t)dcl_0p1a); for(int k = 2; k < 4; k++) if(p[3][k] * 10 > dcl_0p1a) p[3][k] = (uint8_t)(dcl_0p1a / 10);
       finalize(DER26_POWER_DCL_ID, p[0]); finalize(DER26_POWER_ENVELOPE_ID, p[3]); }
     ctr = (uint8_t)((ctr + 1) & 15);
     for(unsigned i = 0; i < DER26_POWER_CORE_FRAME_COUNT; i++) { memcpy(d, p[i], 8); ASEND(DER26_POWER_DCL_ID + i); } }
@@ -264,7 +265,12 @@ S(pedallift) { F.ams_dead = WIN(1200); throttle_pct = (t > 3000u && t < 3300u) ?
 S(pedaltap) { const uint32_t i = t / PRESS_EVERY_MS, k = t % PRESS_EVERY_MS; if(i >= PRESSES) return;
   if(k == 0) { if(i == 0) ped.echo0 = app.board.cm200.torque_echo_mismatch_total; throttle_pct = 0; ped.n++; ped.no_torque++; ped.waiting = false; }
   if(k == RELEASE_MS) { throttle_pct = 40; ped.at = T; ped.asked = 0; ped.waiting = true; } }
+S(zerohold) { F.ams_zero = WIN(10000); }
+S(zerolift) { F.ams_zero = WIN(10000); throttle_pct = (t > 12000u && t < 12300u) ? 0 : 40; }
+S(cells8s) { F.ams_vinvalid = WIN(8000); }
+S(ams8s) { F.ams_dead = WIN(8000); }
 #define P(n) static void n(void)
+P(zeroarm) { G.zero_until = 14000; }
 P(rest3) { G.rest = 3; }
 P(rest7) { G.rest = 7; }
 P(noisy) { G.noise = 4; }
@@ -292,7 +298,9 @@ static const scen_t sc[] = { {"nothing wrong", none},
  {"CAN blip while arming", none, blip}, {"5% messages lost while arming", none, lossy}, {"pedal held down while arming", none, pdown},
  {"wheels spin freely", none, wheels}, {"tasks run up to 3 ms late", none, late}, {"inverter clock drifts", none, drift}, {"inverter clock drifts, wheels free", none, driftwheels}, {"BMS trip, driver re-arms", bmsreal, rearm}, {"CAN dead 3 s, driver re-arms", bus3s, rearm},
  {"torque frame never confirmed, driver re-arms", txmute, rearm}, {"CAN bus stuck for 6 s at power-up", none, busstuck},
- {"pedal lifted 0.5 s, pressed again, x5", pedaltap} };
+ {"pedal lifted 0.5 s, pressed again, x5", pedaltap},
+ {"AMS limit 0 A for 10 s, pedal held", zerohold}, {"AMS limit 0 A for 10 s, pedal lifted later", zerolift}, {"AMS limit 0 A while arming", none, zeroarm},
+ {"REAL: cell voltages invalid 8 s", cells8s}, {"AMS silent 8 s", ams8s} };
 
 /* Random mode: three short faults at random times on top of each other, and
  * rules that must hold whatever happens. */
@@ -314,6 +322,9 @@ static void check_rules(void)
   rule("torque without ready-to-drive", on && T - rtd_off > 100u);
   rule("torque with the AIRs open", on && T - air_off > 400u);
   rule("torque 0.25 s after the BMS pin says fault", on && T - pin_since > 250u);
+  static uint32_t limited; if(!limit_zero()) limited = T;
+  rule("torque 0.25 s after the AMS limit went to 0 A", on && T - limited > 250u);
+  static rtd_state_t mode; rule("ready-to-drive started with a 0 A limit", app.rtd_mode == RTD_ENABLED && mode != RTD_ENABLED && T - limited > 250u); mode = app.rtd_mode;
   static bool was; if(cm.cmd != 0) { rule("motor restarted by itself with the pedal held", !was && zero_since && T - zero_since > 900u && lifted < zero_since); was = true; zero_since = 0; } else { if(was || !zero_since) zero_since = T; was = false; } }
 
 /* Explore mode (argument "x<seed>"): 1-6 faults of any length from 1 ms to 6 s,

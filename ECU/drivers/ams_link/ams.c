@@ -1224,6 +1224,12 @@ static bool ams_power_authority_ok(const ams_t *dev)
 #endif
 }
 
+bool ams_discharge_allowed(const ams_t *dev)
+{
+    return (dev != NULL) && dev->power_authority_valid && !dev->power_authority_stale &&
+           ams_power_authority_allows_torque_command(&dev->power_authority, 1);
+}
+
 bool ams_allows_torque(const ams_t *dev)
 {
     return ams_health_ok(dev) && ams_power_authority_ok(dev);

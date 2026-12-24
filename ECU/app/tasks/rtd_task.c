@@ -100,7 +100,10 @@ void rtd_task_fn(void *arg)
             .apps_fault = data->apps_fault,
             .bse_fault = data->bse_fault,
             .bppc_fault = data->bppc_fault,
-            .ams_fault = data->ams_fault,
+            /* A 0 A, missing or old power limit cuts torque but is not a fault:
+             * it blocks arming and does not end ready-to-drive. */
+            .ams_fault = (data->rtd_mode == RTD_ENABLED) ? data->ams_health_fault :
+                                                           data->ams_fault,
             .canbus_fault = data->canbus_fault,
             .canbus_rx_fault = data->canbus_rx_fault,
             .canbus_tx_fault = data->canbus_tx_fault,

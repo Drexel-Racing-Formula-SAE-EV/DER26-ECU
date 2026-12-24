@@ -391,7 +391,9 @@ int rtd_cmd(int argc, char *argv[])
 	rtd_why_item(!data->apps_fault, "APPS fault (see 'apps')");
 	rtd_why_item(!data->bse_fault, "brake sensor fault (see 'brake')");
 	rtd_why_item(!data->bppc_fault, "brake/throttle plausibility fault: lift throttle");
-	rtd_why_item(!data->ams_fault, "AMS not allowing torque (see 'ams why')");
+	rtd_why_item(!data->ams_health_fault, "AMS fault (see 'ams why')");
+	rtd_why_item(data->ams_health_fault || ams_discharge_allowed(&data->board.ams),
+	             "AMS limit 0 A, missing or old: no torque until it returns");
 	rtd_why_item(!(data->canbus_fault || data->canbus_rx_fault || data->canbus_tx_fault),
 	             "CAN fault (see 'can')");
 	rtd_why_item(!data->imd_fail, "IMD fail input");

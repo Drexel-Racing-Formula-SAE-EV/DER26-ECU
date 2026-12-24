@@ -133,6 +133,7 @@ void app_create()
 	app.can_rx_recovery_count = 0u;
 	app.can_rx1_overrun_count = 0u;
 	app.ams_fault = true;
+	app.ams_health_fault = true;
 	app.cm200_fault = true;
 	app.cm200_ready = false;
 	app.cm200_feedback_seen = false;
