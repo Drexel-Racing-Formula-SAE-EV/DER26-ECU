@@ -3,7 +3,7 @@ import pathlib
 import re
 import sys
 
-root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
+root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "ECU").resolve()
 app = (root / "app/app.c").read_text()
 task_dir = root / "app/tasks"
 expected = ["cli", "rtd", "error", "canbus", "bse", "apps", "bppc", "acc", "dashboard", "cool"]

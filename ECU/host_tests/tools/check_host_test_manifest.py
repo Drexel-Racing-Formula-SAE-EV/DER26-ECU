@@ -3,8 +3,8 @@ import json
 import pathlib
 import sys
 
-root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
-manifest_path = root / "ci" / "host_test_manifest.json"
+root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "ECU").resolve()
+manifest_path = pathlib.Path(__file__).resolve().parent / "host_test_manifest.json"
 manifest = json.loads(manifest_path.read_text())
 actual = {
     p.relative_to(root).as_posix()

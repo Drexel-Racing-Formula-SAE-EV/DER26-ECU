@@ -71,7 +71,7 @@ The application uses FreeRTOS with task ownership split by functional responsibi
 
 ## Power-model boundary
 
-`logic/torque/` is deliberately separated from task scheduling and device drivers. It owns:
+`ECU/logic/torque/` is deliberately separated from task scheduling and device drivers. It owns:
 
 - calibrated pack-current prediction surfaces;
 - bounded torque-to-current reasoning;
@@ -93,4 +93,4 @@ v2.10.7 explicitly wires the dedicated `CAN1_SCE` status/error interrupt in addi
 
 ## Generated/vendor boundary
 
-`Drivers/`, `Middlewares/`, and much of `FATFS/` are vendor/generated support. Project-authored behavior is concentrated under `Core/`, `host_tests/`, `ci/`, `Tools/`, and `docs/`.
+`Drivers/`, `Middlewares/`, and much of `FATFS/` under `ECU/board/` are vendor/generated support. Project-authored behavior is concentrated under `ECU/`, `ci/`, `Tools/`, and `docs/`.

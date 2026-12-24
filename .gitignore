@@ -22,9 +22,9 @@ ci_artifacts/
 *.d
 
 # Host-test build outputs
-host_tests/build/
-host_tests/*.out
-host_tests/*.log
+ECU/host_tests/build/
+ECU/host_tests/*.out
+ECU/host_tests/*.log
 
 # Python/tool caches
 __pycache__/

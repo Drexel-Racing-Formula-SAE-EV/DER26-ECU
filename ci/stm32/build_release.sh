@@ -9,4 +9,4 @@ bash ci/stm32/build_ecu_headless_gcc.sh
 build="$(ls -td build-ecu-wheels-up-60s/*/ | head -1)"
 mkdir -p "$out"
 cp "$build"/DER26-ECU-image.bin "$build"/DER26-ECU-first-install.bin "$build"/DER26-ECU.elf "$build"/BUILD_FLAGS.txt "$out"/
-echo "Ready in $out"; echo "Flash: python Tools/derflash.py $out/DER26-ECU-image.bin"
+echo "Ready in $out"; echo "Flash: python Tools/flash/derflash.py $out/DER26-ECU-image.bin"

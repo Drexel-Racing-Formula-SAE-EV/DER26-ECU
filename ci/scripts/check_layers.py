@@ -27,7 +27,7 @@ PLATFORM = re.compile(
 VENDOR = ("board/Drivers/", "board/Middlewares/")
 INCLUDE = re.compile(r'^\s*#\s*include\s*["<]([^">]+)[">]', re.M)
 
-root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
+root = Path(sys.argv[1] if len(sys.argv) > 1 else "ECU").resolve()
 listing = Path(__file__).with_name("layer_exceptions.txt")
 exceptions = {
     line.split("#")[0].strip()

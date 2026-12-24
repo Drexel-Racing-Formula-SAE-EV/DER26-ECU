@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the ECU USB bootloader into $1.
 set -euo pipefail
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../ECU" && pwd)"
 B="$ROOT_DIR/shared/boot"; OUT="$1"
 arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -mfloat-abi=soft -std=gnu11 -Os -g3 \
   -ffunction-sections -fdata-sections -ffreestanding -Wall -Wextra -Werror -DSTM32F767xx -DBOOT_BOARD=2 \

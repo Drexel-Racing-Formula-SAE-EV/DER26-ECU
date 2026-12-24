@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ROOT="${1:-.}"
+ROOT="${1:-ECU}"
 APPS="$ROOT/app/tasks/apps_task.c"
 CAN="$ROOT/app/tasks/canbus_task.c"
 ERROR_TASK="$ROOT/app/tasks/error_task.c"

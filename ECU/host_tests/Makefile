@@ -2,6 +2,7 @@ CC ?= gcc
 CLANG ?= clang
 BUILD_DIR := build
 ECU_ROOT := ..
+REPO_ROOT := ../..
 FIRMWARE_DIRS := $(addprefix $(ECU_ROOT)/,app logic drivers config shared board/Core board/stm32f767.c)
 
 CFLAGS_COMMON := -std=c11 -g -O0 -Wall -Wextra -Werror -Wno-unused-parameter \
@@ -231,7 +232,7 @@ elapsed-timer: make-build-dir
 
 current-model-differential: make-build-dir
 	$(CC) $(CFLAGS_COMMON) $(CURRENT_MODEL_VECTOR_SRC) -o $(CURRENT_MODEL_VECTOR_BIN) $(LDLIBS)
-	$(PYTHON) $(ECU_ROOT)/Tools/current_model/differential_check.py $(CURRENT_MODEL_VECTOR_BIN)
+	$(PYTHON) $(REPO_ROOT)/sim/models/current_model/differential_check.py $(CURRENT_MODEL_VECTOR_BIN)
 
 power-consumer: make-build-dir
 	$(CC) $(CFLAGS_COMMON) $(POWER_CONSUMER_SRC) -o $(POWER_CONSUMER_BIN) $(LDLIBS)
@@ -267,7 +268,7 @@ wheels-up-sil-build: make-build-dir
 		-o $(BUILD_DIR)/ecu_wheels_up_sil $(LDLIBS)
 
 ifneq ($(filter wheels-up-stm32-sil,$(MAKECMDGOALS)),)
-SIL_COMMON ?= ../../DER26-AMS/STM32-SIL
+SIL_COMMON ?= ../../../DER26-AMS/sim/sil
 include $(SIL_COMMON)/arm.mk
 endif
 .PHONY: wheels-up-stm32-sil
@@ -473,25 +474,25 @@ clang-analyze: make-build-dir
 	$(CLANG) $(CFLAGS_COMMON) $(CLANG_ANALYZE_FLAGS) $(CALIBRATION_ARTIFACT_SRC)
 
 residual-authority-gate:
-	bash $(ECU_ROOT)/ci/scripts/check_residual_authority_gate.sh $(ECU_ROOT)
+	bash tools/check_residual_authority_gate.sh $(ECU_ROOT)
 
 current-model-evidence-gate:
-	bash $(ECU_ROOT)/ci/scripts/check_current_model_evidence_gate.sh $(ECU_ROOT)
+	bash tools/check_current_model_evidence_gate.sh $(ECU_ROOT)
 
 host-test-manifest-gate:
-	$(PYTHON) $(ECU_ROOT)/ci/scripts/check_host_test_manifest.py $(ECU_ROOT)
+	$(PYTHON) tools/check_host_test_manifest.py $(ECU_ROOT)
 
 task-contract-gate:
-	$(PYTHON) $(ECU_ROOT)/ci/scripts/check_task_contract.py $(ECU_ROOT)
+	$(PYTHON) tools/check_task_contract.py $(ECU_ROOT)
 
 fault-path-gate:
-	$(PYTHON) $(ECU_ROOT)/ci/scripts/check_fault_path_gate.py $(ECU_ROOT)
+	$(PYTHON) tools/check_fault_path_gate.py $(ECU_ROOT)
 
 sdcard-contract-gate:
-	$(PYTHON) $(ECU_ROOT)/ci/scripts/check_sdcard_contract.py $(ECU_ROOT)
+	$(PYTHON) tools/check_sdcard_contract.py $(ECU_ROOT)
 
 data-logger-contract-gate:
-	$(PYTHON) $(ECU_ROOT)/ci/scripts/check_data_logger_contract.py $(ECU_ROOT)
+	$(PYTHON) tools/check_data_logger_contract.py $(ECU_ROOT)
 
 data-logger-build-gate:
 	$(CC) $(CFLAGS_COMMON) $(LEGACY_AMS_GATE_FLAG) $(STORAGE_CFLAGS) \
@@ -499,12 +500,12 @@ data-logger-build-gate:
 		$(ECU_ROOT)/app/logging/ecu_data_logger.c
 
 can-v4-contract-gate:
-	$(PYTHON) $(ECU_ROOT)/ci/scripts/check_can_v4_contract.py $(ECU_ROOT)
+	$(PYTHON) tools/check_can_v4_contract.py $(ECU_ROOT)
 
 can-clock-contract-gate:
-	$(PYTHON) $(ECU_ROOT)/ci/scripts/check_can_clock_contract.py $(ECU_ROOT)
-	$(PYTHON) -m py_compile $(ECU_ROOT)/Tools/decode_can_log.py
-	$(PYTHON) $(ECU_ROOT)/ci/scripts/test_can_log_decoder.py $(ECU_ROOT)
+	$(PYTHON) tools/check_can_clock_contract.py $(ECU_ROOT)
+	$(PYTHON) -m py_compile $(REPO_ROOT)/Tools/logs/decode_can_log.py
+	$(PYTHON) tools/test_can_log_decoder.py $(REPO_ROOT)
 
 static-allocation-gate:
 	@! grep -R -n -E 'xTaskCreate\(' $(ECU_ROOT)/app/tasks $(ECU_ROOT)/app/app.c || \

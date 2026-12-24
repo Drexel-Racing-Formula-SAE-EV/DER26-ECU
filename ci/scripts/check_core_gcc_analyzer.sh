@@ -5,7 +5,7 @@ set -euo pipefail
 # host parse does not replace the STM32/ARM target build. Vehicle evidence
 # locks are checked separately by check_core_host_syntax.sh/profile-gates.
 
-ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "$0")/../../ECU" && pwd)"
 
 COMMON=(
   -fsyntax-only

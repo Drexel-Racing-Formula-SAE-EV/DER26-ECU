@@ -18,7 +18,7 @@ The host harness exercises hardware-independent and hardware-adapted logic witho
 Run the full portable suite with:
 
 ```bash
-cd host_tests
+cd ECU/host_tests
 make CC=gcc ci
 ```
 
@@ -55,7 +55,7 @@ Torque-authority calibrations and performance behavior require the actual electr
 ## Focused commands
 
 ```bash
-cd host_tests
+cd ECU/host_tests
 make CC=gcc unit
 make CC=gcc drivers
 make CC=gcc board-integration
@@ -71,4 +71,4 @@ make CC=gcc ubsan
 make CC=gcc analyze
 ```
 
-See `host_tests/README.md` and `host_tests/docs/TEST_MATRIX.md` for the complete target list.
+See `ECU/host_tests/README.md` and `ECU/host_tests/docs/TEST_MATRIX.md` for the complete target list.

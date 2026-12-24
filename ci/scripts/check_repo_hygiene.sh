@@ -4,10 +4,10 @@ set -euo pipefail
 echo "Checking for forbidden generated artifacts..."
 
 forbidden_dirs=(
-  "Debug"
-  "Release"
+  "ECU/board/Debug"
+  "ECU/board/Release"
   "build"
-  "host_tests/build"
+  "ECU/host_tests/build"
   "ci_artifacts"
 )
 
