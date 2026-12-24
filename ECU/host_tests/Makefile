@@ -163,7 +163,7 @@ help:
 make-build-dir:
 	mkdir -p $(BUILD_DIR)
 
-unit: make-build-dir fast-current characterization-limiter
+unit: make-build-dir fast-current ams-cell-info characterization-limiter
 	$(CC) $(CFLAGS_COMMON) $(LEGACY_AMS_GATE_FLAG) $(UNIT_SRC) -o $(UNIT_BIN) $(LDLIBS)
 	$(UNIT_BIN)
 	$(CC) $(CFLAGS_COMMON) $(HOST_STUB_CFLAGS) unit/pedal_event_test.c ../logic/pedals/ecu_pedal_event.c ../drivers/sensors/poten.c ../drivers/sensors/map.c ../logic/faults/ecu_safety.c -o build/pedal_event_test $(LDLIBS)
@@ -218,6 +218,11 @@ fast-current: make-build-dir
 	$(BUILD_DIR)/fast_current_tests
 	$(CC) $(CFLAGS_COMMON) power/rtd_hold_test.c $(ECU_ROOT)/logic/faults/ecu_safety.c -o $(BUILD_DIR)/rtd_hold_tests $(LDLIBS)
 	$(BUILD_DIR)/rtd_hold_tests
+
+.PHONY: ams-cell-info
+ams-cell-info: make-build-dir
+	$(CC) $(CFLAGS_COMMON) power/ams_cell_info_test.c $(CORE_SRC) -o $(BUILD_DIR)/ams_cell_info_tests $(LDLIBS)
+	$(BUILD_DIR)/ams_cell_info_tests
 
 characterization-limiter: make-build-dir
 	$(CC) $(CFLAGS_COMMON) power/characterization_limiter_test.c $(ECU_ROOT)/logic/torque/ecu_characterization_limiter.c -o $(BUILD_DIR)/characterization_limiter_tests $(LDLIBS)

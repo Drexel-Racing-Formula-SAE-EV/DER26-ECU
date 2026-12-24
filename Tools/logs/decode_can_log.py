@@ -85,6 +85,7 @@ ID_NAMES = {
     0x6BE: "AMS_TUNING_FUSE_LIMIT",
     0x6BF: "AMS_TUNING_META",
     0x6C0: "AMS_TUNING_SOP_META",
+    0x6C1: "AMS_CELL_INFO",
     0x6F0: "ECU_AMS_DIAG_FEEDBACK",
 }
 
@@ -431,6 +432,23 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
             "charge_power_0p1kW": be_i16(data, 2),
             "sop_reason_flags_full32": be_u32(data, 4),
         }
+    if can_id == 0x6C1:
+        # None: the AMS marked the value not valid.
+        flags = data[0]
+        chips, parallel = bool(flags & 0x01), bool(flags & 0x02)
+        weak, warning = bool(flags & 0x08), bool(flags & 0x04)
+        return {
+            "sequence": data[1],
+            "chip_resets": data[2] if chips else None,
+            "chain_restarts": data[3] if chips else None,
+            "weak_0p1pct": be_u16(data, 4) if weak else None,
+            "weak_seg": data[6] >> 4 if weak else None,
+            "weak_cell": data[6] & 0x0F if weak else None,
+            "weak_held": int(bool(flags & 0x10)) if weak else None,
+            "parallel_warn": int(warning) if parallel else None,
+            "parallel_seg": data[7] >> 4 if parallel and warning else None,
+            "parallel_cell": data[7] & 0x0F if parallel and warning else None,
+        }
     if can_id == 0x6F0:
         flags = data[3]
         return {
@@ -480,6 +498,14 @@ def summarize_session(path: Path) -> None:
         values = [int(row[key]) for row in rows]
         print(f"{key}: {min(values)} to {max(values)}")
     print(f"rows with HV while BMS_OK is low: {sum(row['hv_bms_warn'] == '1' for row in rows)}")
+    if "ams_chip_resets" not in rows[0]:
+        return
+    # -1: not known, or the AMS does not send it.
+    for key in ("ams_chip_resets", "ams_chain_restarts", "ams_weak_0p1pct"):
+        values = [int(row[key]) for row in rows if row[key] != "-1"]
+        print(f"{key}: {f'{min(values)} to {max(values)}' if values else 'not known'}")
+    known = [row["ams_parallel_warn"] for row in rows if row["ams_parallel_warn"] != "-1"]
+    print(f"rows with a parallel connection warning: {known.count('1') if known else 'not known'}")
 
 
 def iter_records(raw: bytes) -> Iterable[tuple[int, int, int, int, int, bytes]]:

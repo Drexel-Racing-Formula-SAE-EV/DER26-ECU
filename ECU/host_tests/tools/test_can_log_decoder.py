@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import re
 import struct
 import subprocess
@@ -50,6 +51,8 @@ raw += rec(119, 20, 0x6BE, bytes((2, 3)) + (720).to_bytes(2, "big") + (800).to_b
 raw += rec(120, 21, 0x6B7, bytes((3, 0x40 | 17)) + (400).to_bytes(2, "big") + (500).to_bytes(2, "big") + (6).to_bytes(2, "big"))
 raw += rec(121, 22, 0x6B7, bytes((3, 0x80 | 17)) + (7).to_bytes(2, "big") + (8).to_bytes(2, "big") + (900).to_bytes(2, "big"))
 raw += rec(122, 23, 0x6B8, bytes((3, 0x80 | 17)) + (4100).to_bytes(2, "big") + (12).to_bytes(2, "big") + (0x0200).to_bytes(2, "big"))
+raw += rec(123, 24, 0x6C1, bytes((0x0F, 0x2A, 3, 2, 0x02, 0x3D, 0x27, 0x1E)))
+raw += rec(124, 25, 0x6C1, bytes((0x00, 0x2B)) + b"\xff" * 6)
 
 with tempfile.TemporaryDirectory() as td:
     directory = Path(td)
@@ -60,7 +63,7 @@ with tempfile.TemporaryDirectory() as td:
 
     with output.open(newline="") as f:
         rows = list(csv.DictReader(f))
-    assert len(rows) == 23
+    assert len(rows) == 25
     assert rows[1]["id_name"] == "AMS_LOG_CELL_DETAIL"
     assert '"cell0_mV":3500' in rows[1]["decoded_fields_json"]
     assert rows[6]["id_name"] == "AMS_ESTIMATOR_V4"
@@ -80,6 +83,13 @@ with tempfile.TemporaryDirectory() as td:
     assert '"measurement_r_1e9":500' in rows[20]["decoded_fields_json"]
     assert '"fault_flags_low16":8' in rows[21]["decoded_fields_json"]
     assert '"reference_r0_uohm":4100' in rows[22]["decoded_fields_json"]
+    assert rows[23]["id_name"] == "AMS_CELL_INFO"
+    assert json.loads(rows[23]["decoded_fields_json"]) == {
+        "sequence": 42, "chip_resets": 3, "chain_restarts": 2, "weak_0p1pct": 573,
+        "weak_seg": 2, "weak_cell": 7, "weak_held": 0, "parallel_warn": 1,
+        "parallel_seg": 1, "parallel_cell": 14}
+    unknown = json.loads(rows[24]["decoded_fields_json"])
+    assert unknown.pop("sequence") == 43 and set(unknown.values()) == {None}
 
     with (directory / "decoded_ams_cells.csv").open(newline="") as f:
         cells = list(csv.DictReader(f))
@@ -136,20 +146,35 @@ with tempfile.TemporaryDirectory() as td:
     source = (ROOT / "ECU/app/logging/ecu_data_logger.c").read_text()
     text = source.split("decoded_header[] =", 1)[1].split(";", 1)[0]
     names = "".join(re.findall(r'"([^"]*)"', text)).replace("\\r\\n", "").split(",")
-    assert names[-8:] == ["apps1_raw", "apps2_raw", "bse1_raw", "bse2_raw",
-                          "can_soft_errors", "can_resends", "reset_cause", "hv_bms_warn"]
+    assert names[-17:] == ["apps1_raw", "apps2_raw", "bse1_raw", "bse2_raw",
+                           "can_soft_errors", "can_resends", "reset_cause", "hv_bms_warn",
+                           "ams_chip_resets", "ams_chain_restarts", "ams_weak_0p1pct",
+                           "ams_weak_seg", "ams_weak_cell", "ams_weak_held",
+                           "ams_parallel_warn", "ams_parallel_seg", "ams_parallel_cell"]
     session = directory / "ECU007.CSV"
     lines = [names]
-    for tail in (["3900", "3300", "421", "420", "2", "1", str(0x24000000), "0"],
-                 ["3200", "2200", "900", "800", "5", "3", str(0x24000000), "1"]):
-        lines.append(["0"] * (len(names) - 8) + tail)
+    for tail in (["3900", "3300", "421", "420", "2", "1", str(0x24000000), "0"] + ["-1"] * 9,
+                 ["3200", "2200", "900", "800", "5", "3", str(0x24000000), "1",
+                  "0", "1", "573", "2", "7", "0", "1", "1", "14"]):
+        lines.append(["0"] * (len(names) - 17) + tail)
     session.write_text("\r\n".join(",".join(line) for line in lines) + "\r\n12,3")
     (directory / "META007.TXT").write_text("ecu_image=crc=ED6803AD version=r24\r\n")
     shown = subprocess.run([sys.executable, str(DECODER), str(session)], check=True,
                            capture_output=True, text=True).stdout
     for wanted in ("crc=ED6803AD", "rows: 2", "reset cause: reset pin, watchdog (0x24000000)",
                    "can_resends: 1 at the start, 3 at the end", "apps1_raw: 3200 to 3900",
-                   "HV while BMS_OK is low: 1"):
+                   "HV while BMS_OK is low: 1", "ams_chip_resets: 0 to 0",
+                   "ams_weak_0p1pct: 573 to 573", "parallel connection warning: 1"):
         assert wanted in shown, (wanted, shown)
+
+    # A log from an older ECU has no such columns, and an older AMS leaves -1.
+    session.write_text("\r\n".join(",".join(line[:-9]) for line in lines) + "\r\n")
+    shown = subprocess.run([sys.executable, str(DECODER), str(session)], check=True,
+                           capture_output=True, text=True).stdout
+    assert "HV while BMS_OK is low: 1" in shown and "ams_" not in shown.split("rows:")[1]
+    session.write_text("\r\n".join(",".join(line) for line in lines[:2]) + "\r\n")
+    shown = subprocess.run([sys.executable, str(DECODER), str(session)], check=True,
+                           capture_output=True, text=True).stdout
+    assert "ams_weak_0p1pct: not known" in shown
 
 print("PASS raw CAN decoder and derived AMS tables")
