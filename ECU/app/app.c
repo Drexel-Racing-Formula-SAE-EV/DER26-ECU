@@ -25,6 +25,7 @@
 #include "app/tasks/cool_task.h"
 #include "logic/torque/ecu_pack_current_calibration.h"
 #include "drivers/storage/sdcard_service.h"
+#include "app/logging/ecu_crash.h"
 #include "app/logging/ecu_data_logger.h"
 
 app_data_t app = {0};
@@ -109,6 +110,8 @@ void app_create()
 {
 	app.reset_cause = RCC->CSR;
 	__HAL_RCC_CLEAR_RESET_FLAGS();
+	ecu_force_safe_outputs();
+	ecu_crash_start(app.reset_cause, crash_flash());
 	app.throttle = 0;
 	app.brake = 0;
 

@@ -1,0 +1,296 @@
+/*
+ * logger_storage_test.c
+ *
+ * The real data logger, FatFs and SD driver against the simulated card. Fails one
+ * block write at every position in turn: every file must be logging again within
+ * 6 s, and a damaged block must never end up in a file.
+ */
+#include <setjmp.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "storage/sd_card_sim.h"
+#include "../../app/logging/ecu_data_logger.c"
+
+app_data_t app;
+SPI_HandleTypeDef hspi6;
+uint8_t retUSER;
+char USERPath[4];
+void MX_FATFS_Init(void)
+{
+    FATFS_UnLinkDriver(USERPath);
+    retUSER = FATFS_LinkDriver(&USER_Driver, USERPath);
+}
+DWORD get_fattime(void) { return (1u << 21u) | (1u << 16u); }
+
+static unsigned failures;
+#define CHECK(x, ...) do { if(!(x)) { printf("FAIL %s:%d %s: ", __FILE__, __LINE__, #x); \
+    printf(__VA_ARGS__); puts(""); if(++failures > 20u) exit(1); } } while(0)
+
+#define IMAGE_BLOCKS 2048u /* boot sector, FAT and root directory */
+static uint8_t image[IMAGE_BLOCKS][512];
+static jmp_buf stop;
+static uint32_t end_ms, pull_ms, plug_ms;
+static uint32_t good_ms, longest_gap_ms;
+static bool events;
+
+void ecu_dfu_image_text(char *out, size_t size) { (void)snprintf(out, size, "ecu"); }
+bool ecu_ams_fw_text(char *out, size_t size, uint32_t *crc)
+{
+    (void)snprintf(out, size, "ams");
+    if(crc != NULL) *crc = 1u;
+    return true;
+}
+TaskHandle_t xTaskCreateStatic(void (*fn)(void *), const char *name, uint32_t depth,
+                              void *arg, UBaseType_t prio, StackType_t *stack, StaticTask_t *tcb)
+{
+    (void)fn; (void)name; (void)depth; (void)arg; (void)prio; (void)stack;
+    return tcb;
+}
+
+/* The crash this run starts with, and what the AMS sends about its own. */
+static bool with_crash;
+static const crash_record_t ecu_crash = { .sequence = 7u, .board = CRASH_BOARD_ECU,
+    .kind = CRASH_PANIC, .reason = 1u, .boot = 3u, .uptime_ms = 61234u, .pc = 0x08034D0Au,
+    .lr = 0x08034CF9u, .cfsr = 0x8200u, .firmware_crc = 0x11223344u, .task = "CAN task" };
+static const crash_record_t ams_crash = { .sequence = 0x1234u, .board = CRASH_BOARD_AMS,
+    .kind = CRASH_WATCHDOG, .reason = 5u, .boot = 9u, .uptime_ms = 4711u, .stuck_tasks = 0x10u,
+    .firmware_crc = 0xAABBCCDDu };
+bool ecu_crash_last(crash_record_t *out, bool *is_new)
+{
+    *out = ecu_crash;
+    *is_new = with_crash;
+    return with_crash;
+}
+void ecu_crash_text(const crash_record_t *r, char *out, size_t size)
+{
+    (void)snprintf(out, size, "number=%lu pc=0x%08lX", (unsigned long)r->sequence, (unsigned long)r->pc);
+}
+
+static bool all_logging(void)
+{
+    return g_logger.diag.active && !g_logger.file_failed && g_logger.decoded_open &&
+           g_logger.raw_open && g_logger.event_open;
+}
+
+void osDelay(uint32_t ms)
+{
+    const uint8_t data[8] = {1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u};
+    sd_sim_ms += ms;
+    ecu_data_logger_can_rx_isr(0x100u, true, false, 8u, data, true, false, true);
+    if(events)
+    {
+        /* Two AMS frames as the AMS sends them, and an IMD fault for 400 ms. */
+        const uint8_t why[8] = {0xB3u, 0x01u, 0x01u, 0x10u, 0x81u, 0x12u, 14u, 9u};
+        const uint8_t quiet[8] = {0xC1u};
+        const uint8_t noise[8] = {0x12u, 5u, 255u, 0u, 2u, 4u, 7u, 0u};
+        const bool blocked = (sd_sim_ms >= 4000u) && (sd_sim_ms < 6500u);
+        ecu_data_logger_can_rx_isr(0x6C3u, true, false, 8u, blocked ? why : quiet, true, false, true);
+        if((sd_sim_ms / 1000u) != ((sd_sim_ms - ms) / 1000u))
+        {
+            ecu_data_logger_can_rx_isr(0x6C4u, true, false, 8u, noise, true, false, true);
+            uint8_t part[8];
+            crash_frame_encode(&ams_crash, (uint8_t)((sd_sim_ms / 1000u) % CRASH_FRAME_PARTS), 0u, part);
+            ecu_data_logger_can_rx_isr(0x6C5u, true, false, 8u, part, true, false, true);
+        }
+        app.imd_fail = (sd_sim_ms >= 5000u) && (sd_sim_ms < 5400u);
+        app.canbus_fault = (sd_sim_ms >= 7000u) && (sd_sim_ms < 9500u);
+        ecu_event_log_sample(&app, 0u, sd_sim_ms);
+    }
+    if(pull_ms != 0u) sd_sim.absent = (sd_sim_ms >= pull_ms) && (sd_sim_ms < plug_ms);
+    if(all_logging() && (g_logger.diag.last_good_tick != 0u) &&
+       ((uint32_t)(sd_sim_ms - g_logger.diag.last_good_tick) < 1500u))
+    {
+        if((good_ms != 0u) && ((sd_sim_ms - good_ms) > longest_gap_ms))
+        {
+            longest_gap_ms = sd_sim_ms - good_ms;
+        }
+        good_ms = sd_sim_ms;
+    }
+    if(sd_sim_ms >= end_ms) longjmp(stop, 1);
+}
+
+static void run(uint32_t ms)
+{
+    sd_sim_ms = 0u;
+    good_ms = longest_gap_ms = 0u;
+    end_ms = ms;
+    USER_SPI_force_not_ready();
+    sdcard_service_init();
+    ecu_data_logger_init();
+    g_logger.diag.auto_start = true;
+    if(setjmp(stop) == 0) logger_task_fn(&app);
+}
+
+static void new_card(void)
+{
+    sd_sim_reset();
+    memcpy(sd_sim_blocks, image, sizeof(image));
+}
+
+/* Every line of every closed or synced file must be whole and in order. */
+static unsigned read_back(unsigned *gaps)
+{
+    unsigned rows = 0u;
+    *gaps = 0u;
+    CHECK(sdcard_service_card_init() == FR_OK, "card init");
+    CHECK(sdcard_service_mount() == FR_OK, "mount");
+    for(unsigned session = 0u; session < 20u; session++)
+    {
+        static char text[400000];
+        FIL f;
+        UINT n = 0u;
+        char name[13];
+        (void)snprintf(name, sizeof(name), "ECU%03u.CSV", session);
+        if(f_open(&f, name, FA_READ) != FR_OK) break;
+        CHECK(f_read(&f, text, sizeof(text) - 1u, &n) == FR_OK, "%s", name);
+        (void)f_close(&f);
+        text[n] = '\0';
+        unsigned long last = 0u, row = 0u, expect = 0u;
+        for(char *p = strchr(text, '\n'); (p != NULL) && (p[1] != '\0'); p = strchr(p + 1, '\n'))
+        {
+            unsigned long ms;
+            if(strchr(p + 1, '\n') == NULL) break; /* cut off by the end of the run */
+            CHECK(sscanf(p + 1, "%lu,%lu,", &ms, &row) == 2, "%s row %lu", name, expect);
+            CHECK(ms > last, "%s time", name);
+            last = ms;
+            expect++;
+            rows++;
+        }
+        (void)snprintf(name, sizeof(name), "EVT%03u.CSV", session);
+        CHECK(f_open(&f, name, FA_READ) == FR_OK, "%s", name);
+        CHECK(f_read(&f, text, sizeof(text) - 1u, &n) == FR_OK, "%s", name);
+        (void)f_close(&f);
+        text[n] = '\0';
+        if(strstr(text, "LOG_GAP") != NULL) (*gaps)++;
+    }
+    return rows;
+}
+
+int main(void)
+{
+    static uint8_t work[4096];
+    unsigned gaps;
+    app.reset_cause = 0x04000000u;
+
+    /* An empty card, kept to start every run from. */
+    sd_sim_reset();
+    sdcard_service_init();
+    CHECK(sdcard_service_card_init() == FR_OK, "%s", "card init");
+    CHECK(f_mkfs(USERPath, FM_ANY, 0u, work, sizeof(work)) == FR_OK, "%s", "mkfs");
+    memcpy(image, sd_sim_blocks, sizeof(image));
+
+    /* Nothing wrong. */
+    const uint32_t length = 12000u;
+    new_card(); run(length);
+    const uint32_t writes = sd_sim.writes, reads = sd_sim.reads;
+    CHECK(all_logging() && (longest_gap_ms < 100u), "gap %u ms", (unsigned)longest_gap_ms);
+    CHECK(sd_sim.crc_on && (sd_sim.crc_errors == 0u), "%u CRC errors", (unsigned)sd_sim.crc_errors);
+    CHECK((read_back(&gaps) > 100u) && (gaps == 0u), "%u gaps", gaps);
+    printf("PASS a good card: %u blocks written, %u read, checksums on\n",
+           (unsigned)writes, (unsigned)reads);
+
+    /* One try fails: the retry repairs it and nobody notices. */
+    for(uint32_t n = 1u; n <= writes; n++)
+    {
+        new_card(); sd_sim.refuse_from = n; sd_sim.refuse_count = 1u;
+        run(length);
+        CHECK(all_logging() && (longest_gap_ms < 100u) && (g_logger.diag.write_errors == 0u),
+              "write %u, gap %u ms", (unsigned)n, (unsigned)longest_gap_ms);
+    }
+    puts("PASS a failed block is written again without a gap, at every position");
+
+    /* All four tries fail: a new session, and all files log again within 6 s. */
+    uint32_t worst = 0u;
+    for(uint32_t n = 1u; n <= writes; n++)
+    {
+        new_card(); sd_sim.refuse_from = n; sd_sim.refuse_count = 4u;
+        run(length + 8000u);
+        CHECK(all_logging(), "write %u, not logging, error %u", (unsigned)n,
+              (unsigned)g_logger.diag.last_error);
+        CHECK(longest_gap_ms <= 6000u, "write %u, gap %u ms", (unsigned)n, (unsigned)longest_gap_ms);
+        CHECK(sd_sim_ms - good_ms < 100u, "write %u", (unsigned)n);
+        const bool running = g_logger.diag.auto_stop_count != 0u;
+        CHECK(read_back(&gaps) > 100u, "write %u", (unsigned)n);
+        if(running) CHECK(gaps == 1u, "write %u, %u gaps", (unsigned)n, gaps);
+        if(longest_gap_ms > worst) worst = longest_gap_ms;
+    }
+    printf("PASS after a failed write at every position all files log again, longest gap %u ms\n",
+           (unsigned)worst);
+
+    /* The card fails for a long time, then works again. */
+    new_card(); sd_sim.refuse_from = 60u; sd_sim.refuse_count = 200u;
+    run(120000u);
+    CHECK(all_logging() && (g_logger.diag.auto_stop_count >= 1u), "restarts %u",
+          (unsigned)g_logger.diag.auto_stop_count);
+    printf("PASS the logger keeps trying: %u sessions lost, then logging\n",
+           (unsigned)g_logger.diag.auto_stop_count);
+
+    /* Card pulled for 30 s. */
+    new_card(); pull_ms = 6000u; plug_ms = 36000u;
+    run(50000u);
+    pull_ms = 0u;
+    CHECK(all_logging() && (longest_gap_ms < 38000u), "gap %u ms", (unsigned)longest_gap_ms);
+    (void)read_back(&gaps);
+    CHECK(gaps == 1u, "%u gaps", gaps);
+    puts("PASS a card pulled for 30 s logs again after it is back");
+
+    /* One damaged bit on the wires, either way, at every position. */
+    for(uint32_t n = 1u; n < writes; n++) /* the last one may fall behind the end */
+    {
+        new_card(); sd_sim.flip_write = n; run(length);
+        CHECK(all_logging() && (longest_gap_ms < 100u) && (sd_sim.crc_errors == 1u),
+              "write %u", (unsigned)n);
+        (void)read_back(&gaps);
+    }
+    for(uint32_t n = 1u; n <= reads; n++)
+    {
+        new_card(); sd_sim.flip_read = n; run(length);
+        CHECK(all_logging() && (longest_gap_ms < 100u), "read %u", (unsigned)n);
+    }
+    puts("PASS a damaged block is noticed by its checksum and sent again");
+
+    /* An old card without CMD59 works as before. */
+    new_card(); sd_sim.no_crc_command = true; run(length);
+    CHECK(all_logging() && !sd_sim.crc_on && (longest_gap_ms < 100u), "gap %u ms",
+          (unsigned)longest_gap_ms);
+    puts("PASS a card without checksums still logs");
+
+    /* Events, noise counters and the crash records of both boards. */
+    new_card(); events = with_crash = true; run(12000u);
+    events = false;
+    static char evt[60000], meta[4096], csv[60000];
+    FIL f;
+    UINT n = 0u;
+    CHECK(sdcard_service_card_init() == FR_OK && sdcard_service_mount() == FR_OK, "%s", "mount");
+    CHECK(f_open(&f, "EVT000.CSV", FA_READ) == FR_OK, "%s", "EVT");
+    (void)f_read(&f, evt, sizeof(evt) - 1u, &n); (void)f_close(&f);
+    CHECK(f_open(&f, "META000.TXT", FA_READ) == FR_OK, "%s", "META");
+    (void)f_read(&f, meta, sizeof(meta) - 1u, &n); (void)f_close(&f);
+    CHECK(f_open(&f, "ECU000.CSV", FA_READ) == FR_OK, "%s", "ECU");
+    (void)f_read(&f, csv, sizeof(csv) - 1u, &n); (void)f_close(&f);
+    if(getenv("SHOW") != NULL) printf("%s\n%s\n", evt, meta);
+    CHECK(strstr(evt, ",ECU_CRASH,7,number=7 pc=0x08034D0A,,\r\n") != NULL, "%s", evt);
+    CHECK(strstr(evt, ",AMS_CRASH,4660,number=4660 pc=0x00000000,,\r\n") != NULL, "%s", evt);
+    CHECK((strstr(meta, "ECU_CRASH number=7") != NULL) && (strstr(meta, "AMS_CRASH number=4660") != NULL),
+          "%s", meta);
+    CHECK(strstr(evt, ",IMD,0,start,0,1\r\n") != NULL, "%s", evt);
+    const char *row = strstr(evt, ",IMD,0,end,");
+    unsigned duration = 0u, shut_down = 0u;
+    CHECK(row != NULL && sscanf(row, ",IMD,0,end,%u,%u", &duration, &shut_down) == 2 &&
+          duration >= 370u && duration <= 400u && shut_down == 1u, "%s", evt);
+    row = strstr(evt, ",CAN_FAULT,0,end,");
+    CHECK(row != NULL && sscanf(row, ",CAN_FAULT,0,end,%u,%u", &duration, &shut_down) == 2 &&
+          duration >= 2450u && duration <= 2500u && shut_down == 1u, "%s", evt);
+    CHECK(strstr(evt, ",AMS_VOLTAGE,") != NULL && strstr(evt, "cell segment 3 number 15;reason 9") != NULL,
+          "%s", evt);
+    CHECK(strstr(evt, ",AMS_HARD_FAULT,") != NULL && strstr(evt, ",AMS_TEMPERATURE,") != NULL, "%s", evt);
+    /* Totals of the noise frames in the last row: 11 frames. */
+    CHECK(strstr(csv, ",11,22,55,2805,0,22,44,77,") != NULL, "%s", csv + strlen(csv) - 300);
+    puts("PASS events, AMS noise counters and both boards' crash records are in the files");
+
+    if(failures != 0u) { printf("%u failures\n", failures); return 1; }
+    puts("PASS data logger on a simulated card");
+    return 0;
+}

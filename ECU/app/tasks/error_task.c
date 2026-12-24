@@ -12,6 +12,8 @@
 
 #include "app/update/ecu_dfu.h"
 #include "main.h"
+#include "app/logging/ecu_crash.h"
+#include "app/logging/ecu_event_log.h"
 #include "app/tasks/error_task.h"
 #include "config/ecu_config.h"
 #include "logic/faults/ecu_safety.h"
@@ -53,6 +55,7 @@ void error_task_fn(void *arg)
     }
 
     uint32_t entry;
+    uint32_t stuck_tasks = 0u;
     uint32_t cascadia_enable_tick = 0u;
     uint32_t cascadia_off_tick = 0u;
     uint32_t rtd_trip_pulse_start = 0u;
@@ -133,13 +136,14 @@ void error_task_fn(void *arg)
         data->cm200_ready = cm200_torque_ready;
         if((uint32_t)(entry - supervisor_start_tick) >= 1000u)
         {
-            data->task_heartbeat_fault =
-                ecu_heartbeat_expired(data->apps_heartbeat_tick, entry, 500u) ||
-                ecu_heartbeat_expired(data->bse_heartbeat_tick, entry, 500u) ||
-                ecu_heartbeat_expired(data->bppc_heartbeat_tick, entry, 500u) ||
-                ecu_heartbeat_expired(data->rtd_heartbeat_tick, entry, 500u) ||
-                ecu_heartbeat_expired(data->can_heartbeat_tick, entry, 500u) ||
-                ecu_heartbeat_expired(data->cool_heartbeat_tick, entry, 1500u);
+            stuck_tasks =
+                (ecu_heartbeat_expired(data->apps_heartbeat_tick, entry, 500u) ? ECU_TASK_APPS : 0u) |
+                (ecu_heartbeat_expired(data->bse_heartbeat_tick, entry, 500u) ? ECU_TASK_BSE : 0u) |
+                (ecu_heartbeat_expired(data->bppc_heartbeat_tick, entry, 500u) ? ECU_TASK_BPPC : 0u) |
+                (ecu_heartbeat_expired(data->rtd_heartbeat_tick, entry, 500u) ? ECU_TASK_RTD : 0u) |
+                (ecu_heartbeat_expired(data->can_heartbeat_tick, entry, 500u) ? ECU_TASK_CAN : 0u) |
+                (ecu_heartbeat_expired(data->cool_heartbeat_tick, entry, 1500u) ? ECU_TASK_COOL : 0u);
+            data->task_heartbeat_fault = stuck_tasks != 0u;
         }
         data->canbus_fault = (data->canbus_rx_fault || data->canbus_tx_fault || data->canbus_hw_fault);
 
@@ -335,6 +339,8 @@ void error_task_fn(void *arg)
                                ecu_faults_clear(&shutdown_faults));
         set_ecu_ok(firmware_ok_allowed);
 
+        ecu_crash_alive(stuck_tasks, data->startup_fault, entry);
+        ecu_event_log_sample(data, stuck_tasks, comms_now_ms);
         if(!data->startup_fault && !data->task_heartbeat_fault)
         {
             ecu_watchdog_refresh();

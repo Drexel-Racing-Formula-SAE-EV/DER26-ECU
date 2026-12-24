@@ -107,7 +107,10 @@ require(logger, "g_logger.decoded_name", "session chooser must account for decod
 require(logger, "g_logger.raw_name", "session chooser must account for raw orphan files")
 require(logger, "g_logger.event_name", "session chooser must account for event orphan files")
 require(logger, "g_logger.meta_name", "session chooser must account for metadata files")
-require(logger, "LOGGER_MAX_CONSECUTIVE_ERROR_CYCLES", "logger must bound repeated filesystem failures")
+require(logger, r"if\(g_logger\.file_failed && g_logger\.diag\.files_open && stop_session\(\)\)\s*\{\s*g_logger\.reopen = true;",
+        "a session with a failed file must be closed and a new one opened", regex=True)
+require(logger, "LOGGER_RETRY_PERIOD_MS 5000u", "a new session after a card error must wait 5 s")
+require(logger, "last_good_tick", "the time of the last good write must be kept for the SD warning")
 
 # The logger intentionally keeps decoded/raw/event/meta files open for the session.
 # FatFs _FS_LOCK must therefore be >=4 or the third/fourth f_open fails with

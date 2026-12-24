@@ -87,7 +87,11 @@ ID_NAMES = {
     0x6C0: "AMS_TUNING_SOP_META",
     0x6C1: "AMS_CELL_INFO",
     0x6C2: "AMS_CHIP_RESET",
+    0x6C3: "AMS_BMS_OK_BLOCKERS",
+    0x6C4: "AMS_NOISE",
+    0x6C5: "AMS_CRASH",
     0x6F0: "ECU_AMS_DIAG_FEEDBACK",
+    0x6F1: "ECU_CRASH",
 }
 
 
@@ -130,6 +134,28 @@ class SnapshotContext:
     phase: int | None = None
     phase_count: int | None = None
     measurement_sequence: int | None = None
+
+
+# AMS ams_panic_reason_t and ams_watchdog_block_reason_t, in order.
+AMS_PANIC_REASONS = (
+    "none", "NMI", "hard fault", "memory fault", "bus fault", "usage fault", "Error_Handler",
+    "assert", "unexpected interrupt", "scheduler returned", "task not created", "exit called",
+    "stack overflow", "out of heap", "FreeRTOS assert", "hard fault test", "bus fault test",
+    "mutex not created", "mutex not taken", "mutex not released")
+AMS_WATCHDOG_REASONS = (
+    "none", "not enabled", "panic", "start-up grace", "task stopped", "cell readings old",
+    "current old", "temperatures old", "hard fault", "stop-feed test", "watchdog did not start",
+    "RTOS damaged (stack, heap or queue)")
+AMS_BLOCKERS = (
+    "mode", "transition", "CAN recovery", "current policy", "voltage", "voltage old", "current",
+    "current old", "temperature", "cell chips", "balance", "heartbeat", "fuse", "charger",
+    "AIR feedback", "IMD", "hard fault", "watchdog", "temp stop", "voltage stop", "charge diag")
+CRASH_PARTS = ("reason_boot", "stuck_pc", "reset_lr", "number_cfsr", "board_firmware", "uptime_ms",
+               "detail")
+
+
+def name_of(names: tuple[str, ...], number: int) -> str:
+    return names[number] if number < len(names) else f"number {number}"
 
 
 def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
@@ -437,6 +463,45 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
             "charge_power_0p1kW": be_i16(data, 2),
             "sop_reason_flags_full32": be_u32(data, 4),
         }
+    if can_id == 0x69D:
+        flags = data[7]
+        return {
+            "reset_flags": f"0x{be_u32(data):08X}",
+            "last_panic": name_of(AMS_PANIC_REASONS, data[4]), "panic_count": data[5],
+            "bms_output_block_count": data[6],
+            "panic_active": flags & 1, "bms_output_inhibit": flags >> 1 & 1,
+            "balance_inhibit": flags >> 2 & 1, "bms_ok": flags >> 3 & 1,
+            "hard_fault": flags >> 4 & 1, "task_heartbeat_fault": flags >> 5 & 1,
+            "logger_heartbeat_fault": flags >> 6 & 1,
+        }
+    if can_id == 0x69E:
+        return {
+            "runtime_enabled": data[0] & 1, "hardware_started": data[0] >> 1 & 1,
+            "feeding": data[0] >> 2 & 1,
+            "last_block_reason": name_of(AMS_WATCHDOG_REASONS, data[1]),
+            "feed_count": be_u16(data, 2), "block_count": be_u16(data, 4),
+            "since_last_feed_0p1s": be_u16(data, 6),
+        }
+    if can_id == 0x6C3:
+        bits = be_u24(data, 1)
+        return {
+            "sequence": data[0] >> 4, "bms_ok": data[0] & 1, "limit_held": data[0] >> 1 & 1,
+            "backup_limit": data[0] >> 2 & 1, "test_relaxed": data[0] >> 3 & 1,
+            "blockers": [name for bit, name in enumerate(AMS_BLOCKERS) if bits >> bit & 1],
+            "limit_reason": data[4],
+            "place": name_of(("none", "cell", "thermistor", "chip"), data[5] >> 4),
+            "segment": data[5] & 0x0F, "index": data[6], "detail_reason": data[7],
+        }
+    if can_id == 0x6C4:
+        return {
+            "sequence": data[0] >> 4, "bus_off": data[0] & 0x0F,
+            "bad_replies": list(data[1:5]), "spi_errors": data[5], "bad_current": data[6],
+        }
+    if can_id in (0x6C5, 0x6F1):
+        return {
+            "part": name_of(CRASH_PARTS, data[0] & 0x0F), "copy": data[0] >> 4,
+            "number_low": data[1], "small": be_u16(data, 2), "word": f"0x{be_u32(data, 4):08X}",
+        }
     if can_id == 0x6C2:
         event = data[1] != 0
         return {
@@ -521,6 +586,13 @@ def summarize_session(path: Path) -> None:
         values = [int(row[key]) for row in rows]
         print(f"{key}: {min(values)} to {max(values)}")
     print(f"rows with HV while BMS_OK is low: {sum(row['hv_bms_warn'] == '1' for row in rows)}")
+    if "noise_frames" in rows[0]:
+        end = rows[-1]
+        print(f"AMS noise: bus-offs {end['noise_bus_off']}, bad replies "
+              + " ".join(end[f"noise_bad_seg{n}"] for n in range(1, 5))
+              + f", SPI errors {end['noise_spi']}, bad current samples {end['noise_bad_current']}")
+        print(f"SD card: {end['sd_retries']} blocks tried again, "
+              f"{end['sd_restarts']} new sessions after an error")
     if "ams_chip_resets" not in rows[0]:
         return
     # -1: not known, or the AMS does not send it.

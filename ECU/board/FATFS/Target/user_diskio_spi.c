@@ -67,6 +67,9 @@ extern SPI_HandleTypeDef SD_SPI_HANDLE;
 #define CMD38	(38)		/* ERASE */
 #define CMD55	(55)		/* APP_CMD */
 #define CMD58	(58)		/* READ_OCR */
+#define CMD59	(59)		/* CRC_ON_OFF */
+
+#define SD_RETRIES	(3u)		/* more tries for a block that failed */
 
 /* MMC card type flags (MMC_GET_TYPE) */
 #define CT_MMC		0x01		/* MMC ver 3 */
@@ -81,8 +84,11 @@ DSTATUS Stat = STA_NOINIT;	/* Physical drive status */
 static
 BYTE CardType;			/* Card type flags */
 
+static
+BYTE CrcOn;				/* The card checks our CRCs and we check its data */
+
 static user_spi_sd_diag_t SdDiag = {
-    USER_SPI_SD_STAGE_IDLE, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0u, 0u
+    USER_SPI_SD_STAGE_IDLE, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0u, 0u, 0u, 0u
 };
 
 static void sd_diag_reset(void)
@@ -94,6 +100,7 @@ static void sd_diag_reset(void)
     SdDiag.cmd58_or_cmd16_r1 = 0xFFu;
     SdDiag.card_type = 0u;
     SdDiag.csd_valid = 0u;
+    SdDiag.crc_on = 0u;
 }
 
 void USER_SPI_get_diag(user_spi_sd_diag_t *out)
@@ -154,6 +161,37 @@ BYTE xchg_spi (
     return rxDat;
 }
 
+
+/* CRC of a command */
+static
+BYTE crc7 (const BYTE *p, UINT n)
+{
+	BYTE crc = 0u;
+	while (n--) {
+		BYTE d = *p++;
+		for (BYTE i = 0u; i < 8u; i++) {
+			crc = (BYTE)(crc << 1);
+			if ((d ^ crc) & 0x80u) crc ^= 0x09u;
+			d = (BYTE)(d << 1);
+		}
+	}
+	return crc & 0x7Fu;
+}
+
+/* CRC of a data block (CCITT, start 0) */
+static
+WORD crc16 (const BYTE *p, UINT n)
+{
+	WORD crc = 0u;
+	while (n--) {
+		crc = (WORD)((crc >> 8) | (crc << 8));
+		crc ^= *p++;
+		crc ^= (WORD)((crc & 0xFFu) >> 4);
+		crc ^= (WORD)(crc << 12);
+		crc ^= (WORD)((crc & 0xFFu) << 5);
+	}
+	return crc;
+}
 
 /* Receive multiple byte */
 static
@@ -260,9 +298,10 @@ int rcvr_datablock (	/* 1:OK, 0:Error */
 	if(token != 0xFE) return 0;		/* Function fails if invalid DataStart token or timeout */
 
 	rcvr_spi_multi(buff, btr);		/* Store trailing data to the buffer */
-	xchg_spi(0xFF); xchg_spi(0xFF);			/* Discard CRC */
+	WORD crc = (WORD)(xchg_spi(0xFF) << 8);
+	crc |= xchg_spi(0xFF);
 
-	return 1;						/* Function succeeded */
+	return !CrcOn || (crc == crc16(buff, btr));	/* 0: damaged on the way */
 }
 
 
@@ -286,7 +325,8 @@ int xmit_datablock (	/* 1:OK, 0:Failed */
 	xchg_spi(token);					/* Send token */
 	if (token != 0xFD) {				/* Send data if token is other than StopTran */
 		xmit_spi_multi(buff, 512);		/* Data */
-		xchg_spi(0xFF); xchg_spi(0xFF);	/* Dummy CRC */
+		const WORD crc = crc16(buff, 512);
+		xchg_spi((BYTE)(crc >> 8)); xchg_spi((BYTE)crc);
 
 		resp = xchg_spi(0xFF);				/* Receive data resp */
 		if ((resp & 0x1F) != 0x05) return 0;	/* Function fails if the data packet was not accepted */
@@ -322,15 +362,10 @@ BYTE send_cmd (		/* Return value: R1 resp (bit7==1:Failed to send) */
 	}
 
 	/* Send command packet */
-	xchg_spi(0x40 | cmd);				/* Start + command index */
-	xchg_spi((BYTE)(arg >> 24));		/* Argument[31..24] */
-	xchg_spi((BYTE)(arg >> 16));		/* Argument[23..16] */
-	xchg_spi((BYTE)(arg >> 8));			/* Argument[15..8] */
-	xchg_spi((BYTE)arg);				/* Argument[7..0] */
-	n = 0x01;							/* Dummy CRC + Stop */
-	if (cmd == CMD0) n = 0x95;			/* Valid CRC for CMD0(0) */
-	if (cmd == CMD8) n = 0x87;			/* Valid CRC for CMD8(0x1AA) */
-	xchg_spi(n);
+	const BYTE packet[5] = { (BYTE)(0x40 | cmd),	/* Start + command index */
+		(BYTE)(arg >> 24), (BYTE)(arg >> 16), (BYTE)(arg >> 8), (BYTE)arg };
+	for (n = 0u; n < sizeof(packet); n++) xchg_spi(packet[n]);
+	xchg_spi((BYTE)((crc7(packet, sizeof(packet)) << 1) | 1u));	/* CRC + Stop */
 
 	/* Receive command resp */
 	if (cmd == CMD12) xchg_spi(0xFF);	/* Diacard following one byte when CMD12 */
@@ -374,6 +409,7 @@ DSTATUS USER_SPI_initialize (
 
 	sd_diag_reset();
 	CardType = 0u;
+	CrcOn = 0u;
 	Stat = STA_NOINIT;
 
 	FCLK_SLOW();
@@ -434,12 +470,20 @@ DSTATUS USER_SPI_initialize (
 		if (r1 != 0x00u) goto failed;
 	}
 
+	/* A card that does not know CMD59 works as before, without checks. */
+	CrcOn = (send_cmd(CMD59, 1u) == 0x00u) ? 1u : 0u;
+
 	/* A second, independent proof that a real card exists. A floating MISO line
 	 * can occasionally mimic one-byte R1 values, but cannot realistically
 	 * produce a valid CMD9 data token plus a nonconstant 16-byte CSD. */
 	SdDiag.stage = USER_SPI_SD_STAGE_CSD_VERIFY;
 	memset(csd, 0, sizeof(csd));
-	if (send_cmd(CMD9, 0u) != 0x00u || !rcvr_datablock(csd, sizeof(csd))) goto failed;
+	if (send_cmd(CMD9, 0u) != 0x00u || !rcvr_datablock(csd, sizeof(csd))) {
+		/* Try once without checksums before giving up on the card. */
+		if (!CrcOn || (send_cmd(CMD59, 0u) != 0x00u)) goto failed;
+		CrcOn = 0u;
+		if (send_cmd(CMD9, 0u) != 0x00u || !rcvr_datablock(csd, sizeof(csd))) goto failed;
+	}
 	for (n = 0u; n < sizeof(csd); n++) {
 		if (csd[n] != 0x00u) csd_all_zero = 0;
 		if (csd[n] != 0xFFu) csd_all_ff = 0;
@@ -448,6 +492,7 @@ DSTATUS USER_SPI_initialize (
 	if ((ty & CT_SDC) != 0u && ((csd[0] >> 6) > 1u)) goto failed;
 
 	SdDiag.csd_valid = 1u;
+	SdDiag.crc_on = CrcOn;
 	CardType = ty;
 	SdDiag.card_type = ty;
 	despiselect();
@@ -486,6 +531,39 @@ DSTATUS USER_SPI_status (
 /* Read sector(s)                                                        */
 /*-----------------------------------------------------------------------*/
 
+static
+void sd_count_retry (void)
+{
+	if (SdDiag.retries != UINT32_MAX) SdDiag.retries++;
+}
+
+/* Blocks read, from the first one on. */
+static
+UINT read_blocks (BYTE *buff, DWORD sector, UINT count)
+{
+	UINT done = 0u;
+	if (!(CardType & CT_BLOCK)) sector *= 512;	/* LBA ot BA conversion (byte addressing cards) */
+
+	if (count == 1) {	/* Single sector read */
+		if ((send_cmd(CMD17, sector) == 0)	/* READ_SINGLE_BLOCK */
+			&& rcvr_datablock(buff, 512)) {
+			done = 1;
+		}
+	}
+	else {				/* Multiple sector read */
+		if (send_cmd(CMD18, sector) == 0) {	/* READ_MULTIPLE_BLOCK */
+			do {
+				if (!rcvr_datablock(buff, 512)) break;
+				buff += 512;
+				done++;
+			} while (done < count);
+			send_cmd(CMD12, 0);				/* STOP_TRANSMISSION */
+		}
+	}
+	despiselect();
+	return done;
+}
+
 DRESULT USER_SPI_read (
 	BYTE drv,		/* Physical drive number (0) */
 	BYTE *buff,		/* Pointer to the data buffer to store read data */
@@ -496,24 +574,15 @@ DRESULT USER_SPI_read (
 	if (drv || !count) return RES_PARERR;		/* Check parameter */
 	if (Stat & STA_NOINIT) return RES_NOTRDY;	/* Check if drive is ready */
 
-	if (!(CardType & CT_BLOCK)) sector *= 512;	/* LBA ot BA conversion (byte addressing cards) */
-
-	if (count == 1) {	/* Single sector read */
-		if ((send_cmd(CMD17, sector) == 0)	/* READ_SINGLE_BLOCK */
-			&& rcvr_datablock(buff, 512)) {
-			count = 0;
-		}
+	/* A block that arrived damaged is read again. */
+	for (UINT tries = 0u; count && (tries <= SD_RETRIES); tries++) {
+		const UINT done = read_blocks(buff, sector, count);
+		if (tries) sd_count_retry();
+		if (done) tries = 0u;
+		buff += done * 512u;
+		sector += done;
+		count -= done;
 	}
-	else {				/* Multiple sector read */
-		if (send_cmd(CMD18, sector) == 0) {	/* READ_MULTIPLE_BLOCK */
-			do {
-				if (!rcvr_datablock(buff, 512)) break;
-				buff += 512;
-			} while (--count);
-			send_cmd(CMD12, 0);				/* STOP_TRANSMISSION */
-		}
-	}
-	despiselect();
 
 	return count ? RES_ERROR : RES_OK;	/* Return result */
 }
@@ -525,6 +594,34 @@ DRESULT USER_SPI_read (
 /*-----------------------------------------------------------------------*/
 
 #if _USE_WRITE
+/* Blocks written, from the first one on. */
+static
+UINT write_blocks (const BYTE *buff, DWORD sector, UINT count)
+{
+	UINT done = 0u;
+	if (!(CardType & CT_BLOCK)) sector *= 512;	/* LBA ==> BA conversion (byte addressing cards) */
+
+	if (count == 1) {	/* Single sector write */
+		if ((send_cmd(CMD24, sector) == 0)	/* WRITE_BLOCK */
+			&& xmit_datablock(buff, 0xFE)) {
+			done = 1;
+		}
+	}
+	else {				/* Multiple sector write */
+		if (CardType & CT_SDC) send_cmd(ACMD23, count);	/* Predefine number of sectors */
+		if (send_cmd(CMD25, sector) == 0) {	/* WRITE_MULTIPLE_BLOCK */
+			do {
+				if (!xmit_datablock(buff, 0xFC)) break;
+				buff += 512;
+				done++;
+			} while (done < count);
+			if (!xmit_datablock(0, 0xFD) && done) done--;	/* STOP_TRAN token */
+		}
+	}
+	despiselect();
+	return done;
+}
+
 DRESULT USER_SPI_write (
 	BYTE drv,			/* Physical drive number (0) */
 	const BYTE *buff,	/* Ponter to the data to write */
@@ -536,25 +633,15 @@ DRESULT USER_SPI_write (
 	if (Stat & STA_NOINIT) return RES_NOTRDY;	/* Check drive status */
 	if (Stat & STA_PROTECT) return RES_WRPRT;	/* Check write protect */
 
-	if (!(CardType & CT_BLOCK)) sector *= 512;	/* LBA ==> BA conversion (byte addressing cards) */
-
-	if (count == 1) {	/* Single sector write */
-		if ((send_cmd(CMD24, sector) == 0)	/* WRITE_BLOCK */
-			&& xmit_datablock(buff, 0xFE)) {
-			count = 0;
-		}
+	/* FatFs gives up on a file after one error, so try a failed block again. */
+	for (UINT tries = 0u; count && (tries <= SD_RETRIES); tries++) {
+		const UINT done = write_blocks(buff, sector, count);
+		if (tries) sd_count_retry();
+		if (done) tries = 0u;
+		buff += done * 512u;
+		sector += done;
+		count -= done;
 	}
-	else {				/* Multiple sector write */
-		if (CardType & CT_SDC) send_cmd(ACMD23, count);	/* Predefine number of sectors */
-		if (send_cmd(CMD25, sector) == 0) {	/* WRITE_MULTIPLE_BLOCK */
-			do {
-				if (!xmit_datablock(buff, 0xFC)) break;
-				buff += 512;
-			} while (--count);
-			if (!xmit_datablock(0, 0xFD)) count = 1;	/* STOP_TRAN token */
-		}
-	}
-	despiselect();
 
 	return count ? RES_ERROR : RES_OK;	/* Return result */
 }

@@ -21,10 +21,26 @@ Each new session uses the first free index from `000` through `999` and creates 
 |---|---|
 | `ECU###.CSV` | Decoded 1-100 Hz ECU snapshot; default 10 Hz. |
 | `CAN###.BIN` | Raw CAN records captured at receive time. |
-| `EVT###.CSV` | Start, stop, operator marker, raw-ring drop, and both boards' firmware (`ECU_FW`, `AMS_FW`). |
-| `META###.TXT` | Firmware/profile/schema, both boards' image CRC, reset cause, and matching file names. |
+| `EVT###.CSV` | Start and end of every fault, warning and relaxed check, both boards' last crash (`ECU_CRASH`, `AMS_CRASH`), start, stop, operator marker, raw-ring drop, `LOG_GAP`, and both boards' firmware (`ECU_FW`, `AMS_FW`). |
+| `META###.TXT` | Firmware/profile/schema, both boards' image CRC, reset cause, the crash records, and matching file names. |
 
-The bench build attempts to start a session automatically after startup and retries every five seconds when no usable card is available. Manual `log start`, `log stop`, or `log new` disables that runtime auto-start behavior until the next reset.
+The bench build attempts to start a session automatically after startup and retries every five seconds when no usable card is available. After a card error a session started by hand is started again too. Manual `log start`, `log stop`, or `log new` disables that runtime auto-start behavior until the next reset.
+
+## Events
+
+`EVT###.CSV` has the columns `ms,event,value,detail,duration_ms,would_shut_down`. A fault, warning or relaxed check gives a `start` row and an `end` row with its duration. A signal that comes back within 100 ms is the same event. `active` repeats what is still going on when a new file starts. `would_shut_down` is 1 if it lasted long enough to open the shutdown circuit, or to end ready-to-drive or latch a fault, before the test version. The `AMS_*` events up to `AMS_CHARGE_DIAG` are the reasons for BMS_OK in the AMS's `0x6C3`, with the cell, thermistor or chip counted from 1.
+
+`python Tools/logs/event_summary.py EVT000.CSV` lists them by count and total time.
+
+## Crashes
+
+After a hard fault, a failed assert or a stack overflow the ECU sets its outputs safe, saves a record in RAM that survives a reset, and resets at once. The third crash within 60 s waits for the watchdog instead. A watchdog reset also gives a record, with the task that stopped. The next start copies the record to flash (`0x08010000`, 64 KB, kept through a power-off and a firmware update over USB or CAN), writes it to the next `EVT` and `META` file and sends it once on CAN (`0x6F1`, same layout as the AMS's `0x6C5`). `crash` on the command line lists the last 20. A build without the bootloader keeps only the last one, until power-off. Flashing a `first-install.bin` with a debugger erases the list.
+
+`python Tools/logs/read_crash.py LOG_FOLDER AMS.elf ECU.elf` lists the crashes of both boards with the time, the reason, the task, and the file and line. It uses an `.elf` only for crashes of exactly that firmware.
+
+## Errors of the SD card
+
+A block that fails is tried up to three more times. If a file still has an error, all four files are closed and a new session starts after 5 s, for as long as the ECU is on. Its `LOG_GAP` event has the time without a log. The card's own checksums (`CMD59`) are used in both directions if the card knows them. The dashboard gets `sd_warn 1` when nothing reached the card for 3 s, and `SD_CARD_NOT_LOGGING` goes into the events. Neither changes torque.
 
 ## Decoded CSV coverage
 
@@ -44,6 +60,9 @@ The bench build attempts to start a session automatically after startup and retr
 - AMS cell information from `0x6C1`: `ams_chip_resets`, `ams_chain_restarts`, `ams_weak_0p1pct` (charge of the weakest cell), `ams_weak_seg`, `ams_weak_cell`, `ams_weak_held` (1: measured at an earlier rest), `ams_parallel_warn`, `ams_parallel_seg` and `ams_parallel_cell`. Segments and cells count from 0. `-1` means not known, and is what an older AMS gives.
 - The last cell-chip reset from `0x6C2`: `ams_reset_seq` (changes with every event), `ams_reset_chips` (bit 0 is segment 0), `ams_reset_full` (1: full restart, 0: quiet), `ams_reset_bms_dropped`, `ams_reset_ms`, and the totals `ams_quiet_recoveries` and `ams_full_restarts`. `-1` means not known. The raw log keeps every frame.
 - `commit_rejections`: torque commands refused at the last check, counted since boot, and `last_rejection_reason` (`ecu_torque_clamp_reason_t`; the summary below prints its name).
+- From `0x6C3`: `ams_blockers` (bits of what holds or would hold BMS_OK low) and `ams_limit_reason`. `-1` means not known.
+- From `0x6C4`, counted since the ECU started: `noise_frames`, `noise_bus_off`, `noise_bad_seg1` to `noise_bad_seg4` (bad replies of the cell chips), `noise_spi`, `noise_bad_current`.
+- `sd_retries`: blocks written or read again. `sd_restarts`: sessions closed after an error.
 
 The AMS sends its image CRC, CAN contract and bootloader version, but not its version text.
 

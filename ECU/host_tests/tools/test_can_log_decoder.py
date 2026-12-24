@@ -160,7 +160,10 @@ with tempfile.TemporaryDirectory() as td:
     source = (ROOT / "ECU/app/logging/ecu_data_logger.c").read_text()
     text = source.split("decoded_header[] =", 1)[1].split(";", 1)[0]
     names = "".join(re.findall(r'"([^"]*)"', text)).replace("\\r\\n", "").split(",")
-    assert names[-26:] == ["apps1_raw", "apps2_raw", "bse1_raw", "bse2_raw",
+    assert names[-12:] == ["ams_blockers", "ams_limit_reason", "noise_frames", "noise_bus_off",
+                           "noise_bad_seg1", "noise_bad_seg2", "noise_bad_seg3", "noise_bad_seg4",
+                           "noise_spi", "noise_bad_current", "sd_retries", "sd_restarts"]
+    assert names[-38:-12] == ["apps1_raw", "apps2_raw", "bse1_raw", "bse2_raw",
                            "can_soft_errors", "can_resends", "reset_cause", "hv_bms_warn",
                            "ams_chip_resets", "ams_chain_restarts", "ams_weak_0p1pct",
                            "ams_weak_seg", "ams_weak_cell", "ams_weak_held",
@@ -178,7 +181,9 @@ with tempfile.TemporaryDirectory() as td:
                  ["3200", "2200", "900", "800", "5", "3", str(0x24000000), "1",
                   "0", "1", "573", "2", "7", "0", "1", "1", "14", "6", "12",
                   "7", "4", "0", "0", "260", "6", "1"]):
-        lines.append(["0"] * (len(names) - 26) + tail)
+        # The 0x6C3 and 0x6C4 columns and the SD card counters end the row.
+        end = ["-1", "-1"] + (["0"] * 10 if len(lines) == 1 else [str(n) for n in range(1, 11)])
+        lines.append(["0"] * (len(names) - 38) + tail + end)
     session.write_text("\r\n".join(",".join(line) for line in lines) + "\r\n12,3")
     (directory / "META007.TXT").write_text("ecu_image=crc=ED6803AD version=r24\r\n")
     shown = subprocess.run([sys.executable, str(DECODER), str(session)], check=True,
@@ -188,21 +193,23 @@ with tempfile.TemporaryDirectory() as td:
                    "HV while BMS_OK is low: 1", "ams_chip_resets: 0 to 0",
                    "ams_weak_0p1pct: 573 to 573", "parallel connection warning: 1",
                    "commit_rejections: 0 at the start, 6 at the end",
+                   "AMS noise: bus-offs 2, bad replies 3 4 5 6, SPI errors 7, bad current samples 8",
+                   "SD card: 9 blocks tried again, 10 new sessions after an error",
                    "last rejection: CM200 capability below the command (12)",
                    "ams_quiet_recoveries: 6 at the start, 6 at the end",
                    "chip 2 reset: quiet, 260 ms, BMS_OK stayed"):
         assert wanted in shown, (wanted, shown)
 
     # Logs from older ECUs lack the newest columns, and an older AMS leaves -1.
-    session.write_text("\r\n".join(",".join(line[:-7]) for line in lines) + "\r\n")
+    session.write_text("\r\n".join(",".join(line[:-19]) for line in lines) + "\r\n")
     shown = subprocess.run([sys.executable, str(DECODER), str(session)], check=True,
                            capture_output=True, text=True).stdout
     assert "last rejection" in shown and "quiet_recoveries" not in shown
-    session.write_text("\r\n".join(",".join(line[:-9]) for line in lines) + "\r\n")
+    session.write_text("\r\n".join(",".join(line[:-21]) for line in lines) + "\r\n")
     shown = subprocess.run([sys.executable, str(DECODER), str(session)], check=True,
                            capture_output=True, text=True).stdout
     assert "parallel connection warning: 1" in shown and "rejection" not in shown
-    session.write_text("\r\n".join(",".join(line[:-18]) for line in lines) + "\r\n")
+    session.write_text("\r\n".join(",".join(line[:-30]) for line in lines) + "\r\n")
     shown = subprocess.run([sys.executable, str(DECODER), str(session)], check=True,
                            capture_output=True, text=True).stdout
     assert "HV while BMS_OK is low: 1" in shown and "ams_" not in shown.split("rows:")[1]

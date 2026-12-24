@@ -63,9 +63,9 @@ void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName)
    configCHECK_FOR_STACK_OVERFLOW is defined to 1 or 2. This hook function is
    called if a stack overflow is detected. */
    (void)xTask;
-   (void)pcTaskName;
    ecu_force_safe_outputs();
    taskDISABLE_INTERRUPTS();
+   ecu_crash_stop(ECU_CRASH_STACK_OVERFLOW, (const char *)pcTaskName);
    for(;;)
    {
    }
@@ -75,6 +75,7 @@ void vApplicationMallocFailedHook(void)
 {
    ecu_force_safe_outputs();
    taskDISABLE_INTERRUPTS();
+   ecu_crash_stop(ECU_CRASH_MALLOC, NULL);
    for(;;)
    {
    }

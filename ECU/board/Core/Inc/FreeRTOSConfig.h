@@ -151,7 +151,8 @@ See http://www.FreeRTOS.org/RTOS-Cortex-M3-M4.html. */
 header file. */
 /* USER CODE BEGIN 1 */
 extern void ecu_force_safe_outputs(void);
-#define configASSERT( x ) if ((x) == 0) {ecu_force_safe_outputs(); taskDISABLE_INTERRUPTS(); for( ;; );}
+extern void ecu_crash_assert(uint32_t line);
+#define configASSERT( x ) if ((x) == 0) {ecu_force_safe_outputs(); taskDISABLE_INTERRUPTS(); ecu_crash_assert(__LINE__); for( ;; );}
 /* USER CODE END 1 */
 
 /* Definitions that map the FreeRTOS port interrupt handlers to their CMSIS

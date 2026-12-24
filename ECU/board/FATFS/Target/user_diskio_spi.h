@@ -43,6 +43,8 @@ typedef struct {
   BYTE cmd58_or_cmd16_r1;
   BYTE card_type;
   BYTE csd_valid;
+  BYTE crc_on;          /* the card accepted CMD59 */
+  DWORD retries;        /* blocks that needed another try, since power-up */
 } user_spi_sd_diag_t;
 
 extern void USER_SPI_get_diag(user_spi_sd_diag_t *out);
