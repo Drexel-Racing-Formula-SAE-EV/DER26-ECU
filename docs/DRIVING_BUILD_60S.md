@@ -1,6 +1,6 @@
 # Driving build for the 60S pack
 
-`bash ci/stm32/build_release.sh drive-60s out` builds it. It is locked: every flag in `ci/stm32/presets/drive-60s.env` is 0, and the build names the ones still at 0.
+`bash ci/stm32/build_release.sh drive-60s out` builds it. It is locked until every flag in `ci/stm32/presets/drive-60s.env` is 1. The build names the ones still at 0.
 
 ## What it is
 
