@@ -1,0 +1,86 @@
+/* Pedal to CAN frame, through the real pedal and CAN tasks of the ECU rig. */
+#define RIG_MAIN rig_main
+#include "ecu_rig.c"
+#include <assert.h>
+
+static void run(uint32_t ms)
+{
+    for(const uint32_t end = T + ms; T < end; T++)
+    {
+        app.cool_heartbeat_tick = T;
+        bus_step();
+        ams_step();
+        run_tasks();
+    }
+}
+
+/* What the CM200 capability message does just before the commit. */
+static enum { CAP_KEEP, CAP_VALUE, CAP_STALE, CAP_MISSING } cap_event;
+static int cap_0p1nm;
+static void capability_changes(void)
+{
+    cm200_frame_health_t *cap = &app.board.cm200.frame[CM200_FRAME_TORQUE_CAPABILITY];
+    uint8_t d[8] = {0};
+    if(cap_event == CAP_VALUE)
+    {
+        le(d, cap_0p1nm);
+        rx(CM200_TORQUE_CAP_CAN_ID, d);
+    }
+    else if(cap_event == CAP_STALE)
+    {
+        cap->last_rx_tick = HAL_GetTick() - 2000u;
+    }
+    else if(cap_event == CAP_MISSING)
+    {
+        cap->valid = false;
+    }
+}
+
+/* The capability changes on every commit for 30 ms. Returns the lowest command
+ * the inverter saw and checks why it was refused. */
+static int lowest_command(int event, int value, uint32_t reason)
+{
+    run(3000u);
+    assert(cm.cmd == app.cm200_target_torque_0p1nm && cm.cmd > 500);
+    const uint32_t rejected = app.board.canbus.commit_rejections;
+    int lowest = cm.cmd;
+    cap_event = event;
+    cap_0p1nm = value;
+    for(int i = 0; i < 30; i++)
+    {
+        run(1u);
+        if(cm.cmd < lowest) lowest = cm.cmd;
+    }
+    cap_event = CAP_KEEP;
+    if(reason != 0u)
+    {
+        assert(app.board.canbus.commit_rejections > rejected);
+        assert(app.board.canbus.last_rejection_reason == reason);
+    }
+    else
+    {
+        assert(app.board.canbus.commit_rejections == rejected);
+    }
+    return lowest;
+}
+
+int main(void)
+{
+    char *args[] = {"torque_path_test", "0", NULL};
+    setenv("RIG_CM_RESTART_MS", "0", 1);
+    assert(rig_main(2, args) == 0);     /* leaves the car driving at 40 % pedal */
+    before_commit = capability_changes;
+
+    /* The CM200 capability changes between the command and its commit. */
+    const int driving = cm.cmd;
+    assert(lowest_command(CAP_VALUE, 2400, 0u) == driving);            /* rises */
+    assert(lowest_command(CAP_VALUE, driving + 10, 0u) == driving);    /* falls, still fits */
+    assert(lowest_command(CAP_VALUE, driving, 0u) == driving);
+    assert(lowest_command(CAP_VALUE, driving - 10, ECU_CLAMP_REASON_CM200_CAPABILITY_CHANGED) == 0);
+    assert(lowest_command(CAP_VALUE, -10, ECU_CLAMP_REASON_INPUT_INVALID) == 0);
+    assert(lowest_command(CAP_STALE, 0, ECU_CLAMP_REASON_INPUT_INVALID) == 0);
+    assert(lowest_command(CAP_MISSING, 0, ECU_CLAMP_REASON_INPUT_INVALID) == 0);
+
+    puts("PASS torque path");
+    return 0;
+}

@@ -122,7 +122,8 @@ HAL_StatusTypeDef HAL_CAN_Start(CAN_HandleTypeDef *h) { (void)h; return T < can_
 bool ecu_can_enable_interrupts(void) { return true; }
 HAL_CAN_StateTypeDef HAL_CAN_GetState(CAN_HandleTypeDef *h) { (void)h; return HAL_CAN_STATE_LISTENING; }
 HAL_StatusTypeDef HAL_CAN_ResetError(CAN_HandleTypeDef *h) { (void)h; return HAL_OK; }
-uint32_t HAL_CAN_GetTxMailboxesFreeLevel(CAN_HandleTypeDef *h) { (void)h; return mb.busy ? 2u : 3u; }
+static void (*before_commit)(void);   /* a CAN message can arrive between the command and its commit */
+uint32_t HAL_CAN_GetTxMailboxesFreeLevel(CAN_HandleTypeDef *h) { (void)h; if(before_commit) before_commit(); return mb.busy ? 2u : 3u; }
 HAL_StatusTypeDef HAL_CAN_AddTxMessage(CAN_HandleTypeDef *h, CAN_TxHeaderTypeDef *x, uint8_t d[], uint32_t *m)
 { (void)h; mb.busy = true; mb.id = x->StdId; memcpy(mb.d, d, 8); *m = CAN_TX_MAILBOX0; return HAL_OK; }
 static bool abort_req;
@@ -352,7 +353,10 @@ static void explore_rules(void)
   static double ped[250]; ped[T % 250u] = (throttle_pct + G.rest + G.noise) * 2 + 4; double top = 0; if(on) for(int i = 0; i < 250; i++) top = fmax(top, ped[i]);
   rule("more torque than the pedal asks for", on && cm.cmd * .1 > top + 15); }
 
-int main(int argc, char **argv)
+#ifndef RIG_MAIN
+#define RIG_MAIN main
+#endif
+int RIG_MAIN(int argc, char **argv)
 {
   setvbuf(stdout, NULL, _IOLBF, 0);
   if(getenv("RIG_CM_RESTART_MS")) cm_restart_ms = (uint32_t)atoi(getenv("RIG_CM_RESTART_MS"));

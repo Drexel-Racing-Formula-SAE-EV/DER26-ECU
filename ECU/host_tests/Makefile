@@ -163,7 +163,7 @@ help:
 make-build-dir:
 	mkdir -p $(BUILD_DIR)
 
-unit: make-build-dir fast-current ams-cell-info characterization-limiter
+unit: make-build-dir fast-current ams-cell-info characterization-limiter torque-path
 	$(CC) $(CFLAGS_COMMON) $(LEGACY_AMS_GATE_FLAG) $(UNIT_SRC) -o $(UNIT_BIN) $(LDLIBS)
 	$(UNIT_BIN)
 	$(CC) $(CFLAGS_COMMON) $(HOST_STUB_CFLAGS) unit/pedal_event_test.c ../logic/pedals/ecu_pedal_event.c ../drivers/sensors/poten.c ../drivers/sensors/map.c ../logic/faults/ecu_safety.c -o build/pedal_event_test $(LDLIBS)
@@ -211,6 +211,11 @@ ams-why-decode: make-build-dir
 fault-rig: make-build-dir
 	bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/ecu_rig
 	python3 rig/run_rig.py $(BUILD_DIR)/ecu_rig 300
+
+.PHONY: torque-path
+torque-path: make-build-dir
+	bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/torque_path_test torque_path_test.c
+	$(BUILD_DIR)/torque_path_test
 
 .PHONY: fast-current
 fast-current: make-build-dir
