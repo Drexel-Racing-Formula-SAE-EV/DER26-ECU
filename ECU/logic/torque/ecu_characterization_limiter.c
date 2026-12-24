@@ -247,5 +247,8 @@ float ecu_char_select_torque(const ecu_char_limiter_t *lim,
     if(t > lim->torque_limit_nm) t = lim->torque_limit_nm;
     if(t < 0.0f) t = 0.0f;
     /* Quantize down to the 0.1 Nm command resolution. */
-    return floorf(t * 10.0f) / 10.0f;
+    const float steps = floorf(t * 10.0f);
+    const float quantized = steps / 10.0f;
+    /* Multiplication can round up to the next command step. */
+    return (quantized <= t) ? quantized : (steps - 1.0f) / 10.0f;
 }

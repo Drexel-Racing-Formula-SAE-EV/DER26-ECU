@@ -114,6 +114,10 @@ def valid_i16(value: int) -> int | None:
     return None if value == -32768 else value
 
 
+def valid_cell_mv(value: int) -> int | None:
+    return valid_u16(value) if value != 0 else None
+
+
 def valid_u16(value: int) -> int | None:
     return None if value == 0xFFFF else value
 
@@ -164,51 +168,51 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
         }
     if can_id == 0x6A0:
         return {
-            "segment": data[0], "start_cell": data[1],
-            "cell0_mV": valid_u16(be_u16(data, 2)),
-            "cell1_mV": valid_u16(be_u16(data, 4)),
-            "cell2_mV": valid_u16(be_u16(data, 6)),
+            "segment": data[0] & 0x07, "start_cell": data[1],
+            "cell0_mV": valid_cell_mv(be_u16(data, 2)),
+            "cell1_mV": valid_cell_mv(be_u16(data, 4)),
+            "cell2_mV": valid_cell_mv(be_u16(data, 6)),
         }
     if can_id == 0x6A1:
         return {
-            "segment": data[0], "start_sensor": data[1],
+            "segment": data[0] & 0x07, "start_sensor": data[1],
             "temp0_0p1C": valid_i16(be_i16(data, 2)),
             "temp1_0p1C": valid_i16(be_i16(data, 4)),
             "temp2_0p1C": valid_i16(be_i16(data, 6)),
         }
     if can_id == 0x6A2:
         return {
-            "segment": data[0], "updated_mask": be_u16(data, 1),
+            "segment": data[0] & 0x07, "updated_mask": be_u16(data, 1),
             "usable_mask": be_u16(data, 3), "stale_mask": be_u16(data, 5),
         }
     if can_id == 0x6A3:
         return {
-            "segment": data[0], "updated_mask": be_u24(data, 1),
+            "segment": data[0] & 0x07, "updated_mask": be_u24(data, 1),
             "usable_mask": be_u24(data, 4),
         }
     if can_id == 0x6A4:
         return {
-            "segment": data[0], "stale_mask": be_u24(data, 1),
+            "segment": data[0] & 0x07, "stale_mask": be_u24(data, 1),
             "invalid_mask": be_u24(data, 4),
         }
     if can_id == 0x6A5:
         return {
-            "segment": data[0], "pec_mask": be_u16(data, 1),
+            "segment": data[0] & 0x07, "pec_mask": be_u16(data, 1),
             "pec_count": data[3],
         }
     if can_id == 0x6A9:
         return {
-            "segment": data[0], "open_mask": be_u24(data, 1),
+            "segment": data[0] & 0x07, "open_mask": be_u24(data, 1),
             "short_mask": be_u24(data, 4), "counts_nibbles": data[7],
         }
     if can_id == 0x6AA:
         return {
-            "segment": data[0], "jump_mask": be_u24(data, 1),
+            "segment": data[0] & 0x07, "jump_mask": be_u24(data, 1),
             "rate_mask": be_u24(data, 4), "counts_nibbles": data[7],
         }
     if can_id == 0x6AB:
         return {
-            "segment": data[0], "voltage_jump_mask": be_u16(data, 1),
+            "segment": data[0] & 0x07, "voltage_jump_mask": be_u16(data, 1),
             "voltage_stuck_mask": be_u16(data, 3),
             "jump_count": data[5], "stuck_count": data[6], "flags": data[7],
         }
@@ -688,17 +692,17 @@ def main() -> int:
                     )
                     snap_writer.writerow([ts, seq, *ctx()])
                 elif can_id == 0x6A0:
-                    segment, start = data[0], data[1]
+                    segment, start = data[0] & 0x07, data[1]
                     values = [be_u16(data, 2), be_u16(data, 4), be_u16(data, 6)]
                     for offset, raw_value in enumerate(values):
-                        value = valid_u16(raw_value)
+                        value = valid_cell_mv(raw_value)
                         index = start + offset
                         cell_writer.writerow([
                             ts, seq, *ctx(), segment, index, index + 1,
                             "" if value is None else value, int(value is not None),
                         ])
                 elif can_id == 0x6A1:
-                    segment, start = data[0], data[1]
+                    segment, start = data[0] & 0x07, data[1]
                     values = [be_i16(data, 2), be_i16(data, 4), be_i16(data, 6)]
                     for offset, raw_value in enumerate(values):
                         value = valid_i16(raw_value)
