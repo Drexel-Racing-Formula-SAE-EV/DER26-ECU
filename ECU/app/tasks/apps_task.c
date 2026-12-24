@@ -256,7 +256,7 @@ void apps_task_fn(void *arg)
         {
             last_cycle.torque_active = true;
             const int16_t target_torque_0p1nm =
-                (int16_t)((data->throttle * MAXTRQ) / 10);
+                (int16_t)((data->throttle * PEDAL_FULL_TORQUE_0P1NM) / 100);
 
             der26_power_immediate_authority_t authority;
             ecu_torque_clamp_state_t state_snapshot;

@@ -81,6 +81,27 @@ int main(void)
     assert(lowest_command(CAP_STALE, 0, ECU_CLAMP_REASON_INPUT_INVALID) == 0);
     assert(lowest_command(CAP_MISSING, 0, ECU_CLAMP_REASON_INPUT_INVALID) == 0);
 
+    /* All of the pedal is used: 0 % asks for nothing, 100 % for the ceiling. */
+    before_commit = NULL;
+    int last_throttle = -1, last_target = 0;
+    unsigned seen = 0u;
+    throttle_pct = 0;
+    run(200u);
+    for(double pedal = 0; pedal <= 100; pedal += .5)
+    {
+        throttle_pct = pedal;
+        run(60u);
+        const int target = (app.throttle == 0) ? cm.cmd : app.cm200_target_torque_0p1nm;
+        assert(target == app.throttle * ECU_WHEELS_UP_MOTORING_CEILING_0P1NM / 100);
+        assert(app.throttle >= last_throttle && target >= last_target);
+        last_throttle = app.throttle;
+        last_target = target;
+        if(app.throttle == 0 && target == 0) seen |= 1u;
+        if(app.throttle == 50 && target == 750) seen |= 2u;
+        if(app.throttle == 100 && target == 1500) seen |= 4u;
+    }
+    assert(seen == 7u);
+
     puts("PASS torque path");
     return 0;
 }
