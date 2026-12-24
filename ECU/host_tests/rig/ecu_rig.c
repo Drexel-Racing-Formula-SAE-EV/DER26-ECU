@@ -404,7 +404,7 @@ int RIG_MAIN(int argc, char **argv)
     if(T >= INJ) s->f(T - INJ);
     const char *brake_case = getenv("RIG_BRAKE_CASE");
     if(brake_case && T >= INJ && T < INJ + 1000u)
-      F.bse1 = !strcmp(brake_case, "dead") ? 1 : 1 + lerp(BSE1_MIN, BSE1_MAX, 20);
+      F.bse1 = !strcmp(brake_case, "dead") ? 1 : 1 + lerp(BSE1_MIN, BSE1_MAX, 12);
     if(brake_case && T == INJ + 1000u) F.bse1 = 0;
     bus_step(); ams_step();
     static uint32_t open_at = 0; if(!air_closed && T >= 9000u && T - open_at > 1500u && fw_ok && ams_bms_ok && (!open_at || G.rearm)) air_closed = true;

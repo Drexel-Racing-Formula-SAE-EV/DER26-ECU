@@ -27,6 +27,6 @@ jobs:
           export RIG_CM_RESTART_MS=0
           build/ecu_rig 19 trace | tail -12
           export RIG_BRAKE_CASE=split
-          build/ecu_rig 0 trace | tail -15
+          build/ecu_rig 0 trace | awk '($1 >= 22000 && $1 <= 22200) || /nothing wrong/'
           export RIG_BRAKE_CASE=dead
-          build/ecu_rig 0 trace | tail -15
+          build/ecu_rig 0 trace | awk '($1 >= 22000 && $1 <= 22200) || /nothing wrong/'
