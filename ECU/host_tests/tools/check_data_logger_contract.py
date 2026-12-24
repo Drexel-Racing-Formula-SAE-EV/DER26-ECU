@@ -6,7 +6,7 @@ import pathlib
 import re
 import sys
 
-root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
+root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "ECU").resolve()
 logger = (root / "app/logging/ecu_data_logger.c").read_text()
 logger_h = (root / "app/logging/ecu_data_logger.h").read_text()
 app_h = (root / "app/app.h").read_text()

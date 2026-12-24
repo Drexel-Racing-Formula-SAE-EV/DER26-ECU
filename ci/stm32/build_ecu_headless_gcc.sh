@@ -2,6 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(pwd)"
+FW_DIR="$ROOT_DIR/ECU"
 BUILD_DIR="$ROOT_DIR/build"
 ECU_BUILD_PROFILE="${ECU_BUILD_PROFILE:-0}"
 ECU_WHEELS_UP_60S=0
@@ -90,12 +91,12 @@ if [[ "$ECU_AMS_SEGMENT_COUNT" == 5 ]]; then
 fi
 echo "Build artifacts: $BUILD_DIR"
 
-# USB bootloader layout: application at 0x08020200, updated by Tools/derflash.py.
+# USB bootloader layout: application at 0x08020200, updated by Tools/flash/derflash.py.
 ECU_USB_BOOT="${ECU_USB_BOOT:-0}"
 boot_flags=()
 case "$ECU_USB_BOOT" in
-  0) linker_script="$ROOT_DIR/board/STM32F767ZITX_FLASH.ld" ;;
-  1) linker_script="$ROOT_DIR/board/STM32F767ZITX_FLASH_BOOT.ld"
+  0) linker_script="$FW_DIR/board/STM32F767ZITX_FLASH.ld" ;;
+  1) linker_script="$FW_DIR/board/STM32F767ZITX_FLASH_BOOT.ld"
      boot_flags=(-DECU_USB_BOOT=1 -DFAST_CODE_ITCM -DUSER_VECT_TAB_ADDRESS -DVECT_TAB_OFFSET=0x20200U) ;;
   *) echo "ECU_USB_BOOT must be 0 or 1" >&2; exit 2 ;;
 esac
@@ -143,7 +144,7 @@ if [[ "$ECU_WHEELS_UP_60S" == 1 ]]; then
   # Surface a runtime blocker even when compilation stops in ecu_config.h.
   # This diagnostic never qualifies an artifact or changes the torque policy.
   if grep -Eq '\.evidence_valid[[:space:]]*=[[:space:]]*false|\.crc32[[:space:]]*=[[:space:]]*0u?,' \
-      "$ROOT_DIR/logic/torque/ecu_pack_current_calibration.c"; then
+      "$FW_DIR/logic/torque/ecu_pack_current_calibration.c"; then
     if [[ "$ECU_WHEELS_UP_CHARACTERIZATION" == 1 ]]; then
       echo "NOTE: characterization build. Model clamp replaced by the measured-current limiter (50 A / AMS DCL, motoring only). Not a drive release." >&2
     else
@@ -153,43 +154,43 @@ if [[ "$ECU_WHEELS_UP_60S" == 1 ]]; then
 fi
 
 INCLUDES=(
-  -I"$ROOT_DIR"
-  -I"$ROOT_DIR/board/Core/Inc"
-  -I"$ROOT_DIR/board/Drivers/STM32F7xx_HAL_Driver/Inc"
-  -I"$ROOT_DIR/board/Drivers/STM32F7xx_HAL_Driver/Inc/Legacy"
-  -I"$ROOT_DIR/board/Drivers/CMSIS/Device/ST/STM32F7xx/Include"
-  -I"$ROOT_DIR/board/Drivers/CMSIS/Include"
-  -I"$ROOT_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/include"
-  -I"$ROOT_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2"
-  -I"$ROOT_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM7/r0p1"
-  -I"$ROOT_DIR/board/FATFS/App"
-  -I"$ROOT_DIR/board/FATFS/Target"
-  -I"$ROOT_DIR/board/Middlewares/Third_Party/FatFs/src"
+  -I"$FW_DIR"
+  -I"$FW_DIR/board/Core/Inc"
+  -I"$FW_DIR/board/Drivers/STM32F7xx_HAL_Driver/Inc"
+  -I"$FW_DIR/board/Drivers/STM32F7xx_HAL_Driver/Inc/Legacy"
+  -I"$FW_DIR/board/Drivers/CMSIS/Device/ST/STM32F7xx/Include"
+  -I"$FW_DIR/board/Drivers/CMSIS/Include"
+  -I"$FW_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/include"
+  -I"$FW_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2"
+  -I"$FW_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM7/r0p1"
+  -I"$FW_DIR/board/FATFS/App"
+  -I"$FW_DIR/board/FATFS/Target"
+  -I"$FW_DIR/board/Middlewares/Third_Party/FatFs/src"
 )
 
 SOURCES=()
-while IFS= read -r src; do SOURCES+=("$src"); done < <(find "$ROOT_DIR"/{app,logic,drivers,config,shared,board/Core/Src} "$ROOT_DIR"/board/*.c -name "*.c" ! -name "boot_*.c" -print | sort)
-while IFS= read -r src; do SOURCES+=("$src"); done < <(find "$ROOT_DIR/board/Drivers/STM32F7xx_HAL_Driver/Src" -name "*.c" -print | sort)
-while IFS= read -r src; do SOURCES+=("$src"); done < <(find "$ROOT_DIR/board/FATFS" -name "*.c" -print | sort)
-while IFS= read -r src; do SOURCES+=("$src"); done < <(find "$ROOT_DIR/board/Middlewares/Third_Party/FatFs/src" -name "*.c" -print | sort)
+while IFS= read -r src; do SOURCES+=("$src"); done < <(find "$FW_DIR"/{app,logic,drivers,config,shared,board/Core/Src} "$FW_DIR"/board/*.c -name "*.c" ! -name "boot_*.c" -print | sort)
+while IFS= read -r src; do SOURCES+=("$src"); done < <(find "$FW_DIR/board/Drivers/STM32F7xx_HAL_Driver/Src" -name "*.c" -print | sort)
+while IFS= read -r src; do SOURCES+=("$src"); done < <(find "$FW_DIR/board/FATFS" -name "*.c" -print | sort)
+while IFS= read -r src; do SOURCES+=("$src"); done < <(find "$FW_DIR/board/Middlewares/Third_Party/FatFs/src" -name "*.c" -print | sort)
 
 FREERTOS_SOURCES=(
-  "$ROOT_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/croutine.c"
-  "$ROOT_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/event_groups.c"
-  "$ROOT_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/list.c"
-  "$ROOT_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/queue.c"
-  "$ROOT_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/stream_buffer.c"
-  "$ROOT_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/tasks.c"
-  "$ROOT_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/timers.c"
-  "$ROOT_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2/cmsis_os2.c"
-  "$ROOT_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM7/r0p1/port.c"
+  "$FW_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/croutine.c"
+  "$FW_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/event_groups.c"
+  "$FW_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/list.c"
+  "$FW_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/queue.c"
+  "$FW_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/stream_buffer.c"
+  "$FW_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/tasks.c"
+  "$FW_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/timers.c"
+  "$FW_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2/cmsis_os2.c"
+  "$FW_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM7/r0p1/port.c"
 )
 
-FREERTOS_CONFIG="$ROOT_DIR/board/Core/Inc/FreeRTOSConfig.h"
+FREERTOS_CONFIG="$FW_DIR/board/Core/Inc/FreeRTOSConfig.h"
 if grep -Eq '^[[:space:]]*#define[[:space:]]+configSUPPORT_DYNAMIC_ALLOCATION[[:space:]]+1([[:space:]]|$)' \
     "$FREERTOS_CONFIG"; then
   FREERTOS_SOURCES+=(
-    "$ROOT_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.c"
+    "$FW_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.c"
   )
 elif grep -Eq '^[[:space:]]*#define[[:space:]]+configSUPPORT_DYNAMIC_ALLOCATION[[:space:]]+0([[:space:]]|$)' \
     "$FREERTOS_CONFIG"; then
@@ -211,13 +212,13 @@ done
 OBJECTS=()
 echo "Compiling ${#SOURCES[@]} C files (ECU profile ${ECU_BUILD_PROFILE})..."
 for src in "${SOURCES[@]}"; do
-  rel="${src#$ROOT_DIR/}"
+  rel="${src#$FW_DIR/}"
   obj="$BUILD_DIR/${rel//\//_}.o"
   arm-none-eabi-gcc "${CFLAGS[@]}" "${INCLUDES[@]}" -c "$src" -o "$obj"
   OBJECTS+=("$obj")
 done
 
-STARTUP="$ROOT_DIR/board/Core/Startup/startup_stm32f767zitx.s"
+STARTUP="$FW_DIR/board/Core/Startup/startup_stm32f767zitx.s"
 STARTUP_OBJ="$BUILD_DIR/startup_stm32f767zitx.o"
 arm-none-eabi-gcc "${CFLAGS[@]}" "${INCLUDES[@]}" -x assembler-with-cpp -c "$STARTUP" -o "$STARTUP_OBJ"
 OBJECTS+=("$STARTUP_OBJ")
@@ -245,7 +246,7 @@ arm-none-eabi-objcopy -O ihex "$BUILD_DIR/DER26-ECU.elf" "$BUILD_DIR/DER26-ECU.h
 arm-none-eabi-objcopy -O binary "$BUILD_DIR/DER26-ECU.elf" "$BUILD_DIR/DER26-ECU.bin"
 if [[ "$ECU_USB_BOOT" == 1 ]]; then
   bash "$ROOT_DIR/ci/stm32/build_ecu_bootloader.sh" "$BUILD_DIR"
-  python3 "$ROOT_DIR/Tools/dfu_pack.py" --board ecu --app "$BUILD_DIR/DER26-ECU.bin" \
+  python3 "$ROOT_DIR/Tools/flash/dfu_pack.py" --board ecu --app "$BUILD_DIR/DER26-ECU.bin" \
     --boot "$BUILD_DIR/ECU-bootloader.bin" --out "$BUILD_DIR" \
     --cells "$((ECU_AMS_SEGMENT_COUNT * 15))" --profile "$ECU_BUILD_PROFILE" \
     --version "$(git -C "$ROOT_DIR" rev-parse --short=10 HEAD 2>/dev/null || echo nogit) $([[ "$ECU_WHEELS_UP_60S" == 1 ]] && echo wheels-up-60s || echo "profile$ECU_BUILD_PROFILE")"

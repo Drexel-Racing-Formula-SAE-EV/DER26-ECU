@@ -9,7 +9,7 @@ typedef enum
     ECU_AMS_FLASH_STORED = 0, /* image held in ECU flash (ST-LINK) */
     ECU_AMS_FLASH_RESCUE,     /* same, for an AMS whose application is stuck */
     ECU_AMS_FLASH_ROLLBACK,   /* previous AMS firmware */
-    ECU_AMS_FLASH_USB         /* image streamed by Tools/derflash.py */
+    ECU_AMS_FLASH_USB         /* image streamed by Tools/flash/derflash.py */
 } ecu_ams_flash_mode_t;
 
 int ecu_ams_image_print(cli_t *cli);

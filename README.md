@@ -13,23 +13,25 @@ Start with the [documentation index](docs/README.md).
 ## Repository map
 
 ```text
-app/          tasks, app state, serial command line, SD log, firmware updates
-logic/        the decisions: pedals, torque, faults, cooling
-drivers/      one file or folder per part: CM200, CAN, AMS link, sensors, outputs, storage
-config/       build settings and limits
-shared/       same files as in DER26-AMS: bootloader and small MCU helpers
-board/        STM32CubeIDE project, pins and startup, plus ST, FreeRTOS and FatFs code
-host_tests/   tests that run on a PC, including the fault simulator
-Tools/        flashing, log decoder, current-model tools
-ci/           build scripts, release presets and checks
-docs/         guides and contracts; old notes are in docs/history
+ECU/            the firmware
+  app/            tasks, app state, serial command line, SD log, firmware updates
+  logic/          the decisions: pedals, torque, faults, cooling
+  drivers/        one file or folder per part: CM200, CAN, AMS link, sensors, outputs, storage
+  config/         build settings and limits
+  shared/         same files as in DER26-AMS: bootloader and small MCU helpers
+  board/          STM32CubeIDE project, pins and startup, plus ST, FreeRTOS and FatFs code
+  host_tests/     tests that run on a PC, including the fault simulator
+sim/            models/current_model, a second opinion on the pack-current math
+Tools/          things you run by hand: flash/ and logs/
+ci/             build scripts, release presets and repo checks
+docs/           guides and contracts; old notes are in docs/history
 ```
 
 See [Code organization](docs/CODE_ORGANIZATION.md) for a maintainer-oriented map.
 
 ## Where to look
 
-| To change or check | Start in |
+| To change or check | Start in `ECU/` |
 | --- | --- |
 | Pedal reading and torque request | `app/tasks/apps_task.c`, calibration in `app/board.h` |
 | Brake sensors | `app/tasks/bse_task.c` |
@@ -39,8 +41,8 @@ See [Code organization](docs/CODE_ORGANIZATION.md) for a maintainer-oriented map
 | Inverter messages | `drivers/cm200.c`, sent from `app/tasks/canbus_task.c` |
 | What the ECU knows about the AMS | `drivers/ams_link/ams.c`, `docs/ECU_AMS_CAN_CONTRACT.md` |
 | Cooling | `app/tasks/cool_task.c`, `logic/cooling/cooling_control.c` |
-| SD card log | `app/logging/ecu_data_logger.c`, decoder in `Tools/decode_can_log.py` |
-| Updating firmware over USB and CAN | `app/update/`, `shared/boot/`, `Tools/derflash.py` |
+| SD card log | `app/logging/ecu_data_logger.c`, decoder in `Tools/logs/decode_can_log.py` |
+| Updating firmware over USB and CAN | `app/update/`, `shared/boot/`, `Tools/flash/derflash.py` |
 
 ## Control and safety boundary
 
@@ -89,11 +91,11 @@ Detailed contracts:
 
 ### Driver and vehicle state
 
-`app/tasks/` contains the APPS, brake, RTD, CAN, cooling, dashboard, CLI, and error-supervision tasks. Input plausibility and authority are kept separate from the final CAN command commit.
+`ECU/app/tasks/` contains the APPS, brake, RTD, CAN, cooling, dashboard, CLI, and error-supervision tasks. Input plausibility and authority are kept separate from the final CAN command commit.
 
 ### Battery-power supervision
 
-`logic/torque/` contains the pack-current model, calibration interface, torque clamp, and current-residual monitor. The ECU consumes canonical AMS power authority rather than branching on the AMS current-source implementation.
+`ECU/logic/torque/` contains the pack-current model, calibration interface, torque clamp, and current-residual monitor. The ECU consumes canonical AMS power authority rather than branching on the AMS current-source implementation.
 
 ### CAN and inverter supervision
 
@@ -109,7 +111,7 @@ The SD logger records decoded ECU/AMS/CM200 state plus accepted raw CAN traffic 
 
 ## Build profiles
 
-The source supports compile-time profiles in `config/ecu_config.h`. Bench-oriented profiles retain sensing, CAN, diagnostics, logging, and validation functionality while inhibiting propulsion outputs. Vehicle authority requires explicit evidence acknowledgements; those macros represent completed validation evidence, not substitutes for it.
+The source supports compile-time profiles in `ECU/config/ecu_config.h`. Bench-oriented profiles retain sensing, CAN, diagnostics, logging, and validation functionality while inhibiting propulsion outputs. Vehicle authority requires explicit evidence acknowledgements; those macros represent completed validation evidence, not substitutes for it.
 
 See [Current source status](docs/STATUS.md) and [Safety model](docs/SAFETY_MODEL.md).
 
@@ -118,7 +120,7 @@ See [Current source status](docs/STATUS.md) and [Safety model](docs/SAFETY_MODEL
 From the repository root:
 
 ```bash
-cd host_tests
+cd ECU/host_tests
 make CC=gcc ci
 ```
 
@@ -137,7 +139,7 @@ make CC=gcc asan
 make CC=gcc ubsan
 ```
 
-See [Validation strategy](docs/VALIDATION.md), `host_tests/README.md`, and `host_tests/docs/TEST_MATRIX.md`.
+See [Validation strategy](docs/VALIDATION.md), `ECU/host_tests/README.md`, and `ECU/host_tests/docs/TEST_MATRIX.md`.
 
 ## Build and flash
 
@@ -151,16 +153,16 @@ Then, with HV off, the serial terminal closed and the USB cable in the ECU:
 
 ```bash
 python -m pip install pyserial
-python Tools/derflash.py out/DER26-ECU-image.bin --port COM3
-python Tools/derflash.py --status
-python Tools/derflash.py --rollback ecu
+python Tools/flash/derflash.py out/DER26-ECU-image.bin --port COM3
+python Tools/flash/derflash.py --status
+python Tools/flash/derflash.py --rollback ecu
 ```
 
 New firmware must run healthy for 5 s to be kept.
 
 ## Target build
 
-The checked-in `board/.project`, `board/.cproject`, `.ioc`, linker scripts, STM32 support, FreeRTOS, and FatFs integration are retained so the `board/` folder can be imported into STM32CubeIDE. CI also contains an ARM-GCC headless-build path for build reproducibility and firmware-size checks.
+The checked-in `ECU/board/.project`, `ECU/board/.cproject`, `.ioc`, linker scripts, STM32 support, FreeRTOS, and FatFs integration are retained so the `board/` folder can be imported into STM32CubeIDE. CI also contains an ARM-GCC headless-build path for build reproducibility and firmware-size checks.
 
 ## Hardware and bring-up
 

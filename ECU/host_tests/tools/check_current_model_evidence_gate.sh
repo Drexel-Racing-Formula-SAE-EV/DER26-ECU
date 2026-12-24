@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ROOT="${1:-.}"
+ROOT="${1:-ECU}"
 MODEL_H="$ROOT/logic/torque/ecu_pack_current_model.h"
 MODEL_C="$ROOT/logic/torque/ecu_pack_current_model.c"
 CAL_C="$ROOT/logic/torque/ecu_pack_current_calibration.c"

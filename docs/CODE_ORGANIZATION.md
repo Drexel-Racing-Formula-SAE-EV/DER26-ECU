@@ -1,6 +1,6 @@
 # Code Organization
 
-Each source file sits next to its header, in the folder for its layer. Includes use the path from the repo root, such as `#include "logic/torque/ecu_torque_clamp.h"`, so an include shows which layer it reaches into. DER26-AMS uses the same layers.
+Each source file sits next to its header, in the folder for its layer. The firmware is in `ECU/`, and the folders below are inside it. Includes use the path from `ECU/`, such as `#include "logic/torque/ecu_torque_clamp.h"`, so an include shows which layer it reaches into. DER26-AMS uses the same layers.
 
 ## Layers
 
@@ -44,7 +44,7 @@ Each source file sits next to its header, in the folder for its layer. Includes 
 
 ## `board/`
 
-STM32CubeIDE and CubeMX own this folder. Open or import `board/` itself, not the repo root. The code folders above show up in the project as linked folders. `stm32f767.c` holds the peripheral handles and mutexes.
+STM32CubeIDE and CubeMX own this folder. Open or import `ECU/board/` itself, not the repo root. The code folders above show up in the project as linked folders. `stm32f767.c` holds the peripheral handles and mutexes.
 
 ## `shared/`
 

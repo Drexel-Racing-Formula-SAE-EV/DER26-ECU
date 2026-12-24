@@ -4,7 +4,7 @@ The host suite executes safety-relevant ECU logic on Linux with deterministic fa
 
 ## One-command validation
 
-From `host_tests/`:
+From `ECU/host_tests/`:
 
 ```sh
 make clean

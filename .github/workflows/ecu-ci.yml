@@ -64,13 +64,13 @@ jobs:
           sudo apt-get install -y build-essential gcc clang make python3
 
       - name: Run ECU host CI
-        working-directory: host_tests
+        working-directory: ECU/host_tests
         run: |
           make CC=gcc clean
           make CC=gcc ci
 
       - name: Run ASan and UBSan qualification
-        working-directory: host_tests
+        working-directory: ECU/host_tests
         run: |
           make CC=gcc asan
           make CC=gcc ubsan
@@ -82,7 +82,7 @@ jobs:
         run: bash ci/scripts/check_core_gcc_analyzer.sh
 
       - name: Run host-suite Clang analyzer
-        working-directory: host_tests
+        working-directory: ECU/host_tests
         run: make CC=gcc CLANG=clang clang-analyze
 
   long-stress:
@@ -109,7 +109,7 @@ jobs:
           sudo apt-get install -y build-essential gcc make python3
 
       - name: Run extended deterministic stress
-        working-directory: host_tests
+        working-directory: ECU/host_tests
         run: make CC=gcc stress-long
 
   stm32-headless-build:

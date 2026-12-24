@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-contained regression test for Tools/decode_can_log.py."""
+"""Self-contained regression test for Tools/logs/decode_can_log.py."""
 from __future__ import annotations
 
 import csv
@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
-DECODER = ROOT / "Tools/decode_can_log.py"
+DECODER = ROOT / "Tools/logs/decode_can_log.py"
 RECORD = struct.Struct("<IIIBB8sH")
 
 
@@ -133,7 +133,7 @@ with tempfile.TemporaryDirectory() as td:
     assert fuse[1]["hardware_cap_0p1A"] == "800"
 
     # The ECU###.CSV summary, with the column names the firmware writes.
-    source = (ROOT / "app/logging/ecu_data_logger.c").read_text()
+    source = (ROOT / "ECU/app/logging/ecu_data_logger.c").read_text()
     text = source.split("decoded_header[] =", 1)[1].split(";", 1)[0]
     names = "".join(re.findall(r'"([^"]*)"', text)).replace("\\r\\n", "").split(",")
     assert names[-8:] == ["apps1_raw", "apps2_raw", "bse1_raw", "bse2_raw",

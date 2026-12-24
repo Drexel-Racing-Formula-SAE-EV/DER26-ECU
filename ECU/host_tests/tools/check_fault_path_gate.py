@@ -3,7 +3,7 @@ import pathlib
 import re
 import sys
 
-root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
+root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "ECU").resolve()
 checks = [
     (root / "board/Core/Src/stm32f7xx_it.c", [
         "NMI_Handler", "HardFault_Handler", "MemManage_Handler",

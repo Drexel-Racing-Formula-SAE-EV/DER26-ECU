@@ -2,7 +2,7 @@
 """Pack an application for the DER26 bootloader (format: dfu_shared.h).
 IDENTICAL COPY in DER26-AMS and DER26-ECU.
 
-<NAME>-image.bin          update file for Tools/can_dfu/derflash.py; for the AMS also ST-LINK
+<NAME>-image.bin          update file for Tools/flash/derflash.py; for the AMS also ST-LINK
                           to the ECU at 0x08180000, then `ams flash`
 <NAME>-first-install.bin  bootloader + application, ST-LINK to 0x08000000, once
 """

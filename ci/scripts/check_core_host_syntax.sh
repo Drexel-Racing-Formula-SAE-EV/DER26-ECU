@@ -5,7 +5,7 @@ set -euo pipefail
 # replacement for the ARM target build. Set CC=clang to use Clang locally; CI
 # may keep the default GCC compiler.
 
-ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "$0")/../../ECU" && pwd)"
 CC_BIN="${CC:-gcc}"
 
 COMMON=(

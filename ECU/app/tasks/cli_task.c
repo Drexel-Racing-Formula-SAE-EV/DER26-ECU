@@ -167,7 +167,7 @@ command_t cmds[] =
 	{"ver", &id, "firmware version, build profile, and output lock"},
 	{"status", &get_status, "critical ECU state and output summary"},
 	{"ams", &get_ams_status, "AMS status: ams [why|fw|cli [command]|image|flash|rescue|rollback]"},
-	{"dfu", &dfu_cmd, "ECU update over USB (Tools/derflash.py): dfu [id]"},
+	{"dfu", &dfu_cmd, "ECU update over USB (Tools/flash/derflash.py): dfu [id]"},
 	{"can", &get_can_status, "CAN error and CM200 counter status"},
 	{"cm200", &get_cm200_status, "CM200 broadcasts, freshness, faults, and command integrity. cm200 echo: torque echo mismatches"},
 	{"tasks", &get_task_status, "task stack high-water marks in words"},
