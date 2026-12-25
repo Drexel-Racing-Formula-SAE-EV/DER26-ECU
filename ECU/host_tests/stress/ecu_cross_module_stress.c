@@ -30,15 +30,6 @@ static uint32_t rng32(void)
     return x;
 }
 
-static bool manual_torque_allowed(const ecu_torque_inputs_t *i)
-{
-    return i->cascadia_ok && !i->hard_fault && !i->apps_fault &&
-           !i->bppc_fault && !i->bse_fault && !i->ams_fault &&
-           !i->canbus_fault && !i->canbus_rx_fault && !i->canbus_tx_fault &&
-           !i->imd_fail && !i->bms_fail && !i->bspd_fail && !i->cm200_fault &&
-           i->rtd_mode == RTD_ENABLED;
-}
-
 static bool ams_authority_invariant(const ams_t *a)
 {
     if(!ams_allows_torque(a)) return true;
@@ -137,23 +128,10 @@ int main(void)
                flow.duty < 0.0f || flow.duty > 100.0f) failures++;
         }
 
-        ecu_torque_inputs_t ti = {
-            .cascadia_ok = (r & (1u<<0)) != 0u,
-            .hard_fault = (r & (1u<<1)) != 0u,
-            .apps_fault = (r & (1u<<2)) != 0u,
-            .bppc_fault = (r & (1u<<3)) != 0u,
-            .bse_fault = (r & (1u<<4)) != 0u,
-            .ams_fault = (r & (1u<<5)) != 0u,
-            .canbus_fault = (r & (1u<<6)) != 0u,
-            .canbus_rx_fault = (r & (1u<<7)) != 0u,
-            .canbus_tx_fault = (r & (1u<<8)) != 0u,
-            .imd_fail = (r & (1u<<9)) != 0u,
-            .bms_fail = (r & (1u<<10)) != 0u,
-            .bspd_fail = (r & (1u<<11)) != 0u,
-            .cm200_fault = (r & (1u<<12)) != 0u,
-            .rtd_mode = (rtd_state_t)(r % 5u),
-        };
-        if(ecu_torque_allowed(&ti) != manual_torque_allowed(&ti)) failures++;
+        const uint32_t faults = rng32() & rng32() & rng32() & ((1u << ECU_FAULT_COUNT) - 1u);
+        const rtd_state_t mode = (rtd_state_t)(r % 5u);
+        if(ecu_torque_allowed(faults, (r & 1u) != 0u, mode) !=
+           (((r & 1u) != 0u) && (mode == RTD_ENABLED) && ((faults & ECU_FAULTS_CUT_TORQUE) == 0u))) failures++;
 
         int16_t torque = (int16_t)(r >> 16u);
         uint8_t packet[ECU_CM200_DATALEN];

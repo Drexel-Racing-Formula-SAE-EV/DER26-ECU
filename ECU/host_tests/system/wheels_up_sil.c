@@ -45,12 +45,7 @@ static void replay_inverter(cm200_t *cm, uint16_t voltage, uint32_t tick)
 
 static bool model_drive_allowed(const ams_t *ams)
 {
-    const ecu_torque_inputs_t inputs = {
-        .cascadia_ok = true,
-        .rtd_mode = RTD_ENABLED,
-        .ams_fault = !ams_allows_torque(ams),
-    };
-    return ecu_torque_allowed(&inputs);
+    return ecu_torque_allowed(ams_allows_torque(ams) ? 0u : ECU_FAULT_AMS_NO_TORQUE, true, RTD_ENABLED);
 }
 
 /* SIL fixture for a separate current-limited supply with a shutdown contact.

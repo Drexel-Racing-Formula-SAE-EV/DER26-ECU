@@ -11,6 +11,7 @@
 */
 
 #include "app/tasks/rtd_task.h"
+#include "app/fault_flags.h"
 #include "main.h"
 #include "config/ecu_config.h"
 #include "logic/faults/ecu_safety.h"
@@ -100,51 +101,33 @@ void rtd_task_fn(void *arg)
                                                         ECU_RTD_ASSERT_SAMPLES,
                                                         3u);
 
-        const ecu_fault_inputs_t faults = {
-            .hard_fault = data->hard_fault,
-            .apps_fault = data->apps_fault,
-            .bse_fault = data->bse_fault,
-            .bppc_fault = data->bppc_fault,
-            /* A 0 A, missing or old power limit cuts torque but is not a fault:
-             * it blocks arming and does not end ready-to-drive. */
-            .ams_fault = (data->rtd_mode == RTD_ENABLED) ? data->ams_health_fault :
-                                                           data->ams_fault,
-            .canbus_fault = data->canbus_fault,
-            .canbus_rx_fault = data->canbus_rx_fault,
-            .canbus_tx_fault = data->canbus_tx_fault,
-            .imd_fail = data->imd_fail,
-            .bms_fail = data->bms_fail,
-            .bspd_fail = data->bspd_fail,
-            .cm200_fault = data->cm200_fault,
-        };
+        const bool driving = data->rtd_mode == RTD_ENABLED;
+        const uint32_t faults = ecu_fault_flags(data, ECU_FAULTS_BLOCK_START |
+            ECU_FAULTS_END_DRIVING | ECU_FAULTS_END_IF_LASTS);
         ecu_rtd_inputs_t inputs = {
             .tsal = data->tsal,
             .rtd_button = data->rtd_button,
             .cascadia_ok = data->cascadia_ok,
             .brake_applied = data->rtd_brake_applied,
-            .faults = ecu_rtd_hold_faults(&rtd_hold, &faults,
-                                          !data->cm200_ready,
-                                          data->rtd_mode == RTD_ENABLED,
-                                          entry),
+            .faulted = ecu_rtd_faulted(&rtd_hold, faults, driving, entry),
         };
 
 #if ECU_TEST_RELAXED
         /* A short fault does not start the sequence again. Torque needs every fault
-         * gone in any case. IMD, BMS, BSPD and hard faults stop it at once. */
-        ecu_fault_inputs_t now_faults = faults;
-        now_faults.cm200_fault = data->cm200_fault_now || !data->cm200_ready;
-        if((data->rtd_mode != RTD_BUZZING) ||
-           (inputs.cascadia_ok && ecu_faults_clear(&now_faults)))
+         * gone in any case. */
+        const bool faulted_now = data->cm200_fault_now ||
+            ((faults & ECU_FAULTS_BLOCK_START & ~(uint32_t)ECU_FAULT_CM200_FAULT) != 0u);
+        if((data->rtd_mode != RTD_BUZZING) || (inputs.cascadia_ok && !faulted_now))
         {
             start_ok_tick = entry;
         }
-        const bool start_finished = inputs.cascadia_ok && ecu_faults_clear(&inputs.faults);
+        const bool start_finished = inputs.cascadia_ok && !inputs.faulted;
         if((data->rtd_mode == RTD_BUZZING) &&
            ((uint32_t)(entry - start_ok_tick) < ECU_RTD_BUZZ_FAULT_MS) &&
-           !faults.hard_fault && !faults.imd_fail && !faults.bms_fail && !faults.bspd_fail)
+           ((faults & ECU_FAULTS_BLOCK_ALWAYS) == 0u))
         {
             inputs.cascadia_ok = true;
-            inputs.faults = (ecu_fault_inputs_t){0};
+            inputs.faulted = false;
         }
 #endif
         ecu_rtd_step_t step = ecu_rtd_step(data->rtd_mode, buzz_start_tick, &inputs, entry);
@@ -170,8 +153,7 @@ void rtd_task_fn(void *arg)
         }
         set_buzzer(buzzer_on);
 
-        /* ECU_TEST_RELAXED: losing ready-to-drive cuts torque, HV stays on. */
-        if(step.trip_pulse_requested && !ECU_TEST_RELAXED)
+        if(step.trip_pulse_requested && ECU_LOST_READY_OPENS_SHUTDOWN)
         {
             /* ERROR task is the sole owner of shutdown outputs. */
             data->rtd_trip_pulse_requested = true;
