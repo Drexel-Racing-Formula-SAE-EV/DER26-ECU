@@ -51,6 +51,13 @@ void ecu_dfu_poll(app_data_t *data)
 #if !ECU_ENABLE_IWDG
     IWDG->KR = 0xAAAAu; /* started by the bootloader for a new image */
 #endif
+    static bool s_healthy_marked;
+    if(!s_healthy_marked && (HAL_GetTick() >= DFU_EARLY_CRASH_MS))
+    {
+        dfu_mark_healthy();
+        SCB_CleanDCache_by_Addr((uint32_t *)DFU_REQUEST_ADDR, 32);
+        s_healthy_marked = true;
+    }
     if(data->startup_fault || data->can_start_pending || data->task_heartbeat_fault)
     {
         return;
@@ -75,7 +82,7 @@ int ecu_dfu_cmd(app_data_t *data, int argc, char *argv[])
     {
         const dfu_log_entry_t *const last = dfu_log_last((const uint8_t *)DFU_LOG_BASE, NULL);
         snprintf(line, sizeof(line), "DFU-ID board:2 boot:%u crc:%08lX confirmed:%u version:%.35s",
-                 (unsigned)DFU_BOOT_VERSION, (unsigned long)h->payload_crc,
+                 (unsigned)dfu_running_boot_version(), (unsigned long)h->payload_crc,
                  (unsigned)(*(const uint32_t *)(DFU_APP_SLOT + DFU_CONFIRM_OFFSET) == 0u),
                  h->version);
         cli_printline(cli, line);
