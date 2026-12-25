@@ -13,6 +13,8 @@
 #include "app/update/ecu_ams_flash.h"
 #include "app/update/ecu_ams_link.h"
 #include "app/cli/cli_internal.h"
+#include "FreeRTOS.h"
+#include "task.h"
 #include "cmsis_os.h"
 #include <string.h>
 #include <stdio.h>

@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "app/app.h"
+#include "FreeRTOS.h"
 #include "cmsis_os.h"
 #include "app/logging/ecu_crash.h"
 #include "app/logging/ecu_event_log.h"

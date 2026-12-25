@@ -11,6 +11,8 @@
 */
 
 #include "app/cli/cli_internal.h"
+#include "FreeRTOS.h"
+#include "task.h"
 #include "cmsis_os.h"
 #include <string.h>
 #include <stdio.h>

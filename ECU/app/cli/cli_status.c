@@ -12,6 +12,8 @@
 
 #include "app/cli/cli_internal.h"
 #include "app/logging/ecu_crash.h"
+#include "FreeRTOS.h"
+#include "task.h"
 #include "cmsis_os.h"
 #include <stdio.h>
 #include "board/stm32f767.h"

@@ -8,6 +8,7 @@
 #include "config/ecu_config.h"
 #include "drivers/chip_supply.h"
 #include "logic/faults/ecu_safety.h"
+#include "FreeRTOS.h"
 #include "task.h"
 
 #define ROWS 128u               /* power of two */
