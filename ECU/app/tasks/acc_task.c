@@ -21,6 +21,8 @@
  */
 void acc_task_fn(void *arg);
 
+#define ACC_RETRY_MS 1000u
+
 static StaticTask_t acc_task_tcb;
 static StackType_t acc_task_stack[ECU_STACK_ACC_WORDS];
 static TaskHandle_t acc_task_handle = NULL;
@@ -66,6 +68,9 @@ void acc_task_fn(void *arg)
             board_accelerometer_init(&data->board);
         }
 
-        osDelayUntil(entry + (1000 / ACC_FREQ));
+        /* A read on a bad bus lasts as long as the period. Its time has then passed,
+         * and osDelayUntil() would return at once. */
+        if(ret) osDelay(ACC_RETRY_MS);
+        else osDelayUntil(entry + (1000 / ACC_FREQ));
     }
 }

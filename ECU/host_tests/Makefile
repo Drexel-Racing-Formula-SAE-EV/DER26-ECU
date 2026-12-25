@@ -319,6 +319,12 @@ elapsed-timer: make-build-dir
 	$(CC) $(CFLAGS_COMMON) $(ELAPSED_TIMER_SRC) -o $(ELAPSED_TIMER_BIN) $(LDLIBS)
 	$(ELAPSED_TIMER_BIN)
 
+ci: acc-task-test
+.PHONY: acc-task-test
+acc-task-test: make-build-dir
+	$(CC) -Iinclude $(CFLAGS_COMMON) $(LEGACY_AMS_GATE_FLAG) unit/acc_task_test.c -o $(BUILD_DIR)/acc_task_test $(LDLIBS)
+	$(BUILD_DIR)/acc_task_test
+
 current-model-differential: make-build-dir
 	$(CC) $(CFLAGS_COMMON) $(CURRENT_MODEL_VECTOR_SRC) -o $(CURRENT_MODEL_VECTOR_BIN) $(LDLIBS)
 	$(PYTHON) $(REPO_ROOT)/sim/models/current_model/differential_check.py $(CURRENT_MODEL_VECTOR_BIN)

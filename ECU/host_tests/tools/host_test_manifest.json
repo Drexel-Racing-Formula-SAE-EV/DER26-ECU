@@ -69,9 +69,8 @@
     "rationale": "Table of register addresses."
   },
   "app/tasks/acc_task.c": {
-    "status": "target-and-static",
-    "target": "task-contract-gate/core-host-syntax/headless-build",
-    "rationale": "RTOS loop and hardware I2C ownership."
+    "status": "host-executed",
+    "target": "acc-task-test"
   },
   "app/tasks/apps_task.c": {
     "status": "target-and-static",
