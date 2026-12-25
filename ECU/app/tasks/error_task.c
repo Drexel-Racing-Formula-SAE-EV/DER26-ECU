@@ -16,6 +16,7 @@
 #include "app/logging/ecu_event_log.h"
 #include "app/logging/ecu_pin_log.h"
 #include "app/tasks/error_task.h"
+#include "app/fault_flags.h"
 #include "config/ecu_config.h"
 #include "logic/faults/ecu_safety.h"
 #include "app/logging/logger_guard.h"
@@ -75,9 +76,7 @@ void error_task_fn(void *arg)
     ecu_persistent_fault_init(&sdc_soft_filter, supervisor_start_tick);
     bool sdc_soft_tripped = true;
     ecu_persistent_fault_t hv_bms_filter = {0};
-#if ECU_TEST_RELAXED
-    bool inverter_seen_ready = false;
-#endif
+    bool start_faults_gone = false;
 
     ecu_discrete_filter_init(&imd_filter);
     ecu_discrete_filter_init(&bms_filter);
@@ -100,10 +99,6 @@ void error_task_fn(void *arg)
         bool cm200_feedback_ready;
         bool cm200_torque_ready;
         bool cm200_immediate_fault;
-        ecu_fault_inputs_t power_faults;
-        ecu_fault_inputs_t shutdown_faults;
-        ecu_fault_inputs_t cm200_power_faults;
-        bool sdc_soft_now;
         uint32_t comms_now_ms;
 
         taskENTER_CRITICAL();
@@ -191,37 +186,11 @@ void error_task_fn(void *arg)
 		   !data->imd_fail && !data->bms_fail && !data->bspd_fail) set_ssa(100);
 		else set_ssa(0);
 
-//		data->hard_fault = (data->apps_fault ||
-//				            data->bse_fault ||
-//							data->coolant_fault ||
-//							data->cascadia_error
-//						    );
-        base_hard_fault = (data->coolant_fault ||
-                           data->torque_clamp_overrun_fault ||
-                           /* ECU_TEST_RELAXED: goes to the CM200 supervisor. */
-                           (data->cascadia_error && !ECU_TEST_RELAXED) ||
-                           data->startup_fault ||
-                           data->can_start_pending ||
-                           data->task_heartbeat_fault);
-
         /* Missing CM200 feedback cannot prevent the ECU from initially
          * powering the controller, because the broadcasts may not exist until
          * Cascadia_ON is asserted.  A latched CM200 startup/runtime fault does
          * prevent another power attempt until MCU reset. */
-        power_faults = (ecu_fault_inputs_t){
-            .hard_fault = base_hard_fault,
-            .apps_fault = data->apps_fault,
-            .bse_fault = data->bse_fault,
-            .bppc_fault = data->bppc_fault,
-            .ams_fault = data->ams_fault,
-            .canbus_fault = data->canbus_fault,
-            .canbus_rx_fault = data->canbus_rx_fault,
-            .canbus_tx_fault = data->canbus_tx_fault,
-            .imd_fail = data->imd_fail,
-            .bms_fail = data->bms_fail,
-            .bspd_fail = data->bspd_fail,
-            .cm200_fault = false,
-        };
+        base_hard_fault = ecu_fault_flags(data, ECU_FAULTS_HARD) != 0u;
 
         if(data->rtd_trip_pulse_requested)
         {
@@ -235,22 +204,15 @@ void error_task_fn(void *arg)
             rtd_trip_pulse_active = false;
         }
 
-        /* CM200 LV power: soft faults (pedal plausibility, AMS/CAN comms,
-         * SoP authority) already force zero torque through the torque gate.
-         * Removing inverter power for them too power-cycled the CM200 on
-         * every transient (POST gate/desat faults, 13 s restarts) and held it
-         * off until the AMS SoC estimator had locked on. */
-#if ECU_CM200_POWER_ON_SOFT_FAULTS
-        cm200_power_faults = power_faults;
-#else
-        (void)power_faults;
-        cm200_power_faults = (ecu_fault_inputs_t){ .hard_fault = base_hard_fault };
-#endif
+        /* CM200 LV power: soft faults already force zero torque. Removing inverter
+         * power for them too power-cycled the CM200 on every transient (POST
+         * gate/desat faults, 13 s restarts) and held it off until the AMS SoC
+         * estimator had locked on. */
         cascadia_enable_allowed = (!ECU_OUTPUTS_INHIBITED &&
                                    !cm200_supervisor.startup_timeout_latched &&
                                    !cm200_supervisor.runtime_fault_latched &&
                                    !cm200_supervisor.power_off &&
-                                   ecu_faults_clear(&cm200_power_faults));
+                                   !base_hard_fault);
         /* Sequence unchanged from the known-good DER26 build: MTR_EN, then
          * Cascadia_ON ECU_CM200_POWER_SEQUENCE_DELAY_MS later. Added: once
          * switched off, the CM200 stays off for ECU_CM200_MIN_OFF_MS before a
@@ -289,7 +251,7 @@ void error_task_fn(void *arg)
                                                         data->cascadia_on,
                                                         cm200_feedback_ready,
                                                         cm200_immediate_fault ||
-                                                        (data->cascadia_error && ECU_TEST_RELAXED),
+                                                        (ecu_fault_flags(data, ECU_FAULTS_INVERTER) != 0u),
                                                         entry);
         data->cm200_feedback_seen = cm200_supervisor.ever_ready;
         data->cm200_startup_timeout = cm200_supervisor.startup_timeout_latched;
@@ -305,63 +267,25 @@ void error_task_fn(void *arg)
         data->hard_fault = (base_hard_fault ||
                             data->cm200_startup_timeout ||
                             data->cm200_runtime_fault_latched);
-        data->soft_fault = (data->apps_fault ||
-                            data->bse_fault ||
-                            data->bppc_fault ||
-                            data->cli_fault ||
-                            data->acc_fault ||
-                            data->canbus_fault ||
-                            data->ams_fault ||
-                            data->cm200_fault ||
-                            data->current_model_residual_fault ||
-                            data->dashboard_fault);
+        data->soft_fault = ecu_fault_flags(data, ECU_FAULTS_SOFT) != 0u;
 
-        /* Firmware_OK opens the shutdown circuit (AIRs). Hard faults, the
-         * SDC discretes and the CM200 fault act immediately. AMS-health and
-         * CAN faults act only after persisting ECU_SDC_SOFT_FAULT_PERSIST_MS,
-         * so one bus error or a short AMS dropout zeroes torque without
-         * dropping HV. Pedal plausibility is torque-only (rules require motor
-         * power off, which the torque gate does). Missing SoP authority is a
-         * limit, not a fault, and never opens the SDC. */
-        sdc_soft_now = data->ams_health_fault ||
-                       data->canbus_fault ||
-                       data->canbus_rx_fault ||
-                       data->canbus_tx_fault
-#if ECU_SDC_ON_PEDAL_FAULTS
-                       || data->apps_fault || data->bse_fault || data->bppc_fault
-#endif
-                       ;
+        /* Firmware_OK opens the shutdown circuit (AIRs), ecu_fault_table.h. */
+        const uint32_t faults = ecu_fault_flags(data, ECU_FAULTS_OPEN | ECU_FAULTS_OPEN_START |
+            ECU_FAULTS_OPEN_LASTS | ECU_FAULTS_OPEN_LASTS_START);
         /* A flapping fault never shows ECU_SDC_SOFT_FAULT_RECOVER_MS of
          * continuous health, so it still trips and stays tripped. */
-        sdc_soft_tripped = ecu_persistent_fault_update(&sdc_soft_filter,
-                                                       sdc_soft_now,
-                                                       entry,
-                                                       ECU_SDC_SOFT_FAULT_PERSIST_MS,
-                                                       ECU_SDC_SOFT_FAULT_RECOVER_MS)
-#if ECU_TEST_RELAXED
-            /* Lost AMS messages or CAN keep Firmware_OK low at start only. Later
-             * they cut torque; the AMS opens the AIRs itself if it has to. */
-            && sdc_soft_tripped
-#endif
-            ;
+        const bool lasted = ecu_persistent_fault_update(&sdc_soft_filter,
+            (faults & (ECU_FAULTS_OPEN_LASTS | ECU_FAULTS_OPEN_LASTS_START)) != 0u, entry,
+            ECU_SDC_SOFT_FAULT_PERSIST_MS, ECU_SDC_SOFT_FAULT_RECOVER_MS);
+        sdc_soft_tripped = lasted && ((ECU_FAULTS_OPEN_LASTS_START == 0) || sdc_soft_tripped);
         data->sdc_soft_fault_tripped = sdc_soft_tripped;
-        shutdown_faults = (ecu_fault_inputs_t){
-            .hard_fault = data->hard_fault,
-            .imd_fail = data->imd_fail,
-            .bms_fail = data->bms_fail,
-            .bspd_fail = data->bspd_fail,
-            .cm200_fault = data->cm200_fault,
-            .canbus_fault = sdc_soft_tripped,
-        };
-#if ECU_TEST_RELAXED
-        /* HV stays on through an inverter fault while there are tries left. */
-        inverter_seen_ready = inverter_seen_ready || !data->cm200_fault;
-        shutdown_faults.cm200_fault = !inverter_seen_ready;
-#endif
+        /* The test car keeps HV on through an inverter fault while there are tries left. */
+        start_faults_gone = start_faults_gone || ((faults & ECU_FAULTS_OPEN_START) == 0u);
 
         firmware_ok_allowed = (!ECU_OUTPUTS_INHIBITED &&
                                !rtd_trip_pulse_active &&
-                               ecu_faults_clear(&shutdown_faults));
+                               !sdc_soft_tripped && start_faults_gone &&
+                               ((faults & ECU_FAULTS_OPEN) == 0u));
         set_ecu_ok(firmware_ok_allowed);
 
         ecu_crash_alive(stuck_tasks, data->startup_fault, entry);

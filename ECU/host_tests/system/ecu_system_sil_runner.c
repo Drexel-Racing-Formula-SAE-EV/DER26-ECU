@@ -94,15 +94,6 @@ static ecu_rtd_inputs_t rtd_good_inputs(void)
     return in;
 }
 
-static ecu_torque_inputs_t torque_good_inputs(void)
-{
-    ecu_torque_inputs_t in;
-    memset(&in, 0, sizeof(in));
-    in.cascadia_ok = true;
-    in.rtd_mode = RTD_ENABLED;
-    return in;
-}
-
 static void test_ams_torque_gate_requires_compact_status(void)
 {
     ams_t ams;
@@ -349,13 +340,13 @@ static void test_rtd_state_machine_fault_injection(void)
     step = ecu_rtd_step(step.state, buzz, &in, buzz + 500u);
     EXPECT_EQ_U8(step.state, RTD_BUZZING);
 
-    in.faults.ams_fault = true;
+    in.faulted = true;
     step = ecu_rtd_step(step.state, buzz, &in, buzz + 1000u);
     EXPECT_EQ_U8(step.state, RTD_AWAIT_BUTTON_FALSE);
     EXPECT_FALSE(step.buzzer_on);
     EXPECT_FALSE(step.trip_pulse_requested);
 
-    in.faults.ams_fault = false;
+    in.faulted = false;
     step = ecu_rtd_step(step.state, step.buzz_start_tick, &in, 1100u);
     EXPECT_EQ_U8(step.state, RTD_AWAIT_CONDITIONS);
     in.rtd_button = true;
@@ -617,38 +608,19 @@ static void test_can_rx_fault_recovery_rule(void)
 
 static void test_torque_gate_fault_matrix(void)
 {
-    ecu_torque_inputs_t in = torque_good_inputs();
-    EXPECT_TRUE(ecu_torque_allowed(&in));
-
-    bool *faults[] = {
-        &in.hard_fault,
-        &in.apps_fault,
-        &in.bppc_fault,
-        &in.bse_fault,
-        &in.ams_fault,
-        &in.canbus_fault,
-        &in.canbus_rx_fault,
-        &in.canbus_tx_fault,
-        &in.imd_fail,
-        &in.bms_fail,
-        &in.bspd_fail,
-        &in.cm200_fault,
+    static const uint32_t cut[] = {
+        ECU_FAULT_HARD_FAULT, ECU_FAULT_PEDAL, ECU_FAULT_BRAKE_AND_PEDAL, ECU_FAULT_BRAKE,
+        ECU_FAULT_AMS_NO_TORQUE, ECU_FAULT_CAN, ECU_FAULT_CAN_RX, ECU_FAULT_CAN_TX,
+        ECU_FAULT_CAN_HARDWARE, ECU_FAULT_IMD, ECU_FAULT_BMS, ECU_FAULT_BSPD,
+        ECU_FAULT_CM200_FAULT, ECU_FAULT_CM200_NOT_READY, ECU_FAULT_PACK_CURRENT,
     };
-
-    for(size_t i = 0u; i < (sizeof(faults) / sizeof(faults[0])); i++)
+    EXPECT_TRUE(ecu_torque_allowed(0u, true, RTD_ENABLED));
+    for(size_t i = 0u; i < (sizeof(cut) / sizeof(cut[0])); i++)
     {
-        in = torque_good_inputs();
-        *faults[i] = true;
-        EXPECT_FALSE(ecu_torque_allowed(&in));
+        EXPECT_FALSE(ecu_torque_allowed(cut[i], true, RTD_ENABLED));
     }
-
-    in = torque_good_inputs();
-    in.cascadia_ok = false;
-    EXPECT_FALSE(ecu_torque_allowed(&in));
-
-    in = torque_good_inputs();
-    in.rtd_mode = RTD_BUZZING;
-    EXPECT_FALSE(ecu_torque_allowed(&in));
+    EXPECT_FALSE(ecu_torque_allowed(0u, false, RTD_ENABLED));
+    EXPECT_FALSE(ecu_torque_allowed(0u, true, RTD_BUZZING));
 }
 
 static void run_test(const char *name, void (*fn)(void))

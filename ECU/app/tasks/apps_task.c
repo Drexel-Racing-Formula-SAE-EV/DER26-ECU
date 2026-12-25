@@ -20,6 +20,7 @@
 #include "logic/pedals/ecu_pedal_event.h"
 #include "main.h"
 #include "app/tasks/apps_task.h"
+#include "app/fault_flags.h"
 #include "drivers/canbus.h"
 #include "drivers/cm200.h"
 #include "drivers/task_wait.h"
@@ -73,23 +74,8 @@ TaskHandle_t apps_task_start(app_data_t *data)
 
 static bool torque_allowed_now(const app_data_t *data)
 {
-    const ecu_torque_inputs_t torque_inputs = {
-        .cascadia_ok = data->cascadia_ok,
-        .hard_fault = data->hard_fault || data->current_model_residual_fault,
-        .apps_fault = data->apps_fault,
-        .bppc_fault = data->bppc_fault,
-        .bse_fault = data->bse_fault,
-        .ams_fault = data->ams_fault,
-        .canbus_fault = (data->canbus_fault || data->canbus_hw_fault),
-        .canbus_rx_fault = data->canbus_rx_fault,
-        .canbus_tx_fault = data->canbus_tx_fault,
-        .imd_fail = data->imd_fail,
-        .bms_fail = data->bms_fail,
-        .bspd_fail = data->bspd_fail,
-        .cm200_fault = (data->cm200_fault || !data->cm200_ready),
-        .rtd_mode = data->rtd_mode,
-    };
-    return ecu_torque_allowed(&torque_inputs);
+    return ecu_torque_allowed(ecu_fault_flags(data, ECU_FAULTS_CUT_TORQUE),
+                              data->cascadia_ok, data->rtd_mode);
 }
 
 static int pedal_percent(const poten_t *apps1, const poten_t *apps2)

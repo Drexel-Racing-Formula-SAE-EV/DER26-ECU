@@ -11,6 +11,7 @@
 
 #include "app/update/ecu_ams_link.h"
 #include "app/tasks/canbus_task.h"
+#include "app/fault_flags.h"
 #include "drivers/canbus.h"
 #include "drivers/cm200.h"
 #include "logic/faults/ecu_safety.h"
@@ -98,23 +99,6 @@ static ecu_current_interval_t interval_union(ecu_current_interval_t first,
 
 static bool safety_gate_valid_locked(const app_data_t *data)
 {
-    const ecu_torque_inputs_t inputs = {
-        .cascadia_ok = data->cascadia_ok,
-        .hard_fault = data->hard_fault || data->current_model_residual_fault,
-        .apps_fault = data->apps_fault,
-        .bppc_fault = data->bppc_fault,
-        .bse_fault = data->bse_fault,
-        .ams_fault = data->ams_fault,
-        .canbus_fault = data->canbus_fault || data->canbus_hw_fault,
-        .canbus_rx_fault = data->canbus_rx_fault,
-        .canbus_tx_fault = data->canbus_tx_fault,
-        .imd_fail = data->imd_fail,
-        .bms_fail = data->bms_fail,
-        .bspd_fail = data->bspd_fail,
-        .cm200_fault = data->cm200_fault || !data->cm200_ready,
-        .rtd_mode = data->rtd_mode,
-    };
-
     return !ECU_OUTPUTS_INHIBITED &&
            !data->rtd_rearm_required &&
            ams_allows_torque(&data->board.ams) &&
@@ -122,7 +106,8 @@ static bool safety_gate_valid_locked(const app_data_t *data)
            data->board.cm200.frame[CM200_FRAME_TEMPERATURES_3].sane &&
            !data->board.cm200.frame[CM200_FRAME_TEMPERATURES_3].stale &&
            cm200_allows_torque(&data->board.cm200) &&
-           ecu_torque_allowed(&inputs);
+           ecu_torque_allowed(ecu_fault_flags(data, ECU_FAULTS_CUT_TORQUE),
+                              data->cascadia_ok, data->rtd_mode);
 }
 
 static bool physical_zero_confirmed_locked(const app_data_t *data)

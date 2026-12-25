@@ -13,27 +13,6 @@
 #define TO_LSB_U16(x) ((uint8_t)((x) & 0xFFu))
 #define TO_MSB_U16(x) ((uint8_t)(((x) >> 8u) & 0xFFu))
 
-bool ecu_faults_clear(const ecu_fault_inputs_t *faults)
-{
-    if(faults == NULL)
-    {
-        return false;
-    }
-
-    return !(faults->hard_fault ||
-             faults->apps_fault ||
-             faults->bse_fault ||
-             faults->bppc_fault ||
-             faults->ams_fault ||
-             faults->canbus_fault ||
-             faults->canbus_rx_fault ||
-             faults->canbus_tx_fault ||
-             faults->imd_fail ||
-             faults->bms_fail ||
-             faults->bspd_fail ||
-             faults->cm200_fault);
-}
-
 bool ecu_rtd_conditions_met(const ecu_rtd_inputs_t *inputs)
 {
     if(inputs == NULL)
@@ -45,7 +24,7 @@ bool ecu_rtd_conditions_met(const ecu_rtd_inputs_t *inputs)
             inputs->cascadia_ok &&
             inputs->brake_applied &&
             inputs->rtd_button &&
-            ecu_faults_clear(&inputs->faults));
+            !inputs->faulted);
 }
 
 static bool ecu_rtd_buzz_conditions_met(const ecu_rtd_inputs_t *inputs)
@@ -61,7 +40,7 @@ static bool ecu_rtd_buzz_conditions_met(const ecu_rtd_inputs_t *inputs)
     return (inputs->tsal &&
             inputs->cascadia_ok &&
             inputs->brake_applied &&
-            ecu_faults_clear(&inputs->faults));
+            !inputs->faulted);
 }
 
 ecu_rtd_step_t ecu_rtd_step(rtd_state_t state,
@@ -147,7 +126,7 @@ ecu_rtd_step_t ecu_rtd_step(rtd_state_t state,
             {
                 out.state = RTD_AWAIT_TSAL;
             }
-            else if(!inputs->cascadia_ok || !ecu_faults_clear(&inputs->faults))
+            else if(!inputs->cascadia_ok || inputs->faulted)
             {
                 /* A new release/press cycle is required after every RTD loss;
                  * a held or stuck button cannot automatically re-enter RTD. */
@@ -173,27 +152,10 @@ ecu_rtd_step_t ecu_rtd_step(rtd_state_t state,
     return out;
 }
 
-bool ecu_torque_allowed(const ecu_torque_inputs_t *inputs)
+bool ecu_torque_allowed(uint32_t faults, bool cascadia_ok, rtd_state_t rtd_mode)
 {
-    if(inputs == NULL)
-    {
-        return false;
-    }
-
-    return (inputs->cascadia_ok &&
-            !inputs->hard_fault &&
-            !inputs->apps_fault &&
-            (inputs->rtd_mode == RTD_ENABLED) &&
-            !inputs->bppc_fault &&
-            !inputs->bse_fault &&
-            !inputs->ams_fault &&
-            !inputs->canbus_fault &&
-            !inputs->canbus_rx_fault &&
-            !inputs->canbus_tx_fault &&
-            !inputs->imd_fail &&
-            !inputs->bms_fail &&
-            !inputs->bspd_fail &&
-            !inputs->cm200_fault);
+    return cascadia_ok && (rtd_mode == RTD_ENABLED) &&
+           ((faults & (uint32_t)ECU_FAULTS_CUT_TORQUE) == 0u);
 }
 
 void ecu_discrete_filter_init(ecu_discrete_filter_t *filter)
@@ -569,42 +531,23 @@ bool ecu_persistent_fault_update(ecu_persistent_fault_t *filter,
     return filter->tripped;
 }
 
-ecu_fault_inputs_t ecu_rtd_hold_faults(ecu_persistent_fault_t *hold,
-                                       const ecu_fault_inputs_t *faults,
-                                       bool cm200_not_ready,
-                                       bool rtd_active,
-                                       uint32_t now)
+bool ecu_rtd_faulted(ecu_persistent_fault_t *hold, uint32_t faults, bool driving, uint32_t now)
 {
-    if((hold == NULL) || (faults == NULL))
+    if(hold == NULL)
     {
-        return (ecu_fault_inputs_t){ .hard_fault = true };
+        return true;
     }
-
-    ecu_fault_inputs_t out = *faults;
-    if(!rtd_active)
+    if(!driving)
     {
-        /* Arming needs everything clean, as before. */
-        out.cm200_fault = faults->cm200_fault || cm200_not_ready;
         hold->active = false;
         hold->tripped = false;
         hold->clear_since = now;
-        return out;
+        return (faults & ECU_FAULTS_BLOCK_START) != 0u;
     }
-
-    const bool transient = faults->ams_fault || faults->canbus_fault ||
-        faults->canbus_rx_fault || faults->canbus_tx_fault ||
-        faults->apps_fault || faults->bse_fault || cm200_not_ready;
-    const bool lost = ecu_persistent_fault_update(hold, transient, now,
-                                                  ECU_RTD_FAULT_HOLD_MS,
-                                                  ECU_RTD_FAULT_RECOVER_MS);
-    out.ams_fault = lost;
-    out.canbus_fault = false;
-    out.canbus_rx_fault = false;
-    out.canbus_tx_fault = false;
-    out.apps_fault = false;
-    out.bse_fault = false;
-    out.bppc_fault = false;
-    return out;
+    const bool lasted = ecu_persistent_fault_update(hold, (faults & ECU_FAULTS_END_IF_LASTS) != 0u,
+                                                    now, ECU_RTD_FAULT_HOLD_MS,
+                                                    ECU_RTD_FAULT_RECOVER_MS);
+    return lasted || ((faults & ECU_FAULTS_END_DRIVING) != 0u);
 }
 
 bool ecu_hv_active(bool was_active, int16_t bus_0p1v, uint32_t age_ms)

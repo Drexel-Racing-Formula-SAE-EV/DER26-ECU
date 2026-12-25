@@ -38,7 +38,8 @@ See [Code organization](docs/CODE_ORGANIZATION.md) for a maintainer-oriented map
 | Brake sensors | `app/tasks/bse_task.c` |
 | Ready-to-drive | `app/tasks/rtd_task.c` |
 | Torque and current limits | `logic/torque/` |
-| Faults and `Firmware_OK` | `app/tasks/error_task.c`, `logic/faults/ecu_safety.c` |
+| What each fault does | `logic/faults/ecu_fault_table.h` |
+| When a fault is there, and `Firmware_OK` | `app/tasks/error_task.c`, `logic/faults/ecu_safety.c` |
 | Inverter messages | `drivers/cm200.c`, sent from `app/tasks/canbus_task.c` |
 | What the ECU knows about the AMS | `drivers/ams_link/ams.c`, `docs/ECU_AMS_CAN_CONTRACT.md` |
 | Cooling | `app/tasks/cool_task.c`, `logic/cooling/cooling_control.c` |

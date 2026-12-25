@@ -469,21 +469,6 @@
 #if ECU_PEDAL_EVENTS && !ECU_MEASURED_CURRENT_LIMITER
 #error "ECU_PEDAL_EVENTS is only reviewed for the measured-current limiter"
 #endif
-/* Fault classes (see error_task.c):
- * - torque gate: every fault, immediately (unchanged);
- * - CM200 LV power (MTR_EN/Cascadia_ON): hard faults and CM200 latches only,
- *   unless ECU_CM200_POWER_ON_SOFT_FAULTS restores the old soft-fault gating;
- * - Firmware_OK (shutdown circuit): hard faults, IMD/BMS/BSPD, CM200 fault
- *   immediately; AMS-health and CAN faults only once they have persisted for
- *   ECU_SDC_SOFT_FAULT_PERSIST_MS; pedal plausibility (APPS/BSE/BPPC) is
- *   torque-only unless ECU_SDC_ON_PEDAL_FAULTS. SoP authority never opens it. */
-#ifndef ECU_CM200_POWER_ON_SOFT_FAULTS
-#define ECU_CM200_POWER_ON_SOFT_FAULTS 0
-#endif
-#ifndef ECU_SDC_ON_PEDAL_FAULTS
-#define ECU_SDC_ON_PEDAL_FAULTS 0
-#endif
-
 /* Target WCET instrumentation. The hard threshold is below the 10 ms control
  * period so a late nonzero command is converted to zero before publication. */
 #define ECU_TORQUE_CLAMP_SOFT_BUDGET_US 3000u
