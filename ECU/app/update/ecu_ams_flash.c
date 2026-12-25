@@ -31,7 +31,7 @@ static bool image_ok(cli_t *cli)
     }
     snprintf(s_line, sizeof(s_line), "AMS image: %.35s | %lu bytes | crc %08lX | %uS | profile %u",
              h->version, (unsigned long)h->payload_size, (unsigned long)h->payload_crc,
-             (unsigned)h->series_cells, (unsigned)h->build_profile);
+             (unsigned)h->series_cells, (unsigned)(h->build_profile & ~DFU_PROFILE_HEALTHY_MARK));
     cli_printline(cli, s_line);
     if(h->series_cells != AMS_TOTAL_CELL_COUNT)
     {
