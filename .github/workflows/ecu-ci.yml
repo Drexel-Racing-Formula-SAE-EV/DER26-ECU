@@ -112,6 +112,40 @@ jobs:
         working-directory: ECU/host_tests
         run: make CC=gcc stress-long
 
+  kernel-test:
+    name: FreeRTOS kernel tests
+    # Ubuntu 24.04 on purpose: its QEMU 8.2 gives the emulated Cortex-M7 8 MPU regions, as on
+    # the STM32F767. QEMU 10 (Ubuntu 26.04) gives 16 and the memory-protection tests stop.
+    runs-on: ubuntu-24.04
+    needs: host-validation
+    steps:
+      - name: Checkout repository (organization-policy compatible)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --prune --depth=1 origin "${GITHUB_REF}"
+          git checkout --detach FETCH_HEAD
+          git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
+
+      - name: Install ARM GCC toolchain and emulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-arm-none-eabi \
+            binutils-arm-none-eabi \
+            libnewlib-arm-none-eabi \
+            qemu-system-arm \
+            make \
+            python3
+
+      - name: Run the FreeRTOS kernel tests in the emulator
+        working-directory: ECU/host_tests
+        run: make kernel-test
+
   stm32-headless-build:
     name: STM32 ARM-GCC build
     runs-on: ubuntu-latest
@@ -136,13 +170,8 @@ jobs:
             gcc-arm-none-eabi \
             binutils-arm-none-eabi \
             libnewlib-arm-none-eabi \
-            qemu-system-arm \
             make \
             python3
-
-      - name: Run the FreeRTOS kernel tests in the emulator
-        working-directory: ECU/host_tests
-        run: make kernel-test && rm -rf build
 
       - name: Build ECU firmware headlessly
         run: bash ci/stm32/build_ecu_headless_gcc.sh

@@ -35,7 +35,7 @@ static host_scb_t host_scb;
 #define __get_PSP() 0u
 #define taskSCHEDULER_NOT_STARTED 1
 int xTaskGetSchedulerState(void) { return 2; }
-static TaskHandle_t xTaskGetCurrentTaskHandle(void) { return NULL; }
+TaskHandle_t xTaskGetCurrentTaskHandle(void) { return NULL; }
 static const char *pcTaskGetName(void *task) { (void)task; return "CAN, task"; }
 static jmp_buf out;
 static int safe;

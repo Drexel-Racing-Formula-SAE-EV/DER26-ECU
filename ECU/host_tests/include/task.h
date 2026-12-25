@@ -11,6 +11,9 @@ TaskHandle_t xTaskCreateStatic(void (*task_fn)(void *), const char *name,
 UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task);
 TaskHandle_t xTaskGetIdleTaskHandle(void);
 TickType_t xTaskGetTickCount(void);
+TaskHandle_t xTaskGetCurrentTaskHandle(void);
+TickType_t xTaskPeriodicDelay(TickType_t *last, TickType_t period);
+void vTaskSuspend(TaskHandle_t task);
 #define taskSCHEDULER_SUSPENDED 0
 #define taskSCHEDULER_NOT_STARTED 1
 #define taskSCHEDULER_RUNNING 2
