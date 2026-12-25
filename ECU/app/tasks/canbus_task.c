@@ -16,6 +16,7 @@
 #include "logic/faults/ecu_safety.h"
 #include "board/stm32f767.h"
 #include "drivers/ams_link/ams.h"
+#include "drivers/task_wait.h"
 #include "app/logging/ecu_crash.h"
 #include "app/logging/ecu_data_logger.h"
 #include "logic/torque/ecu_pack_current_calibration.h"
@@ -611,8 +612,10 @@ void canbus_task_fn(void *arg)
 
     canbus_t *canbus = &data->board.canbus;
 
+    TickType_t counted = xTaskGetTickCount();
     for(;;)
     {
+        task_wait_count(&counted, pdMS_TO_TICKS(CANBUS_COMMAND_WAIT_MS));
         data->can_heartbeat_tick = osKernelGetTickCount();
 
         /* A FIFO0 overrun/receive fault inhibits torque and RTD. Clear it

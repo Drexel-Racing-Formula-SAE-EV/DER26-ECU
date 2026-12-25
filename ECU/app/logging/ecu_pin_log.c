@@ -5,6 +5,7 @@
 
 #include "app/app.h"
 #include "app/logging/ecu_event_log.h"
+#include "drivers/timeline.h"
 #include "logic/faults/ecu_safety.h"
 #include "main.h"
 
@@ -131,8 +132,8 @@ static void edges(void)
     }
 }
 
-void EXTI2_IRQHandler(void) { edges(); }
-void EXTI15_10_IRQHandler(void) { edges(); }
+void EXTI2_IRQHandler(void) { timeline_irq_enter(); edges(); timeline_irq_exit(); }
+void EXTI15_10_IRQHandler(void) { timeline_irq_enter(); edges(); timeline_irq_exit(); }
 
 void ecu_pin_log_poll(uint32_t now)
 {

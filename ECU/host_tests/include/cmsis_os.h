@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 typedef void *osMutexId_t;
+typedef enum { osOK = 0, osError = -1, osErrorTimeout = -2, osErrorResource = -3 } osStatus_t;
 typedef void *TaskHandle_t;
 bool xPortIsInsideInterrupt(void);
 void taskYIELD(void);

@@ -20,7 +20,9 @@
 #include "app/board.h"
 #include "app/logging/ecu_crash.h"
 #include "config/ecu_config.h"
+#include "drivers/lock_wait.h"
 #include "drivers/storage/rtc.h"
+#include "drivers/timeline.h"
 #include "logic/faults/ecu_safety.h"
 #include "logic/faults/run_stats.h"
 #include "logic/torque/ecu_current_residual_monitor.h"
@@ -274,6 +276,7 @@ typedef struct {
 	TaskHandle_t dashboard_task;
 	TaskHandle_t cool_task;
 	TaskHandle_t logger_task;
+	lock_wait_t adc3_wait;
 } app_data_t;
 
 extern app_data_t app;

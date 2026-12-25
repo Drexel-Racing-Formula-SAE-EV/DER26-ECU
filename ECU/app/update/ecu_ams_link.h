@@ -6,6 +6,7 @@
 
 /* CAN RX interrupt. True when the frame belonged to this link. */
 bool ecu_ams_link_rx_isr(uint32_t id, uint8_t dlc, const uint8_t data[8], uint32_t now_ms);
+rtos_queue_t ecu_ams_link_queue(void);     /* text of the AMS that waits for the CLI, bytes */
 /* CAN task, after the torque command: at most one frame per call. */
 void ecu_ams_link_tx_poll(canbus_t *canbus);
 /* CLI task: payload CRC of the firmware the AMS runs; false when unknown. */

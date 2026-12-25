@@ -22,6 +22,9 @@
 #include "app/logging/crash_dump.h"
 #include "drivers/fpu_flags.h"
 #include "drivers/task_time.h"
+#include "drivers/task_wait.h"
+#include "drivers/timeline.h"
+#include "app/logging/ecu_rtos_log.h"
 #include "task.h"
 #include "app/logging/ecu_reg_table.h"
 #include "app/update/ecu_ams_link.h"
@@ -41,6 +44,8 @@
 #define LOGGER_CARD_LATE_MS 3000u       /* the files are synced every second */
 #define LOGGER_CARD_START_MS 10000u
 #define LOGGER_EVENTS_PER_PASS 16u
+#define LOGGER_LATE_MS 100u             /* a pass is late, for the log */
+#define LOGGER_TIMELINES_MAX 10u        /* per session */
 #define LOGGER_FILE_SCHEMA 4u
 #define LOGGER_RAW_SCHEMA 1u
 
@@ -118,6 +123,9 @@ typedef struct
     uint8_t last_reported_ams_brownout;
     uint8_t last_reported_ams_reset;
     int32_t last_reported_ams_relaxed;  /* in this file, -1: not yet */
+    FIL timeline_file;
+    uint32_t timeline_at;       /* bytes written, 0: not open */
+    uint32_t timeline_files;    /* in this session */
 #if ECU_CRASH_DUMP
     FIL dump_file;
     const uint8_t *dump;
@@ -316,6 +324,11 @@ static bool choose_session(void)
 static void close_files_locked(void)
 {
     const uint32_t start = HAL_GetTick();
+    if(g_logger.timeline_at != 0u)
+    {
+        (void)f_close(&g_logger.timeline_file);
+        g_logger.timeline_at = 0u;
+    }
 #if ECU_CRASH_DUMP
     if(g_logger.dump_state == DUMP_WRITE)
     {
@@ -591,6 +604,7 @@ static bool open_session(const app_data_t *app)
         }
     }
     ecu_event_log_repeat_active();
+    g_logger.timeline_files = 0u;
     g_logger.last_reported_ams_relaxed = -1;
     g_logger.last_reported_ams_brownout = 0u;
     g_logger.last_reported_ams_reset = 0u;
@@ -1029,17 +1043,17 @@ static void to_ring(uint32_t id, const uint8_t payload[8])
 static void run_stats_to_ring(const app_data_t *app, uint32_t now)
 {
     /* Tools/logs/decode_can_log.py has the same order. */
-    const TaskHandle_t handle[] = {
-        app->apps_task, app->bse_task, app->bppc_task, app->rtd_task, app->canbus_task, app->error_task,
-        app->cool_task, app->acc_task, app->dashboard_task, app->logger_task, app->cli_task,
-        xTaskGetIdleTaskHandle() };
-    enum { TASKS = sizeof(handle) / sizeof(handle[0]) };
+    enum { TASKS = ECU_LOG_TASKS };
+    TaskHandle_t handle[TASKS];
+    ecu_rtos_log_tasks(app, handle);
     static uint32_t cycles[TASKS], read_ms[TASKS];
     static uint32_t task_ms, errors_ms;
     static uint8_t number, sequence;
     static can_errors_t sent;
     uint8_t payload[8];
 
+    const rtos_queue_t raw = {g_logger.ring.high_water, LOGGER_RAW_RING_CAPACITY - 1u, g_logger.ring.dropped};
+    if(ecu_rtos_log_next(app, &raw, now, payload)) to_ring(ECU_RTOS_LOG_ID, payload);
     if((uint32_t)(now - errors_ms) >= ECU_CAN_ERRORS_PERIOD_MS)
     {
         errors_ms = now;
@@ -1072,6 +1086,39 @@ static void run_stats_to_ring(const app_data_t *app, uint32_t now)
         to_ring(ECU_TASK_LOG_ID, payload);
     }
     number = (uint8_t)((number + 1u) % TASKS);
+}
+
+/* TL###_nn.BIN, 1 KB per pass so that the log goes on. A problem with this file is no
+ * card error: the next session tries again. */
+static void timeline_locked(void)
+{
+    logger_state_t *const l = &g_logger;
+    const timeline_t *const t = timeline_frozen();
+    char name[24];
+    UINT written = 0u;
+    if((t == NULL) || (l->timeline_files >= LOGGER_TIMELINES_MAX)) return;
+    (void)snprintf(name, sizeof(name), "TL%03u_%02u.BIN", (unsigned)l->diag.session_index % 1000u,
+                   (unsigned)l->timeline_files % 100u);
+    if((l->timeline_at == 0u) && (f_open(&l->timeline_file, name, FA_CREATE_ALWAYS | FA_WRITE) != FR_OK))
+    {
+        l->timeline_files = LOGGER_TIMELINES_MAX;
+        return;
+    }
+    const uint32_t rest = sizeof(*t) - l->timeline_at;
+    const UINT part = (rest < 1024u) ? (UINT)rest : 1024u;
+    const bool ok = (f_write(&l->timeline_file, (const uint8_t *)t + l->timeline_at, part, &written) == FR_OK) &&
+                    (written == part);
+    l->timeline_at += part;
+    if(ok && (l->timeline_at < sizeof(*t))) return;
+    l->timeline_at = 0u;
+    l->timeline_files++;
+    if((f_close(&l->timeline_file) != FR_OK) || !ok)
+    {
+        l->timeline_files = LOGGER_TIMELINES_MAX;
+        return;
+    }
+    event_locked("TIMELINE", t->uptime_ms, name);
+    timeline_release();
 }
 
 #if ECU_CRASH_DUMP
@@ -1118,8 +1165,10 @@ static void logger_task_fn(void *arg)
     /* The wait between tries does not apply to the first one. */
     g_logger.last_retry_tick = boot - LOGGER_RETRY_PERIOD_MS;
 
+    TickType_t counted = xTaskGetTickCount();
     for(;;)
     {
+        task_wait_count(&counted, pdMS_TO_TICKS(LOGGER_LATE_MS));
         uint32_t now = HAL_GetTick();
         handle_request(app);
 
@@ -1156,6 +1205,7 @@ static void logger_task_fn(void *arg)
             }
 
             events_locked();
+            timeline_locked();
 #if ECU_CRASH_DUMP
             crash_dump_locked();
 #endif

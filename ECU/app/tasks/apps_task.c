@@ -22,6 +22,7 @@
 #include "app/tasks/apps_task.h"
 #include "drivers/canbus.h"
 #include "drivers/cm200.h"
+#include "drivers/task_wait.h"
 #include "logic/faults/ecu_safety.h"
 #include "logic/faults/elapsed_fault_timer.h"
 #include "logic/torque/ecu_pack_current_calibration.h"
@@ -170,8 +171,10 @@ void apps_task_fn(void *arg)
     bool inverter_ran = false;  /* since the pedal was pressed */
 #endif
 
+    TickType_t counted = xTaskGetTickCount();
     for(;;)
     {
+        task_wait_count(&counted, pdMS_TO_TICKS(1000u / APPS_FREQ));
         const uint32_t entry = osKernelGetTickCount();
         data->apps_heartbeat_tick = entry;
         const uint32_t cycle_ms = entry - last_entry;

@@ -12,6 +12,7 @@
 #include "semphr.h"
 static StaticSemaphore_t fs_mutex_buffer;
 static SemaphoreHandle_t fs_mutex;
+static lock_wait_t fs_wait;
 #endif
 
 extern Disk_drvTypeDef disk; /* ff_gen_drv.c */
@@ -28,7 +29,17 @@ bool sdcard_service_lock(uint32_t timeout_ms)
     if(fs_mutex == NULL) return false;
     TickType_t ticks = (timeout_ms == UINT32_MAX) ? portMAX_DELAY :
                        pdMS_TO_TICKS(timeout_ms);
-    return xSemaphoreTakeRecursive(fs_mutex, ticks) == pdTRUE;
+    /* Bit 0: a recursive mutex, as osMutexNew() marks it. */
+    return lock_wait_acquire(&fs_wait, (osMutexId_t)((uintptr_t)fs_mutex | 1u), ticks) == osOK;
+#endif
+}
+
+lock_wait_t sdcard_service_lock_wait(void)
+{
+#ifdef ECU_HOST_TEST
+    return (lock_wait_t){0};
+#else
+    return lock_wait_read(&fs_wait);
 #endif
 }
 

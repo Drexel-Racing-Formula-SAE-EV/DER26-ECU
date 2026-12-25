@@ -92,6 +92,15 @@ bool late_timer_waiting(TaskHandle_t task, late_place_t *place)
     (void)task; place->sp = 0x20003000u; return true;
 }
 
+uint32_t late_timer_waits_for(TaskHandle_t task) { (void)task; return 0x20001234u; }
+static timeline_reason_t frozen;
+bool timeline_freeze(timeline_reason_t reason, uint8_t who) { (void)who; frozen = reason; return true; }
+static bool timeline_after_watchdog;
+void timeline_init(uint8_t board, uint32_t firmware_crc, bool crashed)
+{
+    timeline_after_watchdog = (board == CRASH_BOARD_ECU) && (firmware_crc == 0xCAFEF00Du) && crashed;
+}
+
 int main(void)
 {
     crash_record_t r;
@@ -113,6 +122,7 @@ int main(void)
     ecu_crash_start(RCC_CSR_SFTRSTF, &flash);
     CHECK(ecu_crash_last(&r, &is_new) && is_new);
     CHECK(r.kind == CRASH_PANIC && r.reason == ECU_CRASH_ASSERT && r.detail == 321u);
+    CHECK(frozen == TIMELINE_CRASH && !timeline_after_watchdog);
     CHECK(r.boot == 1u && r.uptime_ms == 61000u && r.firmware_crc == 0xCAFEF00Du && r.pc != 0u);
     CHECK(r.sequence == 1u && r.board == CRASH_BOARD_ECU && strcmp(r.task, "CAN, task") == 0);
     char text[256];
@@ -160,6 +170,7 @@ int main(void)
     late_timer_save(&place, NULL);
     ecu_crash_start(RCC_CSR_IWDGRSTF, &flash);
     CHECK(ecu_crash_last(&r, &is_new) && is_new && r.pc == place.pc && r.lr == place.lr);
+    CHECK(r.detail == 0x20001234u && frozen == TIMELINE_WATCHDOG && timeline_after_watchdog);
     late_timer_save(&place, NULL);
     late_timer_save(NULL, NULL);
     ecu_crash_start(RCC_CSR_IWDGRSTF, &flash);

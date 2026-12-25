@@ -199,11 +199,13 @@ void DebugMon_Handler(void)
   */
 void CAN1_TX_IRQHandler(void)
 {
+  timeline_irq_enter();
   extern app_data_t app;
   if(app.board.canbus.hcan != NULL)
   {
     HAL_CAN_IRQHandler(app.board.canbus.hcan);
   }
+  timeline_irq_exit();
 }
 
 /**
@@ -211,6 +213,7 @@ void CAN1_TX_IRQHandler(void)
   */
 void CAN1_RX0_IRQHandler(void)
 {
+  timeline_irq_enter();
   /* USER CODE BEGIN CAN1_RX0_IRQn 0 */
 	extern app_data_t app;
 
@@ -222,6 +225,7 @@ void CAN1_RX0_IRQHandler(void)
 #endif
   HAL_CAN_IRQHandler(hcan1);
   /* USER CODE END CAN1_RX0_IRQn 1 */
+  timeline_irq_exit();
 }
 
 /**
@@ -229,11 +233,13 @@ void CAN1_RX0_IRQHandler(void)
   */
 void CAN1_RX1_IRQHandler(void)
 {
+  timeline_irq_enter();
   extern app_data_t app;
   if(app.board.canbus.hcan != NULL)
   {
     HAL_CAN_IRQHandler(app.board.canbus.hcan);
   }
+  timeline_irq_exit();
 }
 
 /**
@@ -241,11 +247,13 @@ void CAN1_RX1_IRQHandler(void)
   */
 void CAN1_SCE_IRQHandler(void)
 {
+  timeline_irq_enter();
   extern app_data_t app;
   if(app.board.canbus.hcan != NULL)
   {
     HAL_CAN_IRQHandler(app.board.canbus.hcan);
   }
+  timeline_irq_exit();
 }
 
 /**
@@ -253,6 +261,7 @@ void CAN1_SCE_IRQHandler(void)
   */
 void USART3_IRQHandler(void)
 {
+  timeline_irq_enter();
   /* USER CODE BEGIN USART3_IRQn 0 */
 	extern app_data_t app;
 
@@ -264,6 +273,7 @@ void USART3_IRQHandler(void)
 #endif
   HAL_UART_IRQHandler(huart3);
   /* USER CODE END USART3_IRQn 1 */
+  timeline_irq_exit();
 }
 
 /**
@@ -271,6 +281,7 @@ void USART3_IRQHandler(void)
   */
 void TIM5_IRQHandler(void)
 {
+  timeline_irq_enter();
   /* USER CODE BEGIN TIM5_IRQn 0 */
 	extern app_data_t app;
 
@@ -282,6 +293,7 @@ void TIM5_IRQHandler(void)
 #endif
   HAL_TIM_IRQHandler(htim5);
   /* USER CODE END TIM5_IRQn 1 */
+  timeline_irq_exit();
 }
 
 /**
@@ -289,6 +301,7 @@ void TIM5_IRQHandler(void)
   */
 void TIM7_IRQHandler(void)
 {
+  timeline_irq_enter();
   /* USER CODE BEGIN TIM7_IRQn 0 */
 
   /* USER CODE END TIM7_IRQn 0 */
@@ -296,6 +309,7 @@ void TIM7_IRQHandler(void)
   /* USER CODE BEGIN TIM7_IRQn 1 */
 
   /* USER CODE END TIM7_IRQn 1 */
+  timeline_irq_exit();
 }
 
 /**
@@ -303,6 +317,7 @@ void TIM7_IRQHandler(void)
   */
 void UART7_IRQHandler(void)
 {
+  timeline_irq_enter();
   /* USER CODE BEGIN UART7_IRQn 0 */
 	extern app_data_t app;
 
@@ -314,6 +329,7 @@ void UART7_IRQHandler(void)
 #endif
   HAL_UART_IRQHandler(huart7);
   /* USER CODE END UART7_IRQn 1 */
+  timeline_irq_exit();
 }
 
 /* USER CODE BEGIN 1 */

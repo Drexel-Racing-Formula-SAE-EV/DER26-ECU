@@ -13,6 +13,7 @@
 #include "app/tasks/bppc_task.h"
 #include "main.h"
 #include "config/ecu_config.h"
+#include "drivers/task_wait.h"
 
 /**
 * @brief Actual BPPC task function
@@ -56,6 +57,7 @@ void bppc_task_fn(void *arg)
 	bool throttleReleased = true;
 	uint32_t bad_samples = 0u;
 
+	TickType_t last_cycle = xTaskGetTickCount();
 	for(;;)
 	{
 		entry = osKernelGetTickCount();
@@ -84,6 +86,6 @@ void bppc_task_fn(void *arg)
 //			set_ecu_ok(0);
 		}
 
-		osDelayUntil(entry + (1000 / BPPC_FREQ));
+		(void)task_wait_next(&last_cycle, pdMS_TO_TICKS(1000u / BPPC_FREQ));
 	}
 }

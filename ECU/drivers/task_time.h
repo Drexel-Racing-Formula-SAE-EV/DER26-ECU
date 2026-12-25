@@ -18,4 +18,5 @@ typedef struct
 void task_time_switch_out(const void *task, volatile uint32_t *top);
 /* False: not run yet. */
 bool task_time_get(const void *task, task_time_t *out);
+/* task_wait_job_cycles() of drivers/task_wait.h is here too. */
 #endif

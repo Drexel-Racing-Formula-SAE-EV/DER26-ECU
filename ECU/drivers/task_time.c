@@ -4,6 +4,7 @@
 #include <stddef.h>
 
 #include "drivers/fpu_flags.h"
+#include "drivers/task_wait.h"
 #include "main.h"
 
 #define TASKS 16u
@@ -45,4 +46,14 @@ bool task_time_get(const void *task, task_time_t *out)
         }
     }
     return false;
+}
+
+uint32_t task_wait_job_cycles(void)
+{
+    task_time_t own = {0};
+    taskENTER_CRITICAL();
+    (void)task_time_get(xTaskGetCurrentTaskHandle(), &own);
+    const uint32_t cycles = own.cycles + (DWT->CYCCNT - last);
+    taskEXIT_CRITICAL();
+    return cycles;
 }

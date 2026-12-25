@@ -8,6 +8,7 @@
 #include "drivers/call_stack.h"
 #include "app/logging/crash_dump.h"
 #include "drivers/late_timer.h"
+#include "drivers/timeline.h"
 #include "main.h"
 
 #define CRASH_MAGIC 0x45435232u
@@ -27,6 +28,7 @@ typedef struct
     uint32_t late_pc;           /* where the program was when refreshes stopped */
     uint32_t late_lr;
     uint32_t late_check;
+    uint32_t late_waits_for;
     char late_task[12];
     crash_calls_t calls;        /* its sequence is the number of the run */
 } crash_ram_t;
@@ -90,6 +92,7 @@ void ecu_crash_start(uint32_t reset_cause, const crash_flash_t *flash)
         {
             last.pc = ram.late_pc;
             last.lr = ram.late_lr;
+            last.detail = ram.late_waits_for;
             memcpy(last.task, ram.late_task, sizeof(last.task));
         }
         last_is_new = true;
@@ -110,6 +113,8 @@ void ecu_crash_start(uint32_t reset_cause, const crash_flash_t *flash)
     {
         (void)crash_calls_read(flash, last.sequence, &last_calls);
     }
+
+    timeline_init(CRASH_BOARD_ECU, crash_image_crc(), !cold && ((reset_cause & RCC_CSR_IWDGRSTF) != 0u));
 
     ram.boot = run_ok ? (ram.boot + 1u) : 1u;
     if(!run_ok || cold) memset(&ram.times, 0, sizeof(ram.times));
@@ -160,7 +165,12 @@ void late_timer_save(const late_place_t *place, TaskHandle_t task)
     {
         ram.late_task[i] = name[i];
     }
-    if(place != NULL) save_calls(task, place->sp);
+    ram.late_waits_for = late_timer_waits_for(task);
+    if(place != NULL)
+    {
+        save_calls(task, place->sp);
+        (void)timeline_freeze(TIMELINE_WATCHDOG, 0u);
+    }
     else ram.calls.crc = ~ram.calls.crc;
     keep();
 }
@@ -191,6 +201,7 @@ static void stop(ecu_crash_reason_t reason, uint32_t pc, uint32_t lr, uint32_t d
     ram.record_check = crc32(r, sizeof(*r));
     const bool reset = crash_may_reset(&ram.times, r->uptime_ms);
     ram.calls.crc = ~ram.calls.crc;
+    (void)timeline_freeze(TIMELINE_CRASH, (uint8_t)reason);
     keep(); /* a damaged stack may fault below: the record is safe already */
     save_calls((xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED) ?
                xTaskGetCurrentTaskHandle() : NULL, sp);

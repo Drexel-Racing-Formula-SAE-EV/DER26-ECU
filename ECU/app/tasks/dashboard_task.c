@@ -14,6 +14,7 @@
 #include "app/tasks/dashboard_task.h"
 #include "app/logging/ecu_data_logger.h"
 #include "main.h"
+#include "drivers/task_wait.h"
 
 #define NEWLINE "\r\n"
 
@@ -53,12 +54,11 @@ void dashboard_task_fn(void *arg)
         return;
     }
     dashboard_t *dash = &data->board.dashboard;
-    uint32_t entry;
     HAL_StatusTypeDef ret;
 
+	TickType_t last_cycle = xTaskGetTickCount();
 	for(;;)
 	{
-		entry = osKernelGetTickCount();
 		
 		ret = HAL_OK;
 		snprintf(dash->line, DASH_LINESZ, "throttle %d" NEWLINE, data->throttle);
@@ -80,6 +80,6 @@ void dashboard_task_fn(void *arg)
 		// TODO: add rest of metrics after testing
 		data->dashboard_fault = (ret != HAL_OK);
 
-		osDelayUntil(entry + (1000 / DASH_FREQ));
+		(void)task_wait_next(&last_cycle, pdMS_TO_TICKS(1000u / DASH_FREQ));
 	}
 }

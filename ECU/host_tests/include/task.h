@@ -10,6 +10,10 @@ TaskHandle_t xTaskCreateStatic(void (*task_fn)(void *), const char *name,
                               StaticTask_t *tcb);
 UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task);
 TaskHandle_t xTaskGetIdleTaskHandle(void);
+TickType_t xTaskGetTickCount(void);
+#ifndef pdMS_TO_TICKS
+#define pdMS_TO_TICKS(ms) (ms)
+#endif
 #define taskENTER_CRITICAL() do { } while(0)
 #define taskEXIT_CRITICAL() do { } while(0)
 #endif

@@ -165,6 +165,28 @@ static void run(uint32_t ms)
     if(setjmp(stop) == 0) logger_task_fn(&app);
 }
 
+/* The scheduler's numbers. A timeline waits in RAM at the start of every run. */
+static timeline_t line;
+static bool line_waits;
+const timeline_t *timeline_frozen(void) { return line_waits ? &line : NULL; }
+void timeline_release(void) { line_waits = false; }
+void timeline_add(uint32_t what, uint32_t who, uint32_t more) { (void)what; (void)who; (void)more; }
+bool timeline_freeze(timeline_reason_t reason, uint8_t who) { (void)reason; (void)who; return false; }
+timeline_irq_t timeline_irq_time(void)
+{
+    /* 5 % of the time, 4,000 a second. */
+    return (timeline_irq_t){ .cycles = (uint32_t)(sd_sim_ms * 10800ull), .longest = 21600u, .count = sd_sim_ms * 4u };
+}
+TickType_t xTaskGetTickCount(void) { return sd_sim_ms; }
+void task_wait_count(TickType_t *last, TickType_t period) { (void)last; (void)period; }
+bool task_wait_get(TaskHandle_t task, task_wait_t *out)
+{
+    *out = (task_wait_t){ .late = 3u, .skipped = 70000u, .longest_job = 216000u };
+    return (task != NULL) && (task == app.bse_task);
+}
+lock_wait_t lock_wait_read(const lock_wait_t *lock) { return *lock; }
+rtos_queue_t ecu_ams_link_queue(void) { return (rtos_queue_t){0}; }
+
 #if ECU_CRASH_DUMP
 /* A crash dump waits in RAM at the start of every run of this build. */
 static uint8_t dump_data[20004];
@@ -179,6 +201,7 @@ void crash_dump_done(void) { dump_waits = false; }
 
 static void new_card(void)
 {
+    line_waits = true;
 #if ECU_CRASH_DUMP
     dump_waits = true;
 #endif
@@ -232,6 +255,14 @@ int main(void)
     app.reset_cause = 0x04000000u;
 
     /* An empty card, kept to start every run from. */
+    for(size_t i = 0u; i < sizeof(line); i++) ((uint8_t *)&line)[i] = (uint8_t)((i * 5u) ^ (i >> 8u));
+    line.uptime_ms = 4242u;
+    static uint32_t handle[2];
+    app.bse_task = (TaskHandle_t)&handle[0];
+    app.cool_task = (TaskHandle_t)&handle[1];
+    app.adc3_wait = (lock_wait_t){ .longest = 648000u, .waited = app.bse_task,
+        .held = app.cool_task, .waits = 200u, .timeouts = 2u };
+    app.board.canbus.tx_replaced_count = 5u;
     sd_sim_reset();
     sdcard_service_init();
     CHECK(sdcard_service_card_init() == FR_OK, "%s", "card init");
@@ -365,7 +396,7 @@ int main(void)
     static uint8_t raw[400000];
     CHECK(f_open(&f, "CAN000.BIN", FA_READ) == FR_OK, "%s", "CAN");
     (void)f_read(&f, raw, sizeof(raw), &n); (void)f_close(&f);
-    unsigned task_rows = 0u, error_rows = 0u, stuff = 0u, wrong = 0u;
+    unsigned task_rows = 0u, error_rows = 0u, stuff = 0u, wrong = 0u, pages[4] = {0};
     for(size_t at = 32u; (at + sizeof(logger_raw_record_t)) <= n; at += sizeof(logger_raw_record_t))
     {
         logger_raw_record_t rec;
@@ -373,6 +404,19 @@ int main(void)
         const unsigned cpu = ((unsigned)rec.data[2] << 8u) | rec.data[3];
         if((rec.id == 0x6F2u) && (rec.data[0] == 0u) && (++task_rows > 1u) &&
            ((rec.data[1] != 2u) || (cpu < 98u) || (cpu > 102u) || (rec.data[5] != 100u))) wrong++;
+        if((rec.id == 0x6F4u) && (rec.data[0] < 4u))
+        {
+            static const uint8_t page[4][8] = {
+                { 0u, 1u, 0u, 3u, 0xFFu, 0xFFu, 0u, 100u },             /* BSE: 1 ms */
+                { 1u, 0u, 0u, 50u, 0u, 10u, 0x0Fu, 0xA0u },             /* 5 %, 0.1 ms, 4000 */
+                { 2u, 0u, 0x01u, 0x2Cu, 1u, 6u, 200u, 2u },             /* BSE waited 3 ms for cooling */
+                { 3u, 0u, 0u, 1u, 0u, 1u, 0u, 5u } };                   /* torque command: 5 replaced */
+            if(rec.data[1] == page[rec.data[0]][1])
+            {
+                if((++pages[rec.data[0]] > 1u) && (memcmp(rec.data, page[rec.data[0]], 8u) != 0)) wrong++;
+            }
+            if((rec.data[0] == 3u) && (rec.data[1] == 1u) && ((rec.data[4] != 1u) || (rec.data[5] != 255u))) wrong++;
+        }
         if(rec.id != 0x6F3u) continue;
         error_rows++;
         stuff += rec.data[1];
@@ -380,6 +424,12 @@ int main(void)
     }
     CHECK(task_rows >= 6u && error_rows >= 9u && stuff >= 8u && stuff <= app.can_errors.stuff && wrong == 0u,
           "%u %u %u %u", task_rows, error_rows, stuff, wrong);
+    for(uint32_t i = 0u; i < 4u; i++) CHECK(pages[i] >= 9u && pages[i] <= 13u, "page %u: %u", (unsigned)i, pages[i]);
+    static uint8_t copy[sizeof(line) + 1u];
+    CHECK(f_open(&f, "TL000_00.BIN", FA_READ) == FR_OK, "%s", "TL");
+    CHECK(f_read(&f, copy, sizeof(copy), &n) == FR_OK && f_close(&f) == FR_OK && n == sizeof(line) &&
+          memcmp(copy, &line, sizeof(line)) == 0 && !line_waits, "%u bytes", n);
+    CHECK(strstr(evt, ",TIMELINE,4242,TL000_00.BIN,") != NULL, "%s", evt);
     puts("PASS events, AMS noise counters and both boards' crash records are in the files");
 
 #if ECU_CRASH_DUMP

@@ -13,6 +13,7 @@
 #include "main.h"
 #include "app/tasks/acc_task.h"
 #include "board/i2c2_bus.h"
+#include "drivers/task_wait.h"
 
 /**
  * @brief Actual ACC task function
@@ -53,11 +54,10 @@ void acc_task_fn(void *arg)
     }
     mpu6050_t *mpu6050 = &data->board.mpu6050;
     int ret = 0;
-    uint32_t entry;
 
+    TickType_t last_cycle = xTaskGetTickCount();
     for(;;)
     {
-        entry = osKernelGetTickCount();
 
         ret = mpu6050_read(mpu6050);
         if(ret) data->acc_fault = true;
@@ -68,9 +68,13 @@ void acc_task_fn(void *arg)
             board_accelerometer_init(&data->board);
         }
 
-        /* A read on a bad bus lasts as long as the period. Its time has then passed,
-         * and osDelayUntil() would return at once. */
-        if(ret) osDelay(ACC_RETRY_MS);
-        else osDelayUntil(entry + (1000 / ACC_FREQ));
+        /* A read on a bad bus lasts as long as the period: without this sleep the task
+         * would never wait. */
+        if(ret)
+        {
+            osDelay(ACC_RETRY_MS);
+            last_cycle = xTaskGetTickCount();
+        }
+        else (void)task_wait_next(&last_cycle, pdMS_TO_TICKS(1000u / ACC_FREQ));
     }
 }

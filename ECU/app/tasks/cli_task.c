@@ -14,6 +14,7 @@
 #include "app/update/ecu_dfu.h"
 #include "app/tasks/cli_task.h"
 #include "app/cli/cli_internal.h"
+#include "drivers/task_wait.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -95,7 +96,6 @@ void cli_task_fn(void *arg)
     }
 
     cli = &data->board.cli;
-    uint32_t entry;
     char buf[CLI_LINESZ] = {0};
     char *tokens[MAXTOKS];
     int n;
@@ -105,9 +105,9 @@ void cli_task_fn(void *arg)
 	cli_printline(cli, "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
 	cli_printline(cli, "Type 'help' for list of commands");
 
+	TickType_t last_cycle = xTaskGetTickCount();
 	for(;;)
 	{
-		entry = osKernelGetTickCount();
 		if(cli->msg_pending == true)
 		{
 			taskENTER_CRITICAL();
@@ -129,7 +129,7 @@ void cli_task_fn(void *arg)
 					(void)ecu_ams_cli(cli, buf);
 				}
 				cli->msg_proc++;
-				osDelayUntil(entry + (1000 / CLI_FREQ));
+				(void)task_wait_next(&last_cycle, pdMS_TO_TICKS(1000u / CLI_FREQ));
 				continue;
 			}
 			n = tokenize(buf, tokens, MAXTOKS, " \t");
@@ -137,7 +137,7 @@ void cli_task_fn(void *arg)
 			data->cli_fault = ret;
 			cli->msg_proc++;
 		}
-		osDelayUntil(entry + (1000 / CLI_FREQ));
+		(void)task_wait_next(&last_cycle, pdMS_TO_TICKS(1000u / CLI_FREQ));
 	}
 }
 

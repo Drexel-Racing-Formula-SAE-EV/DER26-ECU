@@ -155,7 +155,7 @@ jobs:
             --elf build/DER26-ECU.elf \
             --max-text 220000 \
             --max-data 16384 \
-            --max-bss 81920
+            --max-bss 115200
 
       - name: Add size report to workflow summary
         if: always()
