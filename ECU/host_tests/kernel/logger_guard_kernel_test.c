@@ -22,59 +22,13 @@
 #include "drivers/storage/sdcard_service.h"
 #include "fatfs.h"
 #include "storage/sd_card_sim.h"
+#include "logger_board.h"
 #include "event_groups.h"
 #include "queue.h"
 #include "semphr.h"
 #include "stream_buffer.h"
 #include "timers.h"
 #include "mpu_prototypes.h"
-
-app_data_t app;
-CAN_TypeDef kernel_test_can1;
-
-/* ---------------------------------------------- what the logger needs of the board */
-SPI_HandleTypeDef hspi6 LOGGER_OWN;
-static __attribute__((section(".sd_card"))) SPI_TypeDef spi_registers;
-void MX_SPI6_Init(void) { hspi6.Instance = &spi_registers; }
-uint8_t retUSER;
-char USERPath[4];
-void MX_FATFS_Init(void)
-{
-    (void)FATFS_UnLinkDriver(USERPath);
-    retUSER = FATFS_LinkDriver(&USER_Driver, USERPath);
-}
-uint32_t read_fattime(void) { return (1u << 21u) | (1u << 16u); }
-DWORD get_fattime(void) { return log_feed_fattime(); }
-
-uint32_t __real_xTaskIncrementTick(void);
-static volatile uint32_t ticks;
-uint32_t __wrap_xTaskIncrementTick(void) { ticks++; return __real_xTaskIncrementTick(); }
-/* Before the scheduler from the cycle counter, which the logger may not read. */
-uint32_t HAL_GetTick(void) { return (ticks != 0u) ? ticks : (DWT->CYCCNT / (SystemCoreClock / 1000u)); }
-void HAL_Delay(uint32_t ms)
-{
-    const uint32_t start = HAL_GetTick();
-    while((HAL_GetTick() - start) <= ms) {}
-}
-
-void ecu_dfu_image_text(char *out, size_t size) { (void)snprintf(out, size, "ecu"); }
-bool ecu_ams_fw_text(char *out, size_t size, uint32_t *crc)
-{
-    (void)snprintf(out, size, "ams");
-    if(crc != NULL) *crc = 1u;
-    return true;
-}
-uint8_t ecu_brownout_code(void) { return 4u; }
-void ecu_reg_check_poll(uint32_t now, reg_report_t report) { (void)now; (void)report; }
-bool ecu_crash_last(crash_record_t *out, bool *is_new) { memset(out, 0, sizeof(*out)); *is_new = false; return false; }
-bool ecu_crash_last_calls(crash_calls_t *out) { memset(out, 0, sizeof(*out)); return false; }
-void ecu_crash_text(const crash_record_t *r, char *out, size_t size) { (void)r; (void)size; out[0] = '\0'; }
-void ecu_crash_calls_text(const crash_calls_t *c, char *out, size_t size) { (void)c; (void)size; out[0] = '\0'; }
-void *_sbrk(int size) { (void)size; return (void *)-1; }
-chip_supply_t chip_supply_get(void) { return (chip_supply_t){.valid = true}; }
-rtos_queue_t ecu_ams_link_queue(void) { return (rtos_queue_t){0}; }
-TaskHandle_t late_timer_suspect(void) { return NULL; }
-void late_timer_save(const late_place_t *place, TaskHandle_t task) { (void)place; (void)task; }
 
 /* ---------------------------------------------- the tasks that may not notice */
 #define STACK 768u
@@ -84,7 +38,6 @@ TASK(pedal); TASK(can); TASK(error); TASK(judge);
 static StaticSemaphore_t safety_lock_memory;
 static SemaphoreHandle_t safety_lock;
 static volatile uint32_t runs[3], late[3], worst_us[3];
-static volatile uint32_t tick_cycles;
 
 static void on_time(uint32_t n, uint32_t period, TickType_t *last)
 {
@@ -376,27 +329,19 @@ void __real_vTaskDelay(TickType_t time);
 void __wrap_vTaskDelay(TickType_t time)
 {
     if(kernel_test_break_logger && (strcmp(pcTaskGetName(NULL), "SD logger") == 0)) bad_store();
-    __real_vTaskDelay(time);
+    if(xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED) HAL_Delay(time);
+    else __real_vTaskDelay(time);
 }
-void __real_SysTick_Handler(void);
-void __wrap_SysTick_Handler(void) { tick_cycles = DWT->CYCCNT; __real_SysTick_Handler(); }
 
 void run_tests(void)
 {
-    static uint8_t work[4096];
     logger_guard_load();
     SCB->SHCSR |= SCB_SHCSR_MEMFAULTENA_Msk | SCB_SHCSR_BUSFAULTENA_Msk | SCB_SHCSR_USGFAULTENA_Msk;
-    sd_sim_reset();
-    MX_SPI6_Init();
-    sdcard_service_init();
-    CHECK(sdcard_service_card_init() == FR_OK);
-    CHECK(f_mkfs(USERPath, FM_ANY, 0u, work, sizeof(work)) == FR_OK);
-    USER_SPI_force_not_ready();
-    sdcard_service_init();
+    logger_board_new_card();
     ecu_data_logger_init();
     safety_lock = xSemaphoreCreateMutexStatic(&safety_lock_memory);
     START(pedal, APPS_PRIO); START(can, CAN_PRIO); START(error, ERR_PRIO); START(judge, COOL_PRIO);
     CHECK(ecu_data_logger_task_start(&app) != NULL);
-    ticks = HAL_GetTick();
+    logger_board_start();
     NVIC_SetPriority(30, 6u); NVIC_EnableIRQ(30);
 }

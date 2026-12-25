@@ -14,6 +14,7 @@
 typedef struct
 {
     bool absent;            /* nothing answers */
+    bool busy;              /* holds the line low, as a card that never gets ready */
     bool no_crc_command;    /* old card: CMD59 is not known */
     uint32_t refuse_from;   /* write number (from 1) that fails ... */
     uint32_t refuse_count;  /* ... and how many tries in a row; 0 is never */

@@ -133,6 +133,7 @@ static uint8_t transfer(uint8_t in)
 {
     if((++bytes % 1500u) == 0u) sd_sim_ms++; /* 13.5 MHz */
     if(sd_sim.absent || !selected) return 0xFFu;
+    if(sd_sim.busy) return 0x00u;
     uint8_t answer = 0xFFu;
     if(out_i < out_n) answer = out[out_i++];
     else if(reading) { out_n = out_i = 0u; read_next(); }

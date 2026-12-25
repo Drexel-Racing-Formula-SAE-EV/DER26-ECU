@@ -40,7 +40,12 @@ typedef struct {
 } command_t;
 
 void cli_device_init(cli_t *dev, UART_HandleTypeDef *huart);
+/* CLI task only. Waits asleep while the output is full; an update may also call it with
+ * the scheduler stopped. */
 int cli_printline(cli_t *dev, char *line);
+/* Until everything is on the wire, for a restart right after it. */
+HAL_StatusTypeDef cli_flush(cli_t *dev);
+void cli_tx_done_isr(cli_t *dev);
 int tokenize(char *s, char *toks[], int maktoks, char *delim);
 
 #endif

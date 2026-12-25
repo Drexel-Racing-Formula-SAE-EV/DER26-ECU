@@ -194,7 +194,7 @@ The ECU emits an observability-only standard data frame at 2 Hz:
 | 0 | feedback protocol version |
 | 1 | last AMS protected sequence accepted |
 | 2 | last AMS detail snapshot sequence observed |
-| 3 | AMS fresh / authority valid / detail complete / raw-log-overflow flags; bit 4: the SD logger crashed (bench build `ECU_LOGGER_CONTAINED=1` only) |
+| 3 | AMS fresh / authority valid / detail complete / raw-log-overflow flags; bit 4: the SD logger crashed (bench build `ECU_LOGGER_CONTAINED=1` only); bit 5: a hung side task was stopped |
 | 4-5 | ECU RX/drop diagnostic summary |
 | 6-7 | uptime/counter |
 

@@ -347,6 +347,10 @@
     "status": "host-executed",
     "target": "logger-storage-test"
   },
+  "app/tasks/side_task_guard.c": {
+    "status": "host-executed",
+    "target": "kernel-test"
+  },
   "app/logging/logger_guard.c": {
     "status": "host-executed",
     "target": "kernel-test"

@@ -31,6 +31,11 @@ int sdcard(int argc, char *argv[])
         cli_printline(cli,"ERROR: stop the data logger before SD tests or unmount");
         return 1;
     }
+    if((data->rtd_mode == RTD_ENABLED) && strcmp(sub,"status") && strcmp(sub,"unmount"))
+    {
+        cli_printline(cli,"Refused: ready-to-drive is on. Turn it off first.");
+        return 1;
+    }
     if(!strcmp(sub,"init")) r=ecu_data_logger_sd(LOGGER_SD_INIT,0u,NULL,NULL);
     else if(!strcmp(sub,"mount")) r=ecu_data_logger_sd(LOGGER_SD_MOUNT,0u,NULL,NULL);
     else if(!strcmp(sub,"unmount")) r=ecu_data_logger_sd(LOGGER_SD_UNMOUNT,0u,NULL,NULL);

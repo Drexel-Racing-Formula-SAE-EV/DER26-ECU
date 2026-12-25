@@ -93,6 +93,25 @@ uint32_t HAL_GetTick(void)
     return now;
 }
 
+BaseType_t xTaskGetSchedulerState(void)
+{
+    return host_hal.scheduler_stopped ? taskSCHEDULER_SUSPENDED : taskSCHEDULER_RUNNING;
+}
+
+HAL_StatusTypeDef HAL_UART_Transmit_IT(UART_HandleTypeDef *huart, const uint8_t *data, uint16_t len)
+{
+    if(huart->TxXferCount != 0u) return HAL_BUSY;
+    host_hal.uart_it_data = data;
+    huart->TxXferCount = len;
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_UART_AbortTransmit(UART_HandleTypeDef *huart)
+{
+    huart->TxXferCount = 0u;
+    return HAL_OK;
+}
+
 HAL_StatusTypeDef HAL_UART_Transmit(UART_HandleTypeDef *huart, uint8_t *data,
                                     uint16_t len, uint32_t timeout)
 {

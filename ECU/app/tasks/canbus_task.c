@@ -478,7 +478,8 @@ static void canbus_try_send_ams_feedback(app_data_t *data,
                     !data->board.ams.power_authority_stale) ? 2u : 0u) |
                   (data->board.ams.logger_snapshot_complete ? 4u : 0u) |
                   ((logger_diag.raw_dropped != 0u) ? 8u : 0u) |
-                  (logger_guard_fault(NULL) ? 16u : 0u));
+                  (logger_guard_fault(NULL) ? 16u : 0u) |
+                  ((data->side_tasks_stopped != 0u) ? 32u : 0u));
 
     taskEXIT_CRITICAL();
     uint16_t rx_diag = sat_u16_u32(

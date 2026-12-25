@@ -36,7 +36,7 @@ typedef enum
     EV_AMS_BACKUP_LIMIT, EV_APPS, EV_BSE, EV_BRAKE_THROTTLE, EV_LIFT_PEDAL, EV_APPS_WARNING,
     EV_BSE_WARNING, EV_CURRENT_TRIP, EV_TORQUE_LOOP_LATE, EV_COOLANT, EV_TASK_STUCK,
     EV_HV_WHILE_BMS_LOW, EV_SD_CARD, EV_ACCELEROMETER, EV_ACC_BUS_FREED, EV_READY_TO_DRIVE,
-    EV_ECU_SUPPLY_DIP, EV_AMS_SUPPLY_DIP, EV_LOGGER_CRASH,
+    EV_ECU_SUPPLY_DIP, EV_AMS_SUPPLY_DIP, EV_LOGGER_CRASH, EV_SIDE_TASK_STOPPED,
     EV_PIN_INVERTER, EV_PIN_IMD, EV_PIN_BMS, EV_PIN_BSPD, /* as ecu_pin_t */
     EV_AMS_BLOCKER, /* and one for each bit */
     EV_COUNT = EV_AMS_BLOCKER + AMS_BLOCKERS
@@ -81,6 +81,7 @@ static const struct { const char *name; uint32_t shut_down_ms; } event[EV_AMS_BL
     [EV_ECU_SUPPLY_DIP] = {"ECU_SUPPLY_DIP", NEVER},
     [EV_AMS_SUPPLY_DIP] = {"AMS_SUPPLY_DIP", NEVER},
     [EV_LOGGER_CRASH] = {"LOGGER_CRASH", NEVER},
+    [EV_SIDE_TASK_STOPPED] = {"SIDE_TASK_STOPPED", NEVER},
     [EV_PIN_INVERTER] = {"INVERTER_FAULT_PIN", NEVER},
     [EV_PIN_IMD] = {"IMD_PIN", NEVER},
     [EV_PIN_BMS] = {"BMS_OK_PIN", NEVER},
@@ -114,6 +115,7 @@ static uint32_t repeat_done;
 static uint32_t restarts_seen, echoes_seen, bus_freed_seen, ecu_dips_seen;
 static int32_t ams_dips_seen;
 static uint32_t logger_faults_seen;
+static uint8_t side_tasks_seen;
 static bool firmware_ok_seen;
 
 /* Written by the CAN receive interrupt. */
@@ -190,6 +192,7 @@ void ecu_event_log_init(void)
     restarts_seen = echoes_seen = bus_freed_seen = ecu_dips_seen = 0u;
     ams_dips_seen = 0;
     logger_faults_seen = 0u;
+    side_tasks_seen = 0u;
     memset(supply, 0, sizeof(supply));
     ams_reset = 0u;
     firmware_ok_seen = false;
@@ -331,6 +334,9 @@ void ecu_event_log_sample(const app_data_t *app, uint32_t stuck_tasks, uint32_t 
     (void)logger_guard_fault(&logger);
     update(EV_LOGGER_CRASH, logger.faults != logger_faults_seen, (int32_t)logger.pc, now);
     logger_faults_seen = logger.faults;
+    /* 1 command line, 2 accelerometer, 4 dashboard, 8 logger (which cannot write it). */
+    update(EV_SIDE_TASK_STOPPED, app->side_tasks_stopped != side_tasks_seen, app->side_tasks_stopped, now);
+    side_tasks_seen = app->side_tasks_stopped;
     for(uint8_t bit = 0u; bit < AMS_BLOCKERS; bit++)
     {
         /* Place and number of the cell, thermistor or chip, then the AMS's reason. */
