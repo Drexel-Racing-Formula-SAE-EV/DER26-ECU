@@ -60,14 +60,6 @@
 #define DER26_CAN_BS1 CAN_BS1_15TQ
 #define DER26_CAN_BS2 CAN_BS2_2TQ
 
-#define PLAUSIBILITY_THRESH 10
-#define BRAKE_LIGHT_THRESH 5
-#define BPPC_BSE_THRESH 10
-#define BPPC_APPS_H_THRESH 18 /* of the rescaled pedal: 25 % of real travel */
-#define BPPC_APPS_L_THRESH 1 /* released: inside ECU_PEDAL_DEADBAND_PERCENT */
-
-#define COOLANT_FLOW_MIN 5.0f
-
 #define ERR_FREQ 100
 #define APPS_FREQ 100
 #define BSE_FREQ 100
@@ -107,7 +99,6 @@ typedef enum { SIDE_TASK_CLI, SIDE_TASK_ACC, SIDE_TASK_DASHBOARD, SIDE_TASK_LOGG
 #define DASH_PRIO 3
 #define LOGGER_PRIO 2
 
-#define MAXTRQ 200 /* Maximum requested motoring torque in Nm at 100% APPS. */
 /* Torque at 100% pedal. A build with a lower ceiling uses all of the pedal for it. */
 #if ECU_PACK_60S
 #define PEDAL_FULL_TORQUE_0P1NM ECU_WHEELS_UP_MOTORING_CEILING_0P1NM

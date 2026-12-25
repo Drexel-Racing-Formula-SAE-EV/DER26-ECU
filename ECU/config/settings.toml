@@ -1,0 +1,149 @@
+# ECU settings: every number the team may want to change, in one place.
+# Change it here, then run `python3 Tools/settings.py` and build.
+#
+# value      used by every build that has no number of its own below
+# wheels_up  the wheels-up build            drive  the driving build
+# test       both, when built as the test car (ECU_TEST_RELAXED=1)
+# bench      builds without the 60-cell car (bench, test day, 75 cells)
+#            A number for one build wins over `test`, and `test` over `value`.
+# range      smallest and largest number that is accepted. SUGGESTIONS, not reviewed yet
+# c          name in the C code, in the generated config/ecu_settings.h
+# scale      C number = number here x scale. It must come out as a whole number for as = "unsigned"
+# override   true: a test may set it with -D
+# note       where the number comes from
+#
+# Not in here: CAN IDs and the time-outs of messages, pins, registers, task rates,
+# priorities and stacks, and the *_VALIDATED flags of ci/stm32/presets.
+
+[pedal]
+full_torque       = { value = 150, unit = "Nm", range = [0, 200], scale = 10, c = "ECU_WHEELS_UP_MOTORING_CEILING_0P1NM", note = "60-cell car: torque at 100 % pedal, and never more than this" }
+full_torque_75    = { value = 200, unit = "Nm", range = [0, 200], c = "MAXTRQ", note = "all other builds" }
+deadband          = { value = 8, unit = "%", range = [2, 15], c = "ECU_PEDAL_DEADBAND_PERCENT", note = "travel at rest that counts as released. Above it the pedal is rescaled to 0 to 100 %, so a pedal a little off zero neither creeps nor blocks the release checks" }
+mismatch          = { value = 10, unit = "%", range = [2, 10], c = "PLAUSIBILITY_THRESH", note = "largest difference between two sensors, pedal and brake" }
+mismatch_time     = { value = 90, unit = "ms", range = [20, 90], as = "unsigned", c = "ECU_APPS_IMPLAUSIBILITY_LIMIT_MS", note = "90 ms at 100 Hz: the reaction comes within 100 ms, one period of uncertainty included" }
+mismatch_warns    = { value = false, wheels_up = true, override = true, c = "ECU_APPS_MISMATCH_WARN_ONLY", note = "true: only log it, and use the sensor asking for less. Out of range is still a fault" }
+release_after_cut = { value = 500, unit = "ms", range = [100, 1000], as = "unsigned", c = "ECU_PEDAL_RELEASE_AFTER_MS", note = "after a torque cut this long with the pedal pressed, it must be released first: the motor never starts again by itself" }
+
+# Raw counts of the converter, 0 to 4095. They fall as the pedal is pressed.
+[pedal_calibration]
+sensor1_full       = { value = 3183, unit = "counts", range = [100, 4000], c = "APPS1_0", note = "NOT MEASURED, assumes the old travel of 700 counts" }
+sensor1_released   = { value = 3883, unit = "counts", range = [100, 4000], c = "APPS1_100", note = "a little below the reading at rest, so a released pedal is 0 %" }
+sensor2_full       = { value = 2148, unit = "counts", range = [100, 4000], c = "APPS2_0", note = "NOT MEASURED, assumes the old travel of 1100 counts" }
+sensor2_released   = { value = 3248, unit = "counts", range = [100, 4000], c = "APPS2_100", note = "a little below the reading at rest" }
+sensor1_fault_low  = { value = 3033, unit = "counts", range = [50, 4060], c = "APPS1_FAULT_MIN", note = "150 below full" }
+sensor1_fault_high = { value = 4040, unit = "counts", range = [50, 4060], c = "APPS1_FAULT_MAX", note = "above released and below 4095, so an open wire still faults" }
+sensor2_fault_low  = { value = 1998, unit = "counts", range = [50, 4060], c = "APPS2_FAULT_MIN", note = "150 below full" }
+sensor2_fault_high = { value = 3453, unit = "counts", range = [50, 4060], c = "APPS2_FAULT_MAX" }
+
+[brake]
+light_on         = { value = 5, unit = "%", range = [2, 15], c = "BRAKE_LIGHT_THRESH" }
+needed_to_start  = { value = 30, unit = "%", range = [10, 50], as = "float", c = "ECU_RTD_BRAKE_MIN_PERCENT", note = "brake needed for ready to drive" }
+mismatch_time    = { value = 90, unit = "ms", range = [20, 90], as = "unsigned", c = "ECU_BSE_IMPLAUSIBILITY_LIMIT_MS" }
+mismatch_warns   = { value = true, bench = false, override = true, c = "ECU_BSE_MISMATCH_WARN_ONLY", note = "true: only log it, and either sensor allows ready to drive. Both sensors dead is still a fault" }
+sensor1_released = { value = 421, unit = "counts", range = [100, 3000], c = "BSE1_MIN", note = "measured" }
+sensor1_full     = { value = 1566, unit = "counts", range = [100, 3000], c = "BSE1_MAX", note = "measured" }
+sensor2_released = { value = 420, unit = "counts", range = [100, 3000], c = "BSE2_MIN", note = "measured" }
+sensor2_full     = { value = 1274, unit = "counts", range = [100, 3000], c = "BSE2_MAX", note = "measured" }
+fault_low        = { value = 100, unit = "counts", range = [50, 400], c = "BSE_IMPLAUSIBILITY_MIN", note = "both sensors" }
+fault_high       = { value = 3000, unit = "counts", range = [1600, 4060], c = "BSE_IMPLAUSIBILITY_MAX", note = "both sensors" }
+
+# Brake and pedal pressed together cuts torque.
+[brake_and_pedal]
+brake       = { value = 10, unit = "%", range = [5, 30], c = "BPPC_BSE_THRESH" }
+pedal       = { value = 18, unit = "%", range = [5, 18], c = "BPPC_APPS_H_THRESH", note = "of the rescaled pedal: 25 % of real travel" }
+pedal_clear = { value = 1, unit = "%", range = [0, 4], c = "BPPC_APPS_L_THRESH", note = "below this counts as released: inside the deadband" }
+time        = { value = 50, unit = "ms", range = [10, 100], scale = 0.1, as = "unsigned", c = "ECU_BPPC_SAMPLES", note = "in a row, 10 ms each" }
+
+[torque]
+rise_rate = { value = 1000, unit = "Nm/s", range = [100, 1000], scale = 0.1, as = "unsigned", c = "ECU_TORQUE_RISE_STEP_0P1NM" }
+fall_rate = { value = 2000, unit = "Nm/s", range = [1000, 5000], scale = 0.1, as = "unsigned", c = "ECU_TORQUE_FALL_STEP_0P1NM", note = "a fault still goes to zero at once" }
+
+# Holds the measured pack current under the limit.
+[current_limiter]
+limit          = { value = 50, drive = 70, unit = "A", range = [10, 70], as = "float", c = "ECU_CHAR_CURRENT_LIMIT_A", note = "the limit of the AMS counts when it is lower. Motoring only" }
+aim            = { value = 0.95, unit = "of limit", range = [0.5, 0.95], as = "float", c = "ECU_CHAR_TARGET_FRACTION", note = "held in normal running" }
+back_off       = { value = 0.70, unit = "of limit", range = [0.3, 0.8], as = "float", c = "ECU_CHAR_OVER_FRACTION", note = "held while the last sample is over the limit, to get below it soon" }
+low_again      = { value = 0.80, unit = "of limit", range = [0.5, 0.95], as = "float", c = "ECU_CHAR_CLEAR_FRACTION", note = "below this an over-current cut may end" }
+rise_rate      = { value = 500, unit = "Nm/s", range = [50, 500], as = "float", c = "ECU_CHAR_LIMIT_RATE_UP_NM_S", note = "the torque limit rises at most this fast: 150 Nm in 0.3 s. It falls at once" }
+over_rate      = { value = 500, unit = "Nm/s", range = [50, 2000], as = "float", c = "ECU_CHAR_LIMIT_RATE_OVER_NM_S", note = "fall when over the limit and the last commands do not explain it" }
+headroom       = { value = 10, unit = "Nm", range = [0, 50], as = "float", c = "ECU_CHAR_LIMIT_HEADROOM_NM", note = "without torque for the resume time the limit waits here" }
+resume_time    = { value = 500, unit = "ms", range = [0, 2000], as = "unsigned", c = "ECU_CHAR_RESUME_MS", note = "a shorter cut goes on at the earlier limit" }
+motor_lag      = { value = 0.06, unit = "s", range = [0.02, 0.3], as = "float", c = "ECU_CHAR_SPEED_LEAD_S", note = "ASSUMED. Measure it with Tools/logs/torque_step_lag.py" }
+gain_start     = { value = 0.75, unit = "W/W", range = [0.4, 0.95], as = "float", c = "ECU_CHAR_GAIN_START", note = "mechanical per electrical power. Must be below the real one, that only makes the first press a little weak" }
+gain_min       = { value = 0.40, unit = "W/W", range = [0.2, 0.7], as = "float", c = "ECU_CHAR_GAIN_MIN" }
+gain_max       = { value = 0.95, unit = "W/W", range = [0.8, 1.0], as = "float", c = "ECU_CHAR_GAIN_MAX" }
+gain_step      = { value = 0.50, unit = "share", range = [0.05, 1.0], as = "float", c = "ECU_CHAR_GAIN_STEP", note = "of the difference, per 0x68C sample" }
+gain_min_load  = { value = 0.40, unit = "of limit", range = [0.1, 0.8], as = "float", c = "ECU_CHAR_GAIN_MIN_LOAD", note = "a smaller current says nothing about the gain" }
+trip_time      = { value = 300, unit = "ms", range = [100, 400], as = "unsigned", c = "ECU_CHAR_TRIP_TIME_MS", note = "over the limit without a break, before the hard trip latches" }
+trip_clear     = { value = 1500, unit = "ms", range = [500, 5000], as = "unsigned", c = "ECU_CHAR_TRIP_CLEAR_MS", note = "back below low_again for this long. The pedal must still be released" }
+
+[start]
+buzzer           = { value = 2000, unit = "ms", range = [1000, 3000], as = "unsigned", c = "ECU_RTD_BUZZ_TIME_MS" }
+buzzer_fault     = { value = 200, unit = "ms", range = [0, 1000], as = "unsigned", c = "ECU_RTD_BUZZ_FAULT_MS", note = "test car: a shorter fault does not stop the start" }
+hv_on            = { value = 150, unit = "V", range = [120, 170], scale = 10, c = "ECU_HV_ON_0P1V", note = "from the bus voltage of the inverter. 60 cells: 150 V empty, 252 V full" }
+hv_off           = { value = 120, unit = "V", range = [60, 150], scale = 10, c = "ECU_HV_OFF_0P1V" }
+hv_max_age       = { value = 2000, wheels_up = 5000, test = 5000, unit = "ms", range = [500, 5000], as = "unsigned", c = "ECU_HV_MAX_AGE_MS", note = "an older bus voltage does not count" }
+inverter_wait    = { value = 3000, unit = "ms", range = [1000, 10000], as = "unsigned", c = "ECU_CM200_POWER_SEQUENCE_DELAY_MS", note = "from MTR_EN to Cascadia_ON" }
+inverter_min_off = { value = 5000, unit = "ms", range = [2000, 10000], as = "unsigned", override = true, c = "ECU_CM200_MIN_OFF_MS", note = "switching it off and on faster trips its POST gate and desaturation fault" }
+
+# Every fault cuts torque at once. These times are for what comes after that.
+[fault_times]
+lose_ready          = { value = 2000, wheels_up = 5000, test = 5000, unit = "ms", range = [500, 5000], as = "unsigned", c = "ECU_RTD_FAULT_HOLD_MS", note = "an AMS, CAN, inverter feedback, pedal or brake fault this long ends ready to drive" }
+lose_ready_recover  = { value = 100, unit = "ms", range = [50, 1000], as = "unsigned", c = "ECU_RTD_FAULT_RECOVER_MS" }
+open_shutdown       = { value = 2000, wheels_up = 5000, unit = "ms", range = [500, 5000], as = "unsigned", override = true, c = "ECU_SDC_SOFT_FAULT_PERSIST_MS", note = "AMS or CAN lost for this long drops Firmware_OK" }
+open_shutdown_clear = { value = 100, unit = "ms", range = [50, 1000], as = "unsigned", override = true, c = "ECU_SDC_SOFT_FAULT_RECOVER_MS" }
+shutdown_pulse      = { value = 100, unit = "ms", range = [50, 500], as = "unsigned", c = "ECU_RTD_TRIP_PULSE_MS", note = "Firmware_OK low when ready to drive is lost" }
+inverter_lost       = { value = 2000, wheels_up = 5000, test = 5000, unit = "ms", range = [500, 5000], as = "unsigned", c = "ECU_CM200_FEEDBACK_HOLD_MS", note = "no inverter feedback for this long is a latched fault" }
+inverter_first      = { value = 10000, unit = "ms", range = [3000, 20000], as = "unsigned", c = "ECU_CM200_STARTUP_GRACE_MS", note = "for the first feedback after power on" }
+inverter_release    = { value = 50, unit = "ms", range = [10, 500], as = "unsigned", c = "ECU_CM200_LOST_MS", note = "test car: the inverter not ready for this long needs the pedal released first. One bad message is shorter" }
+fault_input         = { value = 100, unit = "ms", range = [20, 100], scale = 0.1, as = "unsigned", c = "ECU_DISCRETE_ASSERT_SAMPLES", note = "IMD, BMS, BSPD and inverter pins, in a row. The shutdown circuit does not wait for it" }
+fault_input_clear   = { value = 250, unit = "ms", range = [100, 1000], scale = 0.1, as = "unsigned", c = "ECU_DISCRETE_CLEAR_SAMPLES" }
+hv_input            = { value = 100, unit = "ms", range = [20, 200], scale = 0.05, as = "unsigned", c = "ECU_RTD_ASSERT_SAMPLES", note = "HV gone or MTR_OK gone, 20 ms each" }
+
+# Test car: an inverter fault that is gone is cleared, without a reset.
+[inverter_retry]
+tries     = { value = 3, unit = "times", range = [0, 5], as = "unsigned", c = "ECU_CM200_FAULT_RETRIES" }
+clear     = { value = 500, unit = "ms", range = [100, 5000], as = "unsigned", c = "ECU_CM200_FAULT_CLEAR_MS", note = "fault gone for this long" }
+forget    = { value = 60000, unit = "ms", range = [10000, 600000], as = "unsigned", c = "ECU_CM200_FAULT_FORGET_MS", note = "no fault for this long: count from 0 again" }
+power_off = { value = 2000, unit = "ms", range = [500, 10000], as = "unsigned", c = "ECU_CM200_FAULT_POWER_OFF_MS", note = "fault stays this long: switch the inverter off and on" }
+
+[warnings]
+hv_after_bms_volts = { value = 100, unit = "V", range = [60, 200], scale = 10, c = "ECU_HV_BMS_WARN_0P1V", note = "bus voltage with BMS_OK low" }
+hv_after_bms_time  = { value = 5000, unit = "ms", range = [1000, 20000], as = "unsigned", c = "ECU_HV_BMS_WARN_MS", note = "leaves room for the bus to discharge" }
+ams_inverter_volts = { value = 20, unit = "V", range = [5, 50], scale = 10, as = "unsigned", c = "ECU_AMS_CM200_VOLTAGE_TOLERANCE_0P1V", note = "pack against inverter voltage, only shown" }
+
+[cooling]
+pump          = { value = 100, unit = "%", range = [50, 100], as = "unsigned", c = "ECU_COOLANT_PUMP_DEFAULT_PERCENT" }
+temp_sensors  = { value = false, bench = true, override = true, c = "ECU_COOLANT_TEMP_PRESSURE_SENSORS_INSTALLED", note = "temperature and pressure sensors fitted. Not on this car: no fault, and the pump runs at full speed" }
+flow_sensor   = { value = false, bench = true, override = true, c = "ECU_COOLANT_FLOW_SENSOR_REQUIRED" }
+max_temp      = { value = 85, unit = "C", range = [50, 90], as = "float", c = "ECU_COOLING_MAX_FLUID_C" }
+clear_temp    = { value = 80, unit = "C", range = [40, 85], as = "float", c = "ECU_COOLING_CLEAR_FLUID_C" }
+max_temp_rise = { value = 25, unit = "C", range = [5, 40], as = "float", c = "ECU_COOLING_MAX_TEMP_DELTA_C", note = "outlet above inlet" }
+min_flow      = { value = 5, unit = "L/min", range = [2, 32], as = "float", c = "ECU_COOLING_MIN_FLOW_LPM" }
+max_pressure  = { value = 40, unit = "psi", range = [10, 60], as = "float", c = "ECU_COOLING_MAX_PRESSURE_PSI" }
+trip_time     = { value = 600, unit = "ms", range = [200, 2000], scale = 0.005, as = "unsigned", c = "ECU_COOLING_TRIP_SAMPLES", note = "200 ms each" }
+clear_time    = { value = 2000, unit = "ms", range = [200, 10000], scale = 0.005, as = "unsigned", c = "ECU_COOLING_CLEAR_SAMPLES" }
+start_time    = { value = 5000, unit = "ms", range = [1000, 20000], scale = 0.005, as = "unsigned", c = "ECU_COOLING_STARTUP_SAMPLES", note = "after power on" }
+
+[logging]
+rate = { value = 10, unit = "Hz", range = [1, 100], as = "unsigned", override = true, c = "ECU_DATA_LOGGER_DEFAULT_HZ", note = "rows of the CSV table. CAN messages are always logged" }
+
+# What must stay true between two numbers, in every build.
+[rules]
+must_hold = [
+  "pedal_calibration.sensor1_fault_low < pedal_calibration.sensor1_full < pedal_calibration.sensor1_released < pedal_calibration.sensor1_fault_high",
+  "pedal_calibration.sensor2_fault_low < pedal_calibration.sensor2_full < pedal_calibration.sensor2_released < pedal_calibration.sensor2_fault_high",
+  "brake.fault_low < brake.sensor1_released < brake.sensor1_full < brake.fault_high",
+  "brake.fault_low < brake.sensor2_released < brake.sensor2_full < brake.fault_high",
+  "brake_and_pedal.pedal_clear < brake_and_pedal.pedal",
+  "brake_and_pedal.pedal_clear <= pedal.deadband",
+  "current_limiter.back_off < current_limiter.low_again < current_limiter.aim",
+  "current_limiter.gain_min <= current_limiter.gain_start <= current_limiter.gain_max",
+  "start.hv_off < start.hv_on",
+  "start.buzzer_fault < start.buzzer",
+  "cooling.clear_temp < cooling.max_temp",
+]
+# With the AMS of the same car: python3 Tools/settings.py pair ../DER26-AMS
+with_other_board = [
+  "ecu.current_limiter.limit <= ams.discharge_current.warn",
+]

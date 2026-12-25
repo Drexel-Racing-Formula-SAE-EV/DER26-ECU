@@ -39,26 +39,6 @@
  * other direction clamps to 0 % or leaves the fault window; a different span
  * gives a sensor split and an APPS fault. Replace with a measured full-pedal
  * sweep (`apps` CLI) before any driving. */
-#define APPS1_0 3183
-#define APPS1_100 3883
-#define APPS2_0 2148
-#define APPS2_100 3248
-/* Per-sensor fault windows (counts): ~150 below full, ~120-150 above released,
- * and below the 3.3 V rail (4095) so an open/pulled-up input still faults. */
-#define APPS1_FAULT_MIN 3033
-#define APPS1_FAULT_MAX 4040
-#define APPS2_FAULT_MIN 1998
-#define APPS2_FAULT_MAX 3453
-
-// 0.12V - 1.8V * (3/2) resistor divider => 0.18V - 2.7V
-#define BSE1_MIN 421  /* Pedal released, measured. */
-#define BSE1_MAX 1566 /* Full press, measured. */
-// 0.14V -1.8V *(3/2) => 0.21V - 2.7V
-#define BSE2_MIN 420  /* Pedal released, measured. */
-#define BSE2_MAX 1274 /* Full press, measured. */
-#define BSE_IMPLAUSIBILITY_MAX 3000
-#define BSE_IMPLAUSIBILITY_MIN 100
-
 // TODO: Calibrate
 // 0.5V-4.5V Sensor output * 2/3 VDiv = 0.33V-3V * 4095 / 3.3V = 413Ct-3723Ct
 #define COOL_PRESS_MIN 413

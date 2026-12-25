@@ -49,9 +49,6 @@
 #endif
 /* What belongs to the car with the 60S pack, wheels up or driving. */
 #define ECU_PACK_60S (ECU_WHEELS_UP_60S || ECU_DRIVE_60S)
-#if ECU_PACK_60S
-#define ECU_WHEELS_UP_MOTORING_CEILING_0P1NM 1500
-#endif
 #if ECU_WHEELS_UP_60S
 #if ECU_WHEELS_UP_60S != 1 || ECU_BUILD_PROFILE != ECU_BUILD_PROFILE_VEHICLE || ECU_AMS_SEGMENT_COUNT != 4u
 #error "Physical wheels-up requires the four-segment vehicle profile"
@@ -86,8 +83,6 @@
 #if defined(ECU_CURRENT_RESIDUAL_VALIDATED) && ECU_CURRENT_RESIDUAL_VALIDATED
 #error "A measured-current limiter build cannot claim ECU_CURRENT_RESIDUAL_VALIDATED"
 #endif
-/* Hard pack-current limit; the limiter uses min(this, AMS DCL). Motoring only. */
-#define ECU_CHAR_CURRENT_LIMIT_A (ECU_DRIVE_60S ? 70.0f : 50.0f)
 #endif
 
 /* Immutable source-package provenance for this reviewed TESTDAY drop.
@@ -109,6 +104,8 @@
 #if ECU_TEST_RELAXED && !ECU_PACK_60S
 #error "ECU_TEST_RELAXED is for wheels-up-60s and drive-60s"
 #endif
+/* All numbers the team may want to change. They are in config/settings.toml. */
+#include "config/ecu_settings.h"
 /* Saves the memory of the ECU at a crash (app/logging/crash_dump.h). Not in the car until it
  * is tested on the bench. */
 #if defined(ECU_CRASH_DUMP) && ECU_CRASH_DUMP && ECU_DRIVE_60S
@@ -308,18 +305,6 @@
 #define ECU_COOLING_VALIDATED 0
 #endif
 
-/* Coolant inlet/outlet thermistors and loop pressure sensor. The 60S
- * car has none: their absence is not a fault, and the pump is
- * locked at full speed (no closed-loop control). The flow sensor remains
- * monitored. */
-#ifndef ECU_COOLANT_TEMP_PRESSURE_SENSORS_INSTALLED
-#define ECU_COOLANT_TEMP_PRESSURE_SENSORS_INSTALLED (!ECU_PACK_60S)
-#endif
-/* Flow-meter supervision. Off on the 60S car: the pump is locked
- * at full speed, so no coolant reading changes any decision there. */
-#ifndef ECU_COOLANT_FLOW_SENSOR_REQUIRED
-#define ECU_COOLANT_FLOW_SENSOR_REQUIRED (!ECU_PACK_60S)
-#endif
 #if (ECU_COOLANT_FLOW_SENSOR_REQUIRED != 0) && (ECU_COOLANT_FLOW_SENSOR_REQUIRED != 1)
 #error "ECU_COOLANT_FLOW_SENSOR_REQUIRED must be 0 or 1"
 #endif
@@ -431,9 +416,6 @@
      ((ECU_BUILD_PROFILE == ECU_BUILD_PROFILE_VEHICLE) && ECU_CAN_LOAD_VALIDATED) || \
      ECU_WHEELS_UP_CHARACTERIZATION)
 #endif
-#ifndef ECU_DATA_LOGGER_DEFAULT_HZ
-#define ECU_DATA_LOGGER_DEFAULT_HZ 10u
-#endif
 #if (ECU_DATA_LOGGER_DEFAULT_HZ < 1u) || (ECU_DATA_LOGGER_DEFAULT_HZ > 100u)
 #error "ECU_DATA_LOGGER_DEFAULT_HZ must be 1..100 Hz"
 #endif
@@ -464,69 +446,11 @@
 #define ECU_MTR_OK_ACTIVE_LOW         1
 #define ECU_RTD_BUTTON_ACTIVE_LOW     1
 
-/* A fault input must read bad this many times in a row, so one noise spike on
- * the wiring does not count. The shutdown circuit itself does not wait for the
- * ECU. ASSERT is at 100 Hz, RTD_ASSERT (HV present, MTR_OK) at 50 Hz. */
-/* The old TSAL board is gone, so "HV is on" comes from the CM200's measured bus
- * voltage. 60S runs from 150 V (empty) to 252 V (full). */
-#define ECU_HV_ON_0P1V                1500
-#define ECU_HV_OFF_0P1V               1200
-/* Warning only: more than this at the inverter for this long after BMS_OK went
- * low. The time leaves room for the DC bus to discharge. */
-#define ECU_HV_BMS_WARN_0P1V          1000
-#define ECU_HV_BMS_WARN_MS            5000u
-#if ECU_WHEELS_UP_60S || ECU_TEST_RELAXED
-#define ECU_HV_MAX_AGE_MS 5000u
-#else
-#define ECU_HV_MAX_AGE_MS 2000u
-#endif
-#define ECU_DISCRETE_ASSERT_SAMPLES   10u
-#define ECU_RTD_ASSERT_SAMPLES        5u
-/* Any fault cuts torque at once. Ready-to-drive (and with it the AIRs) is lost
- * only when an AMS, CAN, CM200-feedback, APPS or BSE fault lasts this long. */
-#if ECU_WHEELS_UP_60S || ECU_TEST_RELAXED
-#define ECU_RTD_FAULT_HOLD_MS 5000u
-#else
-#define ECU_RTD_FAULT_HOLD_MS 2000u
-#endif
-/* Torque that was cut for this long with the pedal pressed stays off until the
- * pedal is released, so the motor never starts again by itself. */
-#define ECU_PEDAL_RELEASE_AFTER_MS    500u
-/* ECU_TEST_RELAXED: the same at once when the inverter was not ready for this long.
- * One bad message is shorter. */
-#define ECU_CM200_LOST_MS             50u
 /* The CAN controller does not repeat a frame that lost the bus (automatic
  * retransmission is off), so the CAN task sends a lost command again, and only
  * this many lost commands in a row (10 ms each) are a CAN fault. */
 #define ECU_CM200_COMMAND_RESENDS     3u
 #define ECU_CM200_COMMAND_LOST_LIMIT  5u
-/* Pedal travel at rest that counts as released. Above it the pedal is rescaled
- * to 0-100 %, so a pedal that rests a little off zero neither creeps nor blocks
- * the pedal-release checks. */
-#define ECU_PEDAL_DEADBAND_PERCENT    8
-/* Brake + throttle must read bad this many 100 Hz samples in a row. */
-#define ECU_BPPC_SAMPLES              5u
-#define ECU_RTD_FAULT_RECOVER_MS      100u
-
-/* Recovery requires 250 ms of healthy 100 Hz reads. */
-#define ECU_DISCRETE_CLEAR_SAMPLES    25u
-
-/* APPS and dual-brake plausibility are evaluated at 100 Hz. Using a 90 ms
- * observed duration guarantees a response no later than 100 ms after physical
- * onset, including one scheduler-period phase uncertainty. */
-#define ECU_APPS_IMPLAUSIBILITY_LIMIT_MS 90u
-#define ECU_BSE_IMPLAUSIBILITY_LIMIT_MS  90u
-#define ECU_RTD_BRAKE_MIN_PERCENT        30.0f
-/* 1: a brake sensor mismatch is only a logged warning and either sensor at
- * ECU_RTD_BRAKE_MIN_PERCENT allows RTD. Both sensors dead is still a fault. */
-#ifndef ECU_BSE_MISMATCH_WARN_ONLY
-#define ECU_BSE_MISMATCH_WARN_ONLY       (ECU_WHEELS_UP_60S || ECU_DRIVE_60S)
-#endif
-/* 1: a pedal sensor mismatch is only a logged warning and the sensor asking for
- * less torque is always used. A sensor out of range is still a fault. */
-#ifndef ECU_APPS_MISMATCH_WARN_ONLY
-#define ECU_APPS_MISMATCH_WARN_ONLY      ECU_WHEELS_UP_60S
-#endif
 #if ECU_DRIVE_60S && ECU_APPS_MISMATCH_WARN_ONLY
 #error "The driving build must cut torque on a pedal or brake sensor mismatch"
 #endif
@@ -536,10 +460,6 @@
 #define ECU_CM200_ROLLING_COUNTER_MASK 0xF0u
 #define ECU_CM200_CONTROL_MASK         0x0Fu
 
-/* The APPS/command task runs at 100 Hz.  These limits correspond to 1000 Nm/s
- * rise and 2000 Nm/s fall; a safety fault still commands zero immediately. */
-#define ECU_TORQUE_RISE_STEP_0P1NM     100u
-#define ECU_TORQUE_FALL_STEP_0P1NM     200u
 /* Sample the pedal every 2 ms and command a change at once instead of at the
  * next 10 ms cycle. The model clamp assumes a 10 ms command period, so only the
  * builds with the measured-current limiter use this. */
@@ -549,8 +469,6 @@
 #if ECU_PEDAL_EVENTS && !ECU_MEASURED_CURRENT_LIMITER
 #error "ECU_PEDAL_EVENTS is only reviewed for the measured-current limiter"
 #endif
-#define ECU_CM200_POWER_SEQUENCE_DELAY_MS 3000u
-/* Minimum time the CM200 stays unpowered before a new power-up sequence. */
 /* Fault classes (see error_task.c):
  * - torque gate: every fault, immediately (unchanged);
  * - CM200 LV power (MTR_EN/Cascadia_ON): hard faults and CM200 latches only,
@@ -562,26 +480,9 @@
 #ifndef ECU_CM200_POWER_ON_SOFT_FAULTS
 #define ECU_CM200_POWER_ON_SOFT_FAULTS 0
 #endif
-#ifndef ECU_SDC_SOFT_FAULT_PERSIST_MS
-#if ECU_WHEELS_UP_60S
-#define ECU_SDC_SOFT_FAULT_PERSIST_MS 5000u
-#else
-#define ECU_SDC_SOFT_FAULT_PERSIST_MS 2000u
-#endif
-#endif
-#ifndef ECU_SDC_SOFT_FAULT_RECOVER_MS
-#define ECU_SDC_SOFT_FAULT_RECOVER_MS 100u
-#endif
 #ifndef ECU_SDC_ON_PEDAL_FAULTS
 #define ECU_SDC_ON_PEDAL_FAULTS 0
 #endif
-
-#ifndef ECU_CM200_MIN_OFF_MS
-#define ECU_CM200_MIN_OFF_MS 5000u
-#endif
-
-/* Diagnostic-only until measured on the assembled HV topology. */
-#define ECU_AMS_CM200_VOLTAGE_TOLERANCE_0P1V 200u
 
 /* Target WCET instrumentation. The hard threshold is below the 10 ms control
  * period so a late nonzero command is converted to zero before publication. */
@@ -595,8 +496,5 @@
 #if (ECU_TORQUE_CLAMP_HARD_BUDGET_US >= 10000u)
 #error "Torque-clamp hard WCET budget must remain below the 100 Hz period"
 #endif
-
-/* Keep the cooling pump at its safe bench command until calibration is closed. */
-#define ECU_COOLANT_PUMP_DEFAULT_PERCENT 100u
 
 #endif /* __ECU_CONFIG_H_ */

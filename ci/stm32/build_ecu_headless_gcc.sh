@@ -4,6 +4,8 @@ set -euo pipefail
 ROOT_DIR="$(pwd)"
 FW_DIR="$ROOT_DIR/ECU"
 BUILD_DIR="$ROOT_DIR/build"
+# A setting out of range, a broken rule or an old header stops the build here.
+python3 "$ROOT_DIR/Tools/settings.py" check
 ECU_BUILD_PROFILE="${ECU_BUILD_PROFILE:-0}"
 ECU_WHEELS_UP_60S=0
 if [[ "$ECU_BUILD_PROFILE" == wheels-up-60s ]]; then

@@ -33,10 +33,11 @@ See [Code organization](docs/CODE_ORGANIZATION.md) for a maintainer-oriented map
 
 | To change or check | Start in `ECU/` |
 | --- | --- |
-| Pedal reading and torque request | `app/tasks/apps_task.c`, calibration in `app/board.h` |
+| Any limit, time or calibration number | `config/settings.toml`, then `python3 Tools/settings.py` |
+| Pedal reading and torque request | `app/tasks/apps_task.c` |
 | Brake sensors | `app/tasks/bse_task.c` |
 | Ready-to-drive | `app/tasks/rtd_task.c` |
-| Torque and current limits | `logic/torque/`, build limits in `config/ecu_config.h` |
+| Torque and current limits | `logic/torque/` |
 | Faults and `Firmware_OK` | `app/tasks/error_task.c`, `logic/faults/ecu_safety.c` |
 | Inverter messages | `drivers/cm200.c`, sent from `app/tasks/canbus_task.c` |
 | What the ECU knows about the AMS | `drivers/ams_link/ams.c`, `docs/ECU_AMS_CAN_CONTRACT.md` |
