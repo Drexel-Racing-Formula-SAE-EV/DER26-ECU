@@ -778,6 +778,10 @@ def main() -> int:
         "--no-derived", action="store_true",
         help="only write the one-row-per-CAN-frame CSV"
     )
+    parser.add_argument(
+        "--plot", action="store_true",
+        help="also write *_plot.csv for PlotJuggler: time in s and one column per signal"
+    )
     args = parser.parse_args()
 
     if args.input.suffix.lower() == ".csv":
@@ -998,6 +1002,13 @@ def main() -> int:
         noise_path = output.with_suffix("").parent / f"{output.with_suffix('').name}_ams_noise.csv"
         write_noise(noise_path, records)
         derived_paths.append(noise_path)
+
+    if args.plot:
+        from plot_signals import write_plot
+        plot_path = output.with_suffix("").parent / f"{output.with_suffix('').name}_plot.csv"
+        rows, signals = write_plot(plot_path, records, decode_fields)
+        derived_paths.append(plot_path)
+        print(f"plot rows={rows} signals={signals}")
 
     print(f"decoded schema={schema} records={complete_records} trailing_bytes={trailing}")
     print(output)
