@@ -60,6 +60,9 @@ void ecu_event_log_pin(ecu_pin_t pin, const ecu_pin_burst_t *burst);
 bool ecu_event_log_next(ecu_event_row_t *out);
 void ecu_event_log_done(void);
 uint32_t ecu_event_log_lost(void);
+/* The last rows before the last reset, oldest first. Returns how many there are. */
+#define ECU_EVENTS_KEPT 16u
+uint8_t ecu_event_log_before(uint8_t i, ecu_event_row_t *out);
 /* A new file starts: repeat what is going on. */
 void ecu_event_log_repeat_active(void);
 const char *ecu_event_name(uint8_t id);

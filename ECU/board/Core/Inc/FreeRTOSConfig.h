@@ -168,6 +168,10 @@ standard names. */
 /* USER CODE BEGIN Defines */
 /* Section where parameter definitions can be added (for instance, to override default ones in FreeRTOS.h) */
 #define configRECORD_STACK_HIGH_ADDRESS          1  /* drivers/call_stack.c */
+#define INCLUDE_xTaskGetIdleTaskHandle           1
+extern void task_time_switch_out(const void *task, volatile uint32_t *top);
+#define traceTASK_SWITCHED_OUT() \
+    task_time_switch_out((const void *)pxCurrentTCB, pxCurrentTCB->pxTopOfStack)
 /* USER CODE END Defines */
 
 #endif /* FREERTOS_CONFIG_H */

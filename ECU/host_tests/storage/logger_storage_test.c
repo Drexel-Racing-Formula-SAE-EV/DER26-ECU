@@ -92,6 +92,17 @@ void ecu_crash_calls_text(const crash_calls_t *c, char *out, size_t size)
                    (unsigned long)c->address[c->count - 1u]);
 }
 
+host_can_t host_can1 = { .ESR = (3u << 24u) | (17u << 16u) };
+uint32_t SystemCoreClock = 216000000u;
+TaskHandle_t xTaskGetIdleTaskHandle(void) { return NULL; }
+UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task) { (void)task; return 77u; }
+uint8_t fpu_flags_take(const void *task) { return (task == app.apps_task) ? RUN_FPU_DIVIDE : 0u; }
+bool task_time_get(const void *task, task_time_t *out)
+{
+    /* The APPS task runs a tenth of the time. */
+    *out = (task_time_t){ .cycles = (uint32_t)(sd_sim_ms * 21600ull), .longest = 216000u };
+    return (task != NULL) && (task == app.apps_task);
+}
 static bool all_logging(void)
 {
     return g_logger.diag.active && !g_logger.file_failed && g_logger.decoded_open &&
@@ -114,6 +125,7 @@ void osDelay(uint32_t ms)
         if((sd_sim_ms / 1000u) != ((sd_sim_ms - ms) / 1000u))
         {
             ecu_data_logger_can_rx_isr(0x6C4u, true, false, 8u, noise, true, false, true);
+            if(sd_sim_ms < 9000u) can_errors_note(&app.can_errors, 1u);
             const uint8_t chip3[8] = {0x02u, 1u, 0x13u, 0x88u, 0xFFu, 0xCEu, 0x0Cu, 0x80u};
             const uint8_t cpu[8] = {0x04u, 0x21u, 0x0Cu, 0xDAu, 0x01u, 0x9Cu, 0u, (sd_sim_ms >= 6000u) ? 3u : 0u};
             ecu_data_logger_can_rx_isr(0x6C6u, true, false, 8u, chip3, true, false, true);
@@ -288,7 +300,8 @@ int main(void)
     puts("PASS a card without checksums still logs");
 
     /* Events, noise counters and the crash records of both boards. */
-    new_card(); events = with_crash = register_flip = true; run(12000u);
+    new_card(); events = true; run(6000u);  /* its last events are still in RAM */
+    new_card(); events = with_crash = register_flip = true; app.apps_task = (TaskHandle_t)&app; run(12000u);
     events = false;
     static char evt[60000], meta[4096], csv[60000];
     FIL f;
@@ -302,6 +315,8 @@ int main(void)
     (void)f_read(&f, csv, sizeof(csv) - 1u, &n); (void)f_close(&f);
     if(getenv("SHOW") != NULL) printf("%s\n%s\n", evt, meta);
     CHECK(strstr(evt, ",ECU_CRASH,7,number=7 pc=0x08034D0A,,\r\n") != NULL, "%s", evt);
+    CHECK(strstr(evt, ",IMD;value 0;start,,\r\n") != NULL && strstr(evt, ",IMD;value 0;end,,\r\n") != NULL &&
+          strstr(evt, "BEFORE_CRASH,5") != NULL, "%s", evt);
     CHECK(strstr(evt, ",AMS_CRASH,4660,number=4660 pc=0x00000000,,\r\n") != NULL, "%s", evt);
     CHECK(strstr(meta, "ECU_CRASH_CALLS number=7 count=2 last=0x00000120") != NULL, "%s", meta);
     CHECK(strstr(evt, ",AMS_CRASH_CALLS,4660,number=4660 count=3 last=0x08030000,,\r\n") != NULL, "%s", evt);
@@ -327,7 +342,26 @@ int main(void)
     CHECK(strstr(meta, "brownout_level=level 3 (2.7 V)") != NULL, "%s", meta);
     CHECK(strstr(evt, ",AMS_HARD_FAULT,") != NULL && strstr(evt, ",AMS_TEMPERATURE,") != NULL, "%s", evt);
     /* Totals of the noise frames in the last row: 11 frames. */
-    CHECK(strstr(csv, ",11,22,55,2805,0,22,44,77,") != NULL, "%s", csv + strlen(csv) - 300);
+    CHECK(strstr(csv, ",11,22,55,2805,0,22,44,77,") != NULL, "%u bytes %s", n, csv + strlen(csv) - 700);
+    /* The ECU's own processor time and CAN errors, in the raw log. */
+    static uint8_t raw[400000];
+    CHECK(f_open(&f, "CAN000.BIN", FA_READ) == FR_OK, "%s", "CAN");
+    (void)f_read(&f, raw, sizeof(raw), &n); (void)f_close(&f);
+    unsigned task_rows = 0u, error_rows = 0u, stuff = 0u, wrong = 0u;
+    for(size_t at = 32u; (at + sizeof(logger_raw_record_t)) <= n; at += sizeof(logger_raw_record_t))
+    {
+        logger_raw_record_t rec;
+        memcpy(&rec, &raw[at], sizeof(rec));
+        const unsigned cpu = ((unsigned)rec.data[2] << 8u) | rec.data[3];
+        if((rec.id == 0x6F2u) && (rec.data[0] == 0u) && (++task_rows > 1u) &&
+           ((rec.data[1] != 2u) || (cpu < 98u) || (cpu > 102u) || (rec.data[5] != 100u))) wrong++;
+        if(rec.id != 0x6F3u) continue;
+        error_rows++;
+        stuff += rec.data[1];
+        if((rec.data[6] != 17u) || (rec.data[7] != 3u) || (rec.data[5] != 0u)) wrong++;
+    }
+    CHECK(task_rows >= 6u && error_rows >= 9u && stuff >= 8u && stuff <= app.can_errors.stuff && wrong == 0u,
+          "%u %u %u %u", task_rows, error_rows, stuff, wrong);
     puts("PASS events, AMS noise counters and both boards' crash records are in the files");
 
     if(failures != 0u) { printf("%u failures\n", failures); return 1; }

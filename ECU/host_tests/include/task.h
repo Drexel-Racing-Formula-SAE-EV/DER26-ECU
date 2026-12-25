@@ -8,6 +8,8 @@ TaskHandle_t xTaskCreateStatic(void (*task_fn)(void *), const char *name,
                               uint32_t stack_depth, void *arg,
                               UBaseType_t priority, StackType_t *stack,
                               StaticTask_t *tcb);
+UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task);
+TaskHandle_t xTaskGetIdleTaskHandle(void);
 #define taskENTER_CRITICAL() do { } while(0)
 #define taskEXIT_CRITICAL() do { } while(0)
 #endif

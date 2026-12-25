@@ -324,7 +324,7 @@ static void test_canbus_contract(void)
     canbus_device_init(&bus, &hcan, &header);
     EXPECT_TRUE(bus.started);
     EXPECT_TRUE(bus.filters_configured);
-    EXPECT_EQ_U32(host_hal.can_filter_count, 8u);
+    EXPECT_EQ_U32(host_hal.can_filter_count, 9u);
     EXPECT_EQ_U32(host_hal.can_start_calls, 1u);
     EXPECT_EQ_U32(header.IDE, CAN_ID_STD);
     EXPECT_EQ_U32(header.RTR, CAN_RTR_DATA);
@@ -350,6 +350,17 @@ static void test_canbus_contract(void)
                 EXPECT_TRUE(((id >= 0x680u) && (id <= 0x68Cu)) ||
                             ((id >= 0x0A0u) && (id <= 0x0B1u)));
             }
+        }
+        else if(i == 8u)
+        {
+            /* 0x0A8 and 0x0AD: FIFO1, for the raw log. */
+            EXPECT_EQ_U32(f->FilterMode, CAN_FILTERMODE_IDLIST);
+            EXPECT_EQ_U32(f->FilterScale, CAN_FILTERSCALE_16BIT);
+            EXPECT_EQ_U32(f->FilterFIFOAssignment, CAN_RX_FIFO1);
+            EXPECT_EQ_U32(f->FilterIdHigh, 0x0A8u << 5u);
+            EXPECT_EQ_U32(f->FilterIdLow, 0x0ADu << 5u);
+            EXPECT_EQ_U32(f->FilterMaskIdHigh, 0x0A8u << 5u);
+            EXPECT_EQ_U32(f->FilterMaskIdLow, 0x0ADu << 5u);
         }
         else
         {
@@ -582,7 +593,7 @@ static void test_can_tx_error_ownership_contract(void)
     EXPECT_TRUE(canbus_restart(&bus));
     EXPECT_TRUE(bus.started);
     EXPECT_EQ_U32(host_hal.can_init_calls, 2u);
-    EXPECT_EQ_U32(host_hal.can_filter_count, 8u);
+    EXPECT_EQ_U32(host_hal.can_filter_count, 9u);
     EXPECT_EQ_U32(bus.tx_pending_mailbox_mask, 0u);
     EXPECT_FALSE(bus.tx_outcome_uncertain_latched);
     EXPECT_EQ_I32(canbus_transmit_ready_tracked(&bus, &p, NULL), HAL_OK);

@@ -18,6 +18,9 @@
 #include "app/logging/ecu_crash.h"
 #include "app/logging/ecu_event_log.h"
 #include "drivers/chip_supply.h"
+#include "drivers/fpu_flags.h"
+#include "drivers/task_time.h"
+#include "task.h"
 #include "app/logging/ecu_reg_table.h"
 #include "app/update/ecu_ams_link.h"
 #include "app/update/ecu_dfu.h"
@@ -561,6 +564,16 @@ static bool open_session(const app_data_t *app)
         crash_calls_t calls;
         (void)ecu_crash_last_calls(&calls);
         crash_locked(false, &crash, &calls);
+        ecu_event_row_t row;
+        for(uint8_t i = 0u; i < ecu_event_log_before(i, &row); i++)
+        {
+            char detail[64];
+            char text[128];
+            ecu_event_detail(&row, detail, sizeof(detail));
+            (void)snprintf(text, sizeof(text), "%s;value %ld;%s", ecu_event_name(row.id),
+                           (long)row.value, detail);
+            event_locked("BEFORE_CRASH", row.ms, text);
+        }
     }
     ecu_event_log_repeat_active();
     g_logger.last_reported_ams_relaxed = -1;
@@ -984,6 +997,68 @@ static void handle_request(const app_data_t *app)
     }
 }
 
+/* The ECU's own numbers, in the same form as the AMS sends its own in 0x6C8 and 0x6C9.
+ * These two IDs are only in the raw log, never on the bus. */
+#define ECU_TASK_LOG_ID       0x6F2u
+#define ECU_CAN_ERRORS_LOG_ID 0x6F3u
+#define ECU_TASK_PERIOD_MS    100u
+#define ECU_CAN_ERRORS_PERIOD_MS 1000u
+
+static void to_ring(uint32_t id, const uint8_t payload[8])
+{
+    taskENTER_CRITICAL();   /* the CAN interrupt writes the ring too */
+    ecu_data_logger_can_rx_isr(id, true, false, 8u, payload, false, false, false);
+    taskEXIT_CRITICAL();
+}
+
+static void run_stats_to_ring(const app_data_t *app, uint32_t now)
+{
+    /* Tools/logs/decode_can_log.py has the same order. */
+    const TaskHandle_t handle[] = {
+        app->apps_task, app->bse_task, app->bppc_task, app->rtd_task, app->canbus_task, app->error_task,
+        app->cool_task, app->acc_task, app->dashboard_task, app->logger_task, app->cli_task,
+        xTaskGetIdleTaskHandle() };
+    enum { TASKS = sizeof(handle) / sizeof(handle[0]) };
+    static uint32_t cycles[TASKS], read_ms[TASKS];
+    static uint32_t task_ms, errors_ms;
+    static uint8_t number, sequence;
+    static can_errors_t sent;
+    uint8_t payload[8];
+
+    if((uint32_t)(now - errors_ms) >= ECU_CAN_ERRORS_PERIOD_MS)
+    {
+        errors_ms = now;
+        const uint32_t esr = CAN1->ESR;
+        const can_errors_t errors = app->can_errors;
+        can_errors_encode(&errors, &sent, (uint8_t)((esr & CAN_ESR_TEC) >> CAN_ESR_TEC_Pos),
+                          (uint8_t)((esr & CAN_ESR_REC) >> CAN_ESR_REC_Pos), sequence++, payload);
+        sent = errors;
+        to_ring(ECU_CAN_ERRORS_LOG_ID, payload);
+    }
+    if((uint32_t)(now - task_ms) < ECU_TASK_PERIOD_MS) return;
+    task_ms = now;
+    const TaskHandle_t task = handle[number];
+    task_time_t time;
+    if(task_time_get(task, &time))
+    {
+        const uint32_t cycles_per_ms = SystemCoreClock / 1000u;
+        const uint64_t window = (uint64_t)(now - read_ms[number]) * cycles_per_ms;
+        const uint64_t load = (window != 0u) ?
+            (((uint64_t)(uint32_t)(time.cycles - cycles[number]) * 1000u) / window) : 0u;
+        const uint32_t longest = time.longest / (cycles_per_ms / 100u);
+        const run_task_t t = {
+            .task = number, .fpu = fpu_flags_take(task),
+            .cpu_permille = (uint16_t)((load > 1000u) ? 1000u : load),
+            .longest_10us = (uint16_t)((longest > UINT16_MAX) ? UINT16_MAX : longest),
+            .stack_free = (uint16_t)uxTaskGetStackHighWaterMark(task) };
+        run_stats_task_encode(&t, payload);
+        cycles[number] = time.cycles;
+        read_ms[number] = now;
+        to_ring(ECU_TASK_LOG_ID, payload);
+    }
+    number = (uint8_t)((number + 1u) % TASKS);
+}
+
 static void logger_task_fn(void *arg)
 {
     app_data_t *app = (app_data_t *)arg;
@@ -1008,6 +1083,7 @@ static void logger_task_fn(void *arg)
         if(g_logger.diag.active && g_logger.diag.files_open &&
            sdcard_service_lock(250u))
         {
+            run_stats_to_ring(app, now);
             flush_raw_locked();
             if((g_logger.last_decoded_tick == 0u) ||
                ((uint32_t)(now - g_logger.last_decoded_tick) >=

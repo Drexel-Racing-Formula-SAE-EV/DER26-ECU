@@ -22,6 +22,7 @@
 #include "config/ecu_config.h"
 #include "drivers/storage/rtc.h"
 #include "logic/faults/ecu_safety.h"
+#include "logic/faults/run_stats.h"
 #include "logic/torque/ecu_current_residual_monitor.h"
 #include "logic/torque/ecu_pack_current_model.h"
 #include "logic/torque/ecu_torque_clamp.h"
@@ -173,6 +174,7 @@ typedef struct {
 	volatile bool task_heartbeat_fault;
 	volatile bool rtd_trip_pulse_requested;
 	volatile uint32_t can_error_code;
+	can_errors_t can_errors;	/* by type, written by the CAN interrupt, for the log */
 	volatile uint32_t can_rx_overrun_count;
 	volatile uint32_t can_soft_error_count; /* LEC/EWG/ALST/TERR: counted, not faulted */
 	volatile uint32_t cli_uart_error_count;  /* UART errors; IT RX re-armed after blocking ones */

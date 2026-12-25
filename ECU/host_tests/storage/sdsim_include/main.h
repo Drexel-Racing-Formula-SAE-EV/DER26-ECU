@@ -21,4 +21,14 @@ HAL_StatusTypeDef HAL_SPI_TransmitReceive(SPI_HandleTypeDef *hspi, uint8_t *tx,
                                           uint8_t *rx, uint16_t size, uint32_t timeout);
 HAL_StatusTypeDef HAL_SPI_Transmit(SPI_HandleTypeDef *hspi, uint8_t *tx,
                                    uint16_t size, uint32_t timeout);
+/* For the CAN error counters and the processor time in the log. */
+typedef struct { uint32_t ESR; } host_can_t;
+extern host_can_t host_can1;
+#undef CAN1
+#define CAN1 (&host_can1)
+#define CAN_ESR_TEC_Pos 16u
+#define CAN_ESR_TEC 0x00FF0000u
+#define CAN_ESR_REC_Pos 24u
+#define CAN_ESR_REC 0xFF000000u
+extern uint32_t SystemCoreClock;
 #endif
