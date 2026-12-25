@@ -130,7 +130,7 @@ AMS_COMPAT_CFLAGS := \
 	-I$(AMS_ROOT)/board/Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM7/r0p1
 LEGACY_AMS_GATE_FLAG := -DAMS_POWER_AUTHORITY_REQUIRED_FOR_TORQUE=0
 
-.PHONY: help clean unit test drivers board-integration prevehicle-sil prevehicle-ci sdcard-service calibration-artifact cross-stress stress-system stress stress-long torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential power-consumer power-integration power-golden power-source-compat system-sil asan ubsan analyze clang-analyze profile-gates static-allocation-gate residual-authority-gate current-model-evidence-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate ci clang-ci make-build-dir list
+.PHONY: can-messages-test help clean unit test drivers board-integration prevehicle-sil prevehicle-ci sdcard-service calibration-artifact cross-stress stress-system stress stress-long torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential power-consumer power-integration power-golden power-source-compat system-sil asan ubsan analyze clang-analyze profile-gates static-allocation-gate residual-authority-gate current-model-evidence-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate ci clang-ci make-build-dir list
 
 help:
 	@echo "Targets:"
@@ -233,6 +233,11 @@ can-fuzz-test: make-build-dir
 		-I$(RTOS_ROOT)/CMSIS_RTOS_V2 -I$(RTOS_ROOT)/portable/GCC/ARM_CM7/r0p1 -include unit/can_fuzz_host.h \
 		$(CAN_FUZZ_SRC) -Wl,--gc-sections -o $(BUILD_DIR)/can_fuzz_test $(LDLIBS)
 	ASAN_OPTIONS=detect_leaks=0 $(BUILD_DIR)/can_fuzz_test 1 $(CAN_FUZZ_SECONDS)
+
+# can/messages.toml against the receiver of the ECU
+can-messages-test: make-build-dir
+	$(CC) $(CFLAGS_COMMON) -O2 unit/can_messages_test.c $(CORE_SRC) -o $(BUILD_DIR)/can_messages_test $(LDLIBS)
+	$(BUILD_DIR)/can_messages_test
 
 # Timeline, late cycles and mutex waits, and the tools that show them.
 rtos-log-test: make-build-dir
@@ -656,7 +661,7 @@ static-allocation-gate:
 		(echo "ERROR: FreeRTOS dynamic allocation remains enabled"; exit 1)
 	@echo "PASS ECU application RTOS objects are statically allocated"
 
-ci: can-fuzz-test torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test rtos-log-test pin-log-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test analyze
+ci: can-messages-test can-fuzz-test torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test rtos-log-test pin-log-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test analyze
 
 clang-ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test rtos-log-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test clang-analyze
 

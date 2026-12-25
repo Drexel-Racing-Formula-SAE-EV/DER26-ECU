@@ -1,5 +1,8 @@
 # DER26 ECU ↔ AMS CAN Contract — V4
 
+Bytes, units and scaling of 0x680 to 0x68C are in `can/MESSAGES.md`, written from `can/messages.toml`
+like the DBC file `can/ams_ecu.dbc`. This page has the rules for using them.
+
 Current ECU source: v2.10.7. The interface remains the DER26-CAN-V4 contract; verify the paired AMS build advertises the matching protocol before vehicle testing.
 
 DER26-CAN-V4 separates battery authority from observational telemetry. The ECU
