@@ -108,8 +108,6 @@ bool ecu_can_enable_interrupts(void)
 
 void app_create()
 {
-	app.reset_cause = RCC->CSR;
-	__HAL_RCC_CLEAR_RESET_FLAGS();
 	ecu_force_safe_outputs();
 	ecu_crash_start(app.reset_cause, crash_flash());
 	app.throttle = 0;

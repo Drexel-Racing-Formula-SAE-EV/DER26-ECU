@@ -94,6 +94,9 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
+  /* First: the bootloader counts a crash only when the power-up flags are gone. */
+  app.reset_cause = RCC->CSR;
+  __HAL_RCC_CLEAR_RESET_FLAGS();
   /* No peripheral DMA runs in normal operation. The USB update relay does use
    * DMA and turns the D-cache off first (dfu/ecu_ams_flash.c). */
   SCB_EnableICache();
