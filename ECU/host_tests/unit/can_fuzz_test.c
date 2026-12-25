@@ -121,7 +121,7 @@ int main(int argc, char **argv)
     canbus->hcan = &hcan;
     ecu_event_log_init();
     g_logger.capture_active = true;
-    g_logger.capture_raw_enabled = true;
+    wanted.raw_enabled = true;
     const clock_t start = clock();
     uint32_t rows = 0u, crashes = 0u;
     while((frames < 1000000ul) || (((double)(clock() - start) / CLOCKS_PER_SEC) < seconds))
@@ -135,7 +135,7 @@ int main(int argc, char **argv)
             (void)ecu_ams_fw_text(text, sizeof(text), NULL);
         }
         CHECK(ring_used() < LOGGER_RAW_RING_CAPACITY);
-        g_logger.ring.tail = (rnd(2u) != 0u) ? g_logger.ring.head : g_logger.ring.tail;
+        g_logger.raw_tail = (rnd(2u) != 0u) ? raw_ring.head : g_logger.raw_tail;
         ecu_event_log_sample(&app, rnd(16u), tick);
         ecu_event_row_t row;
         while(ecu_event_log_next(&row))
@@ -149,7 +149,7 @@ int main(int argc, char **argv)
         }
         crash_record_t crash;
         crash_calls_t calls;
-        crashes += ecu_event_log_ams_crash(&crash, &calls) ? 1u : 0u;
+        crashes = ecu_event_log_ams_crash(&crash, &calls);
         for(uint8_t page = 0u; page < 8u; page++) (void)ecu_event_log_supply(page, tick);
         (void)ecu_ams_register_name(ecu_event_log_ams_register());
     }

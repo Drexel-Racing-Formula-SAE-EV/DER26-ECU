@@ -346,5 +346,9 @@
   "app/logging/ecu_rtos_log.c": {
     "status": "host-executed",
     "target": "logger-storage-test"
+  },
+  "app/logging/log_feed.c": {
+    "status": "host-executed",
+    "target": "logger-storage-test"
   }
 }

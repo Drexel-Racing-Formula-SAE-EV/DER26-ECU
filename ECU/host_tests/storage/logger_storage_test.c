@@ -12,6 +12,9 @@
 
 #include "storage/sd_card_sim.h"
 #include "../../app/logging/ecu_data_logger.c"
+#include "app/logging/ecu_rtos_log.h"
+#include "drivers/fpu_flags.h"
+#include "drivers/task_time.h"
 
 app_data_t app;
 SPI_HandleTypeDef hspi6;
@@ -33,7 +36,8 @@ static uint8_t image[IMAGE_BLOCKS][512];
 static jmp_buf stop;
 static uint32_t end_ms, pull_ms, plug_ms;
 static uint32_t good_ms, longest_gap_ms;
-static bool events;
+static bool events, commands;
+static bool at_ms(uint32_t ms) { return (sd_sim_ms >= ms) && (sd_sim_ms < (ms + 20u)); }
 
 void ecu_dfu_image_text(char *out, size_t size) { (void)snprintf(out, size, "ecu"); }
 bool ecu_ams_fw_text(char *out, size_t size, uint32_t *crc)
@@ -114,6 +118,15 @@ void osDelay(uint32_t ms)
     const uint8_t data[8] = {1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u};
     sd_sim_ms += ms;
     ecu_data_logger_can_rx_isr(0x100u, true, false, 8u, data, true, false, true);
+    if(commands)
+    {
+        /* What the command line asks for, one after the other. */
+        if(at_ms(3000u)) ecu_data_logger_mark(77u);
+        if(at_ms(4000u)) (void)ecu_data_logger_request_stop();
+        if(at_ms(5000u)) { wanted.sd_command = LOGGER_SD_SOAK; wanted.sd_number = 3u; wanted.sd_count++; }
+        if(at_ms(7000u)) (void)ecu_data_logger_request_new_session();
+        if(at_ms(8000u)) ecu_data_logger_set_raw(false);
+    }
     if(events)
     {
         /* Two AMS frames as the AMS sends them, and an IMD fault for 400 ms. */
@@ -347,6 +360,24 @@ int main(void)
     CHECK(all_logging() && !sd_sim.crc_on && (longest_gap_ms < 100u), "gap %u ms",
           (unsigned)longest_gap_ms);
     puts("PASS a card without checksums still logs");
+
+    /* The logger also does the card commands of the command line. */
+    commands = true;
+    new_card(); run(9000u);
+    commands = false;
+    CHECK(g_logger.sd_seen == wanted.sd_count && g_logger.sd_result == FR_OK && g_logger.sd_passed == 3u &&
+          g_logger.sd_diag.write_pass == 3u && g_logger.sd_diag.mounted, "%u passed", (unsigned)g_logger.sd_passed);
+    CHECK(g_logger.diag.active && g_logger.diag.session_index == 1u && !g_logger.file_failed, "%u",
+          (unsigned)g_logger.diag.session_index);
+    CHECK(g_logger.raw_tail == raw_ring.head && raw_ring.dropped == 0u, "%u", (unsigned)raw_ring.dropped);
+    CHECK(sdcard_service_card_init() == FR_OK && sdcard_service_mount() == FR_OK, "%s", "mount");
+    static char rows[20000];
+    FIL sheet;
+    UINT got_rows = 0u;
+    CHECK(f_open(&sheet, "EVT000.CSV", FA_READ) == FR_OK && f_read(&sheet, rows, sizeof(rows) - 1u, &got_rows) == FR_OK &&
+          f_close(&sheet) == FR_OK, "%s", "EVT000");
+    CHECK(strstr(rows, ",MARK,77,operator_marker,") != NULL && strstr(rows, ",STOP,0,") != NULL, "%s", rows);
+    puts("PASS mark, stop, card test, new session and raw off, asked for by the command line");
 
     /* Events, noise counters and the crash records of both boards. */
     new_card(); events = true; run(6000u);  /* its last events are still in RAM */

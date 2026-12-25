@@ -87,6 +87,6 @@ const char *ecu_ams_register_name(uint8_t number);
 /* -1: the AMS does not send 0x6C3. */
 int32_t ecu_event_log_blockers(uint32_t now_ms);
 int32_t ecu_event_log_limit_reason(uint32_t now_ms);
-/* The AMS's last crash, once per record. */
-bool ecu_event_log_ams_crash(crash_record_t *out, crash_calls_t *calls);
+/* The AMS's last crash. Returns how many there were since the start. */
+uint32_t ecu_event_log_ams_crash(crash_record_t *out, crash_calls_t *calls);
 #endif

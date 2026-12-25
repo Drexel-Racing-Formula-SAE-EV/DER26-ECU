@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include "FreeRTOS.h"
 #include "task.h"
+#include "logic/faults/run_stats.h"
 
 typedef struct
 {
@@ -46,6 +47,10 @@ void ecu_data_logger_can_rx_isr(uint32_t id,
                                 bool known_cm200,
                                 bool parsed);
 void ecu_data_logger_get_diag(ecu_data_logger_diag_t *out);
+/* For log_feed.c. */
+rtos_queue_t ecu_data_logger_raw_queue(void);
+uint32_t ecu_data_logger_timelines_saved(void);
+bool ecu_data_logger_recording(void);
 bool ecu_data_logger_request_start(void);
 bool ecu_data_logger_request_stop(void);
 bool ecu_data_logger_request_flush(void);

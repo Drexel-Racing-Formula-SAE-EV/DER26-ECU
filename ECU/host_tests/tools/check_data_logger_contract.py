@@ -8,6 +8,8 @@ import sys
 
 root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "ECU").resolve()
 logger = (root / "app/logging/ecu_data_logger.c").read_text()
+feed = (root / "app/logging/log_feed.c").read_text()
+feed_h = (root / "app/logging/log_feed.h").read_text()
 logger_h = (root / "app/logging/ecu_data_logger.h").read_text()
 app_h = (root / "app/app.h").read_text()
 app_c = (root / "app/app.c").read_text()
@@ -52,11 +54,11 @@ require(logger, "xTaskCreateStatic(logger_task_fn", "logger task must use static
 require(app_c, "app.logger_task = ecu_data_logger_task_start(&app);", "application must create logger task")
 require(logger, "LOGGER_RAW_RING_CAPACITY 512u", "raw ISR ring capacity must remain explicit")
 require(logger, "_Static_assert(sizeof(logger_raw_record_t) == 24u", "raw record ABI must remain guarded")
-require(logger, "_Static_assert(sizeof(decoded_snapshot_t) <= 256u",
+require(feed_h, "_Static_assert(sizeof(decoded_snapshot_t) <= 256u",
         "decoded logger snapshot must retain a bounded critical-copy size")
-if "s->ams = app->board.ams" in logger or "s->cm200 = app->board.cm200" in logger:
+if "s->ams = app->board.ams" in feed or "s->cm200 = app->board.cm200" in feed:
     errors.append("logger must not copy complete AMS/CM200 protocol objects while interrupts are masked")
-snapshot_body = function_body(logger, "static void capture_snapshot")
+snapshot_body = function_body(feed, "static void capture_snapshot")
 if snapshot_body:
     memset_pos = snapshot_body.find("memset(s, 0, sizeof(*s));")
     critical_pos = snapshot_body.find("taskENTER_CRITICAL();")
@@ -66,12 +68,14 @@ else:
     errors.append("cannot locate decoded snapshot capture function")
 require(logger, "LOGGER_SYNC_PERIOD_MS 1000u", "periodic file sync contract missing")
 require(logger, "FA_CREATE_NEW | FA_WRITE", "session files must never silently overwrite prior logs")
-require(logger, "g_logger.ring.dropped++", "ISR overflow must be counted")
-require(logger, "if(next == g_logger.ring.tail)", "ISR ring must drop on full rather than block")
+require(logger, "raw_ring.dropped++", "ISR overflow must be counted")
+require(logger, "if(next == g_logger.raw_tail)", "ISR ring must drop on full rather than block")
 require(logger, "g_logger.capture_active = false;", "stop path must disable the ISR producer before closing")
 require(logger, "flush_raw_locked();\n    event_locked(\"STOP\"", "stop path must drain raw records before closing")
 require(logger, "sdcard_service_lock", "logger filesystem access must use SD service ownership")
 require(sd, "xSemaphoreCreateRecursiveMutexStatic", "FatFs ownership must use a static recursive mutex")
+if re.search(r"sdcard_service_(card_init|mount|unmount|write_read_test|soak|get)\(|f_(open|write|read|mount)\(", cli):
+    errors.append("only the logger task may touch the SD card: the CLI must use ecu_data_logger_sd()")
 require(cli, "stop the data logger before SD tests or unmount", "CLI must prevent logger/filesystem collisions")
 require(canbus, "0x680u", "CAN range filter for AMS logger frames missing")
 require(canbus, "0x780u", "CAN range filter mask for 0x680-0x6FF missing")
@@ -118,7 +122,7 @@ require(logger, "last_good_tick", "the time of the last good write must be kept 
 m = re.search(r"#define\s+_FS_LOCK\s+(\d+)", ffconf)
 if (m is None) or (int(m.group(1)) < 4):
     errors.append("FatFs _FS_LOCK must be >=4 for the four-file logger session")
-require(logger, "requeue_request_if_none", "logger retries must not overwrite newer operator requests")
+require(logger, r"= g_logger\.retry;.*?if\(count != g_logger\.request_seen\)\s*\{[^}]*request = wanted\.request;", "logger retries must not overwrite newer operator requests", regex=True)
 
 if errors:
     print("ERROR ECU data-logger static contract gate")
