@@ -279,6 +279,7 @@ int get_faults(int argc, char *argv[])
 int crash(int argc, char *argv[])
 {
 	crash_record_t record;
+	crash_calls_t calls;
 	uint32_t shown = 0u;
 	bool is_new;
 	(void)argc;
@@ -287,6 +288,11 @@ int crash(int argc, char *argv[])
 	{
 		ecu_crash_text(&record, outline, CLI_LINESZ);
 		cli_printline(cli, outline);
+		if(crash_calls_read(crash_flash(), record.sequence, &calls))
+		{
+			ecu_crash_calls_text(&calls, outline, CLI_LINESZ);
+			cli_printline(cli, outline);
+		}
 		shown++;
 	}
 	/* A build without the bootloader keeps only the last one, until power-off. */
@@ -294,6 +300,11 @@ int crash(int argc, char *argv[])
 	{
 		ecu_crash_text(&record, outline, CLI_LINESZ);
 		cli_printline(cli, outline);
+		if(ecu_crash_last_calls(&calls))
+		{
+			ecu_crash_calls_text(&calls, outline, CLI_LINESZ);
+			cli_printline(cli, outline);
+		}
 		shown++;
 	}
 	if(shown == 0u) cli_printline(cli, "no crash saved");

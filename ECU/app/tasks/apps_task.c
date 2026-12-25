@@ -273,6 +273,7 @@ void apps_task_fn(void *arg)
             pedal_release_needed = (data->throttle >= BPPC_APPS_L_THRESH) || data->pedal_unproven;
         }
         const bool torque_allowed = torque_ok && !pedal_release_needed;
+        data->lift_pedal = torque_ok && pedal_release_needed;
         canbus_tx_request_t tx_request;
         memset(&tx_request, 0, sizeof(tx_request));
         tx_request.packet.id = CM_CANBUS_ID;

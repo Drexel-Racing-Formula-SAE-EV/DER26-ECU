@@ -167,6 +167,7 @@ standard names. */
 
 /* USER CODE BEGIN Defines */
 /* Section where parameter definitions can be added (for instance, to override default ones in FreeRTOS.h) */
+#define configRECORD_STACK_HIGH_ADDRESS          1  /* drivers/call_stack.c */
 /* USER CODE END Defines */
 
 #endif /* FREERTOS_CONFIG_H */

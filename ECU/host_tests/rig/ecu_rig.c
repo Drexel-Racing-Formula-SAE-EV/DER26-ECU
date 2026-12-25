@@ -137,6 +137,7 @@ void ecu_data_logger_get_diag(ecu_data_logger_diag_t *out) { memset(out, 0, size
 void ecu_pin_log_poll(uint32_t now) { (void)now; } void chip_supply_sample(void) { } chip_supply_t chip_supply_get(void) { return (chip_supply_t){ .valid = true, .supply_mv = 3300u }; }
 bool ecu_data_logger_card_ok(uint32_t now) { (void)now; return true; }
 void ecu_crash_alive(uint32_t stuck, bool startup, uint32_t now) { (void)stuck; (void)startup; (void)now; }
+bool ecu_crash_last_calls(crash_calls_t *out) { memset(out, 0, sizeof *out); return false; }
 bool ecu_crash_last(crash_record_t *out, bool *is_new) { memset(out, 0, sizeof *out); *is_new = false; return false; }
 void ecu_data_logger_can_tx(uint32_t a, const uint8_t *b, bool c) { (void)a; (void)b; (void)c; }
 
@@ -398,6 +399,7 @@ static void explore_driver(uint32_t t)
 static void explore_rules(void)
 { static uint32_t press, both_off, cool; if(!press) press = both_off = cool = T; const bool on = cm.cmd != 0 && cm.last_ms == T;
   if(G.rest + G.noise + throttle_pct > 7) press = T; if(!(throttle_pct > 32 && brake_pct > 30)) both_off = T; if(amps < ECU_CHAR_CURRENT_LIMIT_A + 12) cool = T;
+  rule("NO_TORQUE_LIFT_PEDAL while there is torque", app.lift_pedal && on);
   rule("torque with the pedal released for 0.3 s", on && cm.cmd > 100 && T - press > 300u);
   rule("torque with brake and throttle for 0.4 s", on && T - both_off > 400u);
   rule("torque after 0.9 s at 12 A over the limit", on && T - cool > 900u);
@@ -453,6 +455,7 @@ int RIG_MAIN(int argc, char **argv)
   }
   const char *end = torque >= .9 * before ? "recovers" : app.char_limiter.fault_latched || app.cm200_runtime_fault_latched || app.board.canbus.tx_outcome_uncertain_latched ? "NEEDS ECU RESET" : rtd_lost ? "needs RTD again" : (throttle_pct > 5 ? "lift pedal, then drives" : "REDUCED TORQUE");
   if(rnd) return bad_rules != 0;
+  if(!strncmp(end, "lift", 4) && strncmp(s->name, "inverter noise", 14)) rule("nothing says that the pedal must be lifted", !app.lift_pedal && app.rtd_mode == RTD_ENABLED && cm.cmd == 0 && !app.ams_fault && !app.apps_fault && !app.bse_fault && !app.bppc_fault && !app.cm200_fault && app.cm200_ready && throttle_pct > 5);
   /* 30 Nm, or at high speed half of the power that the current limit allows. */
   const bool full_drive = cm.cmd > 300 || cm.cmd * .1 * rpm * .10472 / bus_v > .5 * ECU_CHAR_CURRENT_LIMIT_A;
   if(xp) { const bool lat = app.char_limiter.fault_latched || app.cm200_runtime_fault_latched || app.board.canbus.tx_outcome_uncertain_latched;

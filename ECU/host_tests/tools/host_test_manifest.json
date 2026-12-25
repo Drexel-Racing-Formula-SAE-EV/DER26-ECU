@@ -199,6 +199,11 @@
     "status": "host-executed",
     "target": "drivers/board-integration/cross-stress"
   },
+  "drivers/call_stack.c": {
+    "status": "target-build",
+    "target": "STM32 build",
+    "rationale": "Reads the stacks of the tasks; checked on the image in the ARM emulator."
+  },
   "drivers/chip_supply.c": {
     "status": "host-executed",
     "target": "logger-storage-test"

@@ -61,4 +61,7 @@ void ecu_crash_stop(ecu_crash_reason_t reason, const char *task);
 bool ecu_crash_last(crash_record_t *out, bool *is_new);
 /* One line without commas. */
 void ecu_crash_text(const crash_record_t *record, char *out, size_t size);
+/* The calls that led to the last crash (drivers/call_stack.h). False: none known. */
+bool ecu_crash_last_calls(crash_calls_t *out);
+void ecu_crash_calls_text(const crash_calls_t *calls, char *out, size_t size);
 #endif

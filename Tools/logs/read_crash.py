@@ -46,6 +46,29 @@ def from_text(text: str, where: str) -> dict | None:
                     "task": fields.get("task", "-"), "where": where}
 
 
+def calls_from_text(text: str, board: str) -> tuple | None:
+    """The line ecu_crash_calls_text() writes. The key is the low byte of the number."""
+    fields = dict(part.split("=", 1) for part in text.split() if "=" in part)
+    try:
+        return (board, int(fields["number"]) & 0xFF), [int(a, 0) for a in fields["calls"].split("/")]
+    except (KeyError, ValueError):
+        return None
+
+
+def calls_from_can(raw: bytes) -> dict:
+    found = {}
+    for _, _, can_id, dlc, _, data in iter_records(raw):
+        if can_id not in (0x6C5, 0x6F1) or dlc != 8 or not 7 <= data[0] & 0x0F <= 13:
+            continue
+        calls = found.setdefault(("AMS" if can_id == 0x6C5 else "ECU", data[1]), [0] * 14)
+        for i in range(2):
+            place = int.from_bytes(data[2 + 3 * i:5 + 3 * i], "big")
+            # Bit 23: code in the fast RAM at 0, else in the flash.
+            address = (place & 0x7FFFFF) | (0 if place & 0x800000 else 0x08000000)
+            calls[2 * ((data[0] & 0x0F) - 7) + i] = address if place else 0
+    return {key: [a for a in calls if a] for key, calls in found.items()}
+
+
 def from_can(raw: bytes, where: str) -> list[dict]:
     found, parts = [], {}
     for ts, _, can_id, dlc, _, data in iter_records(raw):
@@ -66,7 +89,7 @@ def from_can(raw: bytes, where: str) -> list[dict]:
 
 
 def read_folder(folder: Path) -> list[dict]:
-    found = []
+    found, calls = [], {}
     files = {path.name.upper(): path for path in folder.iterdir() if path.is_file()}
     for name, path in sorted(files.items()):
         if name.startswith("EVT") and name.endswith(".CSV"):
@@ -74,20 +97,27 @@ def read_folder(folder: Path) -> list[dict]:
                 for row in csv.DictReader(stream):
                     if row.get("event") in ("ECU_CRASH", "AMS_CRASH"):
                         found.append(from_text(row.get("detail") or "", f"{name} at {row['ms']} ms"))
+                    elif row.get("event") in ("ECU_CRASH_CALLS", "AMS_CRASH_CALLS"):
+                        calls.update(filter(None, [calls_from_text(row.get("detail") or "", row["event"][:3])]))
         elif name.startswith("META") and name.endswith(".TXT"):
             for line in path.read_text(errors="replace").splitlines():
                 if line.startswith(("ECU_CRASH ", "AMS_CRASH ")):
                     found.append(from_text(line.split(" ", 1)[1], name))
+                elif line.startswith(("ECU_CRASH_CALLS ", "AMS_CRASH_CALLS ")):
+                    calls.update(filter(None, [calls_from_text(line.split(" ", 1)[1], line[:3])]))
         elif name.startswith("CAN") and name.endswith(".BIN"):
             raw = path.read_bytes()
             if len(raw) >= HEADER_SIZE and raw[:7] == b"DERCAN1":
                 found.extend(from_can(raw, name))
+                for key, value in calls_from_can(raw).items():
+                    calls.setdefault(key, value)
     # The same record comes from several files, and the AMS sends its last one after
     # every start.
     unique = {}
     for crash in filter(None, found):
         key = tuple(crash[k] for k in ("board", "number", "boot", "up_ms", "pc", "fw"))
         kept = unique.setdefault(key, crash)
+        kept["calls"] = calls.get((crash["board"], crash["number"] & 0xFF), [])
         if kept["task"] == "-":
             kept["task"] = crash["task"]
     return list(unique.values())
@@ -103,8 +133,8 @@ def firmware_crc(elf: Path) -> int:
 
 
 def source_line(elf: Path, address: int, is_return: bool) -> str:
-    if not 0x08000000 <= address < 0x08200000:
-        return "not in flash"
+    if not (0x08000000 <= address < 0x08200000 or 0 < address < 0x4000):
+        return "not in the code"
     # A return address is the instruction after the call.
     target = (address & ~1) - (2 if is_return else 0)
     out = subprocess.run(["arm-none-eabi-addr2line", "-f", "-C", "-e", str(elf), hex(target)],
@@ -136,7 +166,7 @@ def report(crash: dict, elves: dict[int, Path]) -> str:
         lines.append(f"  CPU fault: {bits(crash['cfsr'], CFSR_BITS)} (CFSR 0x{crash['cfsr']:08X})")
     if crash["detail"]:
         lines.append(f"  detail: {crash['detail']} (0x{crash['detail']:08X})")
-    if crash["pc"] or crash["lr"]:
+    if crash["pc"] or crash["lr"] or crash["calls"]:
         elf = elves.get(crash["fw"]) if crash["fw"] else None
         # An assert saves where it was called from.
         pc_is_return = crash["cfsr"] == 0
@@ -144,6 +174,11 @@ def report(crash: dict, elves: dict[int, Path]) -> str:
             if crash[name]:
                 line = source_line(elf, crash[name], is_return) if elf else "?"
                 lines.append(f"  {name.upper()} 0x{crash[name]:08X}: {line}")
+        if crash["calls"]:
+            lines.append("  called from (newest first; one can be left over from an earlier call):")
+        for address in crash["calls"]:
+            line = source_line(elf, address, True) if elf else "?"
+            lines.append(f"    0x{address:08X}: {line}")
         if elf is None:
             lines.append(f"  no .elf given for firmware {crash['fw']:08X}, lines not looked up"
                          if crash["fw"] else

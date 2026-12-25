@@ -30,6 +30,7 @@ INCLUDES=(
   -I"$ROOT_DIR/board/FATFS/App"
   -I"$ROOT_DIR/board/FATFS/Target"
   -I"$ROOT_DIR/board/Middlewares/Third_Party/FatFs/src"
+  -I"$ROOT_DIR/board/Middlewares/Third_Party/CmBacktrace"
   -I"$ROOT_DIR/board/Drivers/STM32F7xx_HAL_Driver/Inc"
   -I"$ROOT_DIR/board/Drivers/STM32F7xx_HAL_Driver/Inc/Legacy"
   -I"$ROOT_DIR/board/Drivers/CMSIS/Device/ST/STM32F7xx/Include"
