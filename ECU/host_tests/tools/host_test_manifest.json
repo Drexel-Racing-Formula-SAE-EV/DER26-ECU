@@ -212,6 +212,11 @@
     "status": "host-executed",
     "target": "unit/system-sil/cross-stress"
   },
+  "drivers/fpu_flags.c": {
+    "status": "target-build",
+    "target": "STM32 build",
+    "rationale": "Reads a register at a task change; checked on the image in the ARM emulator."
+  },
   "drivers/late_timer.c": {
     "status": "target-build",
     "target": "STM32 build",
@@ -257,9 +262,18 @@
     "status": "host-executed",
     "target": "drivers/board-integration"
   },
+  "drivers/task_time.c": {
+    "status": "target-build",
+    "target": "STM32 build",
+    "rationale": "Runs at a task change; checked on the image in the ARM emulator."
+  },
   "logic/faults/crash_log.c": {
     "status": "host-executed",
     "target": "ecu-crash-test"
+  },
+  "logic/faults/run_stats.c": {
+    "status": "host-executed",
+    "target": "logger-storage-test"
   },
   "logic/faults/ecu_safety.c": {
     "status": "host-executed",

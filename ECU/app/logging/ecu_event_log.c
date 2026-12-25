@@ -121,8 +121,60 @@ static uint8_t ams_crash_have;
 static crash_calls_t ams_calls, ams_calls_parts;
 static bool ams_crash_new;
 
+/* The last rows again, in RAM that survives a reset: the SD card gets the rows of the
+ * last second only after they happened. */
+#define KEPT_MAGIC 0x45565431u
+static struct
+{
+    uint32_t magic;
+    uint32_t next;
+    ecu_event_row_t row[ECU_EVENTS_KEPT];
+    uint32_t check[ECU_EVENTS_KEPT];
+} kept __attribute__((section(".noinit"), aligned(32)));
+static ecu_event_row_t before[ECU_EVENTS_KEPT];
+static uint8_t before_count;
+
+static uint32_t row_check(const ecu_event_row_t *r)
+{
+    const uint8_t *const p = (const uint8_t *)r;
+    uint32_t sum = KEPT_MAGIC;
+    for(size_t i = 0u; i < sizeof(*r); i++) sum = (sum ^ p[i]) * 16777619u;
+    return sum;
+}
+
+static void keep_row(const ecu_event_row_t *r)
+{
+    const uint32_t i = kept.next % ECU_EVENTS_KEPT;
+    kept.row[i] = *r;
+    kept.check[i] = row_check(&kept.row[i]);
+    kept.next++;
+    kept.magic = KEPT_MAGIC;
+#if !ECU_HOST_TEST
+    /* The D-cache is on: a reset would lose what only the cache holds. */
+    SCB_CleanDCache_by_Addr((uint32_t *)&kept, (int32_t)sizeof(kept));
+#endif
+}
+
+static void take_kept_rows(void)
+{
+    before_count = 0u;
+    for(uint32_t i = 0u; (kept.magic == KEPT_MAGIC) && (i < ECU_EVENTS_KEPT); i++)
+    {
+        const uint32_t k = (kept.next + i) % ECU_EVENTS_KEPT;   /* oldest first */
+        if(kept.check[k] == row_check(&kept.row[k])) before[before_count++] = kept.row[k];
+    }
+    memset(&kept, 0, sizeof(kept));
+}
+
+uint8_t ecu_event_log_before(uint8_t i, ecu_event_row_t *out)
+{
+    if(i < before_count) *out = before[i];
+    return before_count;
+}
+
 void ecu_event_log_init(void)
 {
+    take_kept_rows();
     memset(state, 0, sizeof(state));
     head = tail = lost = 0u;
     restarts_seen = echoes_seen = bus_freed_seen = ecu_dips_seen = 0u;
@@ -157,6 +209,7 @@ static void add_row(uint8_t id, ecu_event_edge_t edge, uint32_t ms, uint32_t dur
         .ms = ms, .duration_ms = duration, .value = value, .id = id, .edge = (uint8_t)edge,
         .shut_down = (limit != NEVER) && (duration >= limit),
     };
+    keep_row(&row[head % ROWS]);
     head++;
 }
 

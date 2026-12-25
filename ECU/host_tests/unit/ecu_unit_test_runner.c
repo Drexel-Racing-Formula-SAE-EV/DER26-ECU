@@ -884,6 +884,9 @@ static void test_cm200_broadcast_decoding_and_required_gate(void)
     EXPECT_TRUE(cm.frame[CM200_FRAME_INTERNAL_STATES].stale);
     EXPECT_TRUE(cm200_is_known_can_id(CM200_INTERNAL_STATES_CAN_ID));
     EXPECT_FALSE(cm200_is_known_can_id(0x123u));
+    /* Only for the raw log: nothing may use them. */
+    EXPECT_FALSE(cm200_is_known_can_id(0x0A8u));
+    EXPECT_FALSE(cm200_is_known_can_id(0x0ADu));
 
     put_u16_le(&a0[0], 250u);
     put_u16_le(&a0[2], (uint16_t)-100);

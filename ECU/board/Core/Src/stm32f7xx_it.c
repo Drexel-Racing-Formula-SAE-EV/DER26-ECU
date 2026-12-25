@@ -592,6 +592,13 @@ void HAL_CAN_ErrorCallback(CAN_HandleTypeDef *hcan)
 
     const uint32_t error_code = HAL_CAN_GetError(hcan);
     app.can_error_code = error_code;
+    /* For the log: HAL has one bit for each value of the chip's last error code. */
+    static const uint32_t type[] = {HAL_CAN_ERROR_STF, HAL_CAN_ERROR_FOR, HAL_CAN_ERROR_ACK,
+                                    HAL_CAN_ERROR_BR, HAL_CAN_ERROR_BD, HAL_CAN_ERROR_CRC};
+    for(uint32_t lec = 1u; lec <= 6u; lec++)
+    {
+        if((error_code & type[lec - 1u]) != 0u) can_errors_note(&app.can_errors, lec);
+    }
     /* HAL accumulates ErrorCode until explicitly reset. Consume the current
      * callback's vector now so a later RX-only callback cannot replay an old
      * mailbox-terminal TX bit against a new pending command. */

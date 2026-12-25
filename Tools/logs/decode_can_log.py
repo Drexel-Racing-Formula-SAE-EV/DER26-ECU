@@ -91,8 +91,17 @@ ID_NAMES = {
     0x6C4: "AMS_NOISE",
     0x6C5: "AMS_CRASH",
     0x6C6: "AMS_SUPPLY",
+    0x6C7: "AMS_NOISE_SPECTRUM",
+    0x6C8: "AMS_TASK",
+    0x6C9: "AMS_CAN_ERRORS",
     0x6F0: "ECU_AMS_DIAG_FEEDBACK",
     0x6F1: "ECU_CRASH",
+    # Written by the ECU into its own log, never on the bus.
+    0x6F2: "ECU_TASK",
+    0x6F3: "ECU_CAN_ERRORS",
+    # Only logged, the ECU does not use them.
+    0x0A8: "CM200_FLUX_ID_IQ",
+    0x0AD: "CM200_MODULATION",
 }
 
 
@@ -155,6 +164,39 @@ CRASH_PARTS = ("reason_boot", "stuck_pc", "reset_lr", "number_cfsr", "board_firm
                "detail")
 
 
+AMS_RUN_TASKS = ("error", "current", "cell chips", "CAN", "estimator", "fan", "IMD", "AIR",
+                 "command line", "idle", "interrupts")
+ECU_RUN_TASKS = ("APPS", "BSE", "BPPC", "RTD", "CAN", "error", "cooling", "accelerometer", "dashboard",
+                 "logger", "command line", "idle")
+FPU_ERRORS = ("not a number", "division by zero", "too large")
+NOISE_VERDICTS = ("unknown", "real", "pickup")
+
+
+def noise_level_mv(value: int) -> float:
+    """Part 3 of 0x6C7: 1 is 0.01 mV, 40 more is ten times as much."""
+    return round(0.01 * 10 ** ((value - 1) / 40), 3) if value else 0.0
+
+
+def noise_words(fields: dict[str, Any], motor_hz: float | None, switching_khz: int | None) -> str:
+    """One peak of 0x6C7, with what it can come from."""
+    hz = fields["hz"]
+    where = f"{hz / 1000:.1f} kHz" if hz >= 1000 else f"{hz} Hz"
+    text = f"{where}, {fields['verdict']}, {max(fields['mv_50a'], fields['mv_800a']):.3g} mV"
+    if switching_khz and hz >= 1000:
+        times = round(hz / (switching_khz * 1000))
+        if times in (1, 2) and abs(hz - times * switching_khz * 1000) <= 1000 * times:
+            text += f", {'twice ' if times == 2 else ''}the inverter's {switching_khz} kHz"
+    if motor_hz and motor_hz > 5:
+        times = round(hz / motor_hz)
+        if 1 <= times <= 12 and abs(hz - times * motor_hz) <= max(25.0, 0.03 * hz):
+            text += f", {times} x the motor's {motor_hz:.0f} Hz"
+    return text
+
+
+def le_i16(data: bytes, offset: int) -> int:
+    return int.from_bytes(data[offset:offset + 2], "little", signed=True)
+
+
 def name_of(names: tuple[str, ...], number: int) -> str:
     return names[number] if number < len(names) else f"number {number}"
 
@@ -193,7 +235,10 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
         return {
             "pack_current_a": int.from_bytes(data[0:2], "big", signed=True) / 10.0,
             "valid": data[2] & 1, "sequence": data[3],
-        }
+        } | ({
+            # Only with AMS_CURRENT_STREAM: the last 20 ms.
+            "average_20ms_a": be_i16(data, 4) / 10.0, "rms_20ms_a": be_u16(data, 6) / 10.0,
+        } if data[2] & 2 else {})
     if can_id == 0x6A0:
         return {
             "segment": data[0] & 0x07, "start_cell": data[1],
@@ -511,6 +556,44 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
             return fields | {"dips": be_u16(data, 6),
                              "reset_reason": name_of(CHIP_RESETS, data[1] >> 4 & 7)}
         return fields | {"digital_mV": signed(6)}
+    if can_id == 0x6C7:
+        part, fields = data[0] & 3, {"sequence": data[0] >> 4}
+        if part == 3:
+            bands = ("to_1kHz", "1_to_10kHz", "10_to_50kHz")
+            return (fields | {f"rms_mv_50a_{b}": noise_level_mv(data[1 + i]) for i, b in enumerate(bands)}
+                    | {f"rms_mv_800a_{b}": noise_level_mv(data[4 + i]) for i, b in enumerate(bands)}
+                    | {"stream_starts": data[7]})
+        return fields | {
+            "peak": part + 1, "hz": be_u16(data, 1), "mv_50a": be_u16(data, 3) / 10.0,
+            "mv_800a": be_u16(data, 5) / 10.0, "verdict": name_of(NOISE_VERDICTS, data[7] & 3),
+            "out_of_range_50a": data[7] >> 4 & 1, "out_of_range_800a": data[7] >> 5 & 1,
+        }
+    if can_id in (0x6C8, 0x6F2):
+        return {
+            "task": name_of(AMS_RUN_TASKS if can_id == 0x6C8 else ECU_RUN_TASKS, data[0]),
+            "math_errors": [n for bit, n in enumerate(FPU_ERRORS) if data[1] >> bit & 1],
+            "cpu_pct": be_u16(data, 2) / 10.0, "longest_ms": be_u16(data, 4) / 100.0,
+            "stack_free_words": be_u16(data, 6),
+        }
+    if can_id in (0x6C9, 0x6F3):
+        return {
+            "sequence": data[0], "stuff": data[1], "form": data[2], "ack": data[3], "bit": data[4],
+            "crc": data[5], "transmit_errors": data[6], "receive_errors": data[7],
+        }
+    if can_id == 0x0A8:
+        return {
+            "flux_command_wb": le_i16(data, 0) / 1000, "flux_wb": le_i16(data, 2) / 1000,
+            "id_a": le_i16(data, 4) / 10, "iq_a": le_i16(data, 6) / 10,
+        }
+    if can_id == 0x0AD:
+        return {
+            "modulation_index": le_i16(data, 0) / 10000, "flux_weakening_a": le_i16(data, 2) / 10,
+            "id_command_a": le_i16(data, 4) / 10, "iq_command_a": le_i16(data, 6) / 10,
+        }
+    if can_id in (0x6C5, 0x6F1) and data[0] & 0x0F > 6:
+        places = [int.from_bytes(data[i:i + 3], "big") for i in (2, 5)]
+        return {"part": "calls", "copy": data[0] >> 4, "number_low": data[1], "calls": [
+            f"0x{(p & 0x7FFFFF) | (0 if p & 0x800000 else 0x08000000):08X}" for p in places if p]}
     if can_id in (0x6C5, 0x6F1):
         return {
             "part": name_of(CRASH_PARTS, data[0] & 0x0F), "copy": data[0] >> 4,
@@ -576,6 +659,37 @@ REJECTION_REASONS = (
     "direction inhibit", "current limit", "reversal wait", "search exhausted",
     "limit tightened late", "transition limit", "operating point changed",
     "CM200 capability below the command", "current trip", "execution bound", "command too old")
+
+
+def write_noise(path: Path, records) -> int:
+    """One row per noise spectrum, with the motor's and the inverter's frequency at that time."""
+    motor_hz = switching = None
+    peaks: list[dict[str, Any]] = []
+    rows = 0
+    with path.open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["timestamp_ms", "inverter_switching_kHz", "motor_electrical_Hz", "peak_1", "peak_2",
+                         "peak_3", *[f"rms_mv_{c}_{b}" for c in ("50a", "800a")
+                                     for b in ("to_1kHz", "1_to_10kHz", "10_to_50kHz")], "stream_starts"])
+        for ts, _, can_id, dlc, _, data in records:
+            if dlc != 8:
+                continue
+            if can_id == 0x0A5:
+                motor_hz = abs(le_i16(data, 2)) * 10 / 60    # 10 pole pairs
+            elif can_id == 0x0AA:
+                switching = data[1]
+            elif can_id == 0x6C7:
+                fields = decode_fields(can_id, data)
+                if "peak" in fields:
+                    peaks = (peaks if fields["peak"] > 1 else []) + [fields]
+                    continue
+                words = [noise_words(p, motor_hz, switching) if p["hz"] else "" for p in peaks]
+                writer.writerow([ts, "" if switching is None else switching,
+                                 "" if motor_hz is None else round(motor_hz, 1), *(words + [""] * 3)[:3],
+                                 *[v for k, v in fields.items() if k.startswith("rms_mv")],
+                                 fields["stream_starts"]])
+                rows += 1
+    return rows
 
 
 def summarize_session(path: Path) -> None:
@@ -879,6 +993,11 @@ def main() -> int:
             cell_path, temp_path, ekf_path, cov_path, soh_path, sop_path,
             fuse_path, snapshot_path, apm_path,
         ])
+
+    if not args.no_derived and any(record[2] == 0x6C7 for record in records):
+        noise_path = output.with_suffix("").parent / f"{output.with_suffix('').name}_ams_noise.csv"
+        write_noise(noise_path, records)
+        derived_paths.append(noise_path)
 
     print(f"decoded schema={schema} records={complete_records} trailing_bytes={trailing}")
     print(output)

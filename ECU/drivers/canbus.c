@@ -22,11 +22,12 @@
 #define CANBUS_CAN1_FILTER_BANK_SPLIT 14u
 #define CANBUS_FILTER_BANK_COUNT      7u
 #define CANBUS_AMS_RANGE_FILTER_BANK  CANBUS_FILTER_BANK_COUNT
+#define CANBUS_LOG_ONLY_FILTER_BANK   (CANBUS_FILTER_BANK_COUNT + 1u)
 #define CANBUS_IDS_PER_16BIT_LIST_BANK 4u
 
 _Static_assert(CANBUS_CAN1_FILTER_BANK_FIRST < CANBUS_CAN1_FILTER_BANK_SPLIT,
                "CAN1 filter ownership must remain below the CAN2 split");
-_Static_assert(CANBUS_AMS_RANGE_FILTER_BANK < CANBUS_CAN1_FILTER_BANK_SPLIT,
+_Static_assert(CANBUS_LOG_ONLY_FILTER_BANK < CANBUS_CAN1_FILTER_BANK_SPLIT,
                "ECU CAN1 filters must fit in banks 0..13");
 #define CANBUS_STD_ID_FILTER_VALUE(id) ((uint32_t)((id) << 5u))
 /* 16-bit mask: STID bits under 0x780u plus RTR (0x10) and IDE (0x08). */
@@ -123,6 +124,26 @@ static HAL_StatusTypeDef canbus_configure_rx_filters(CAN_HandleTypeDef *hcan)
         filter.FilterIdLow = CANBUS_STD_ID_FILTER_VALUE(0x680u);
         filter.FilterMaskIdHigh = CANBUS_AMS_RANGE_MASK16;
         filter.FilterMaskIdLow = CANBUS_AMS_RANGE_MASK16;
+        filter.FilterFIFOAssignment = CAN_RX_FIFO1;
+        filter.FilterActivation = ENABLE;
+        filter.SlaveStartFilterBank = CANBUS_CAN1_FILTER_BANK_SPLIT;
+        if(HAL_CAN_ConfigFilter(hcan, &filter) != HAL_OK)
+        {
+            return HAL_ERROR;
+        }
+    }
+
+    /* CM200 currents and flux (0x0A8) and modulation (0x0AD), only for the raw log: in
+     * FIFO1 like the AMS details, and cm200.c does not know them, so nothing uses them. */
+    {
+        CAN_FilterTypeDef filter = {0};
+        filter.FilterBank = CANBUS_LOG_ONLY_FILTER_BANK;
+        filter.FilterMode = CAN_FILTERMODE_IDLIST;
+        filter.FilterScale = CAN_FILTERSCALE_16BIT;
+        filter.FilterIdHigh = CANBUS_STD_ID_FILTER_VALUE(0x0A8u);
+        filter.FilterIdLow = CANBUS_STD_ID_FILTER_VALUE(0x0ADu);
+        filter.FilterMaskIdHigh = CANBUS_STD_ID_FILTER_VALUE(0x0A8u);
+        filter.FilterMaskIdLow = CANBUS_STD_ID_FILTER_VALUE(0x0ADu);
         filter.FilterFIFOAssignment = CAN_RX_FIFO1;
         filter.FilterActivation = ENABLE;
         filter.SlaveStartFilterBank = CANBUS_CAN1_FILTER_BANK_SPLIT;

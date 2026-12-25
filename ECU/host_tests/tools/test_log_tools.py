@@ -30,6 +30,26 @@ f = decode.decode_fields(0x6C4, bytes((0x12, 5, 255, 0, 2, 4, 7, 0x8D)))
 assert f == {"sequence": 1, "bus_off": 2, "bad_replies": [5, 255, 0, 2], "spi_errors": 4, "bad_current": 7,
              "changed_register": 13, "brownout_level": "level 3"}
 
+f = decode.decode_fields(0x68C, bytes((0xFF, 0x9C, 3, 9, 0, 100, 0, 200)))
+assert f == {"pack_current_a": -10.0, "valid": 1, "sequence": 9, "average_20ms_a": 10.0, "rms_20ms_a": 20.0}, f
+assert "rms_20ms_a" not in decode.decode_fields(0x68C, bytes((0, 0, 1, 9, 0, 0, 0, 0)))
+f = decode.decode_fields(0x6C7, bytes((0x51, 14210 >> 8, 14210 & 255, 0, 60, 0, 58, 0x12)))
+assert (f["peak"], f["hz"], f["mv_50a"], f["verdict"], f["out_of_range_50a"]) == (2, 14210, 6.0, "pickup", 1), f
+assert decode.noise_words(f, None, None) == "14.2 kHz, pickup, 6 mV"
+assert decode.noise_words(f, 350.0, 14) == "14.2 kHz, pickup, 6 mV, the inverter's 14 kHz"
+assert decode.noise_words(f | {"hz": 28100}, None, 14).endswith("twice the inverter's 14 kHz")
+assert decode.noise_words(f | {"hz": 702, "verdict": "real"}, 350.0, 14) == "702 Hz, real, 6 mV, 2 x the motor's 350 Hz"
+f = decode.decode_fields(0x6C7, bytes((0x53, 0, 81, 1, 0, 0, 161, 9)))
+assert f["rms_mv_50a_1_to_10kHz"] == 1.0 and f["rms_mv_800a_10_to_50kHz"] == 100.0 and f["stream_starts"] == 9, f
+f = decode.decode_fields(0x6C8, bytes((4, 5, 0x01, 0x0B, 0x00, 0xFA, 1, 0)))
+assert f == {"task": "estimator", "math_errors": ["not a number", "too large"], "cpu_pct": 26.7,
+             "longest_ms": 2.5, "stack_free_words": 256}, f
+assert decode.decode_fields(0x6F2, bytes((9, 0, 0, 0, 0, 0, 0, 0)))["task"] == "logger"
+f = decode.decode_fields(0x6F3, bytes((7, 1, 2, 3, 4, 5, 6, 7)))
+assert (f["stuff"], f["form"], f["ack"], f["bit"], f["crc"], f["receive_errors"]) == (1, 2, 3, 4, 5, 7)
+f = decode.decode_fields(0x6C5, bytes((7, 1, 0x02, 0x02, 0x04, 0x80, 0x01, 0x20)))
+assert f["calls"] == ["0x08020204", "0x00000120"], f
+
 with tempfile.TemporaryDirectory() as td:
     logs = Path(td)
     head = "ms,event,value,detail,duration_ms,would_shut_down\r\n"
