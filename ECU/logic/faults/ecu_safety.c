@@ -381,6 +381,68 @@ void ecu_cm200_supervisor_init(ecu_cm200_supervisor_t *supervisor)
     memset(supervisor, 0, sizeof(*supervisor));
 }
 
+#if ECU_TEST_RELAXED
+/* Nothing here latches until the tries are used up. Lost feedback, also at
+ * power-up, only waits for the inverter: that is a CAN problem. */
+static bool cm200_supervisor_retry(ecu_cm200_supervisor_t *s, bool controller_on,
+                                   bool feedback_ready, bool fault_now, uint32_t now_ms)
+{
+    if(s->runtime_fault_latched)
+    {
+        return true;
+    }
+    if(fault_now)
+    {
+        s->fault_seen_tick = now_ms;
+        if(!s->fault)
+        {
+            s->fault = true;
+            s->fault_counted = false;
+            s->fault_tick = now_ms;
+        }
+        if(controller_on && !s->fault_counted)
+        {
+            s->fault_counted = true;
+            if(s->fault_count >= ECU_CM200_FAULT_RETRIES)
+            {
+                s->runtime_fault_latched = true;
+                return true;
+            }
+            s->fault_count++;
+        }
+    }
+    else if(s->fault && ((uint32_t)(now_ms - s->fault_seen_tick) >= ECU_CM200_FAULT_CLEAR_MS))
+    {
+        s->fault = false;
+    }
+    if(!s->fault && ((uint32_t)(now_ms - s->fault_seen_tick) >= ECU_CM200_FAULT_FORGET_MS))
+    {
+        s->fault_count = 0u;
+    }
+    s->power_off = s->fault && (s->power_off || !controller_on ||
+        ((uint32_t)(now_ms - s->fault_tick) >= ECU_CM200_FAULT_POWER_OFF_MS));
+
+    if(!controller_on)
+    {
+        s->ever_ready = false;
+        s->feedback_lost = false;
+        return true;
+    }
+    if(feedback_ready)
+    {
+        s->ever_ready = true;
+        s->feedback_lost = false;
+    }
+    else if(s->ever_ready && !s->feedback_lost)
+    {
+        s->feedback_lost = true;
+        s->feedback_lost_tick = now_ms;
+    }
+    return s->fault || !s->ever_ready || (s->feedback_lost &&
+        ((uint32_t)(now_ms - s->feedback_lost_tick) >= ECU_CM200_FEEDBACK_HOLD_MS));
+}
+#endif
+
 bool ecu_cm200_supervisor_update(ecu_cm200_supervisor_t *supervisor,
                                  bool controller_on,
                                  bool feedback_ready,
@@ -391,6 +453,10 @@ bool ecu_cm200_supervisor_update(ecu_cm200_supervisor_t *supervisor,
     {
         return true;
     }
+#if ECU_TEST_RELAXED
+    return cm200_supervisor_retry(supervisor, controller_on, feedback_ready,
+                                  immediate_fault, now_ms);
+#endif
 
     if(!controller_on)
     {

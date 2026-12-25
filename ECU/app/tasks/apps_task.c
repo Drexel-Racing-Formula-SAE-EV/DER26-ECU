@@ -161,6 +161,10 @@ void apps_task_fn(void *arg)
     uint32_t cut_since = last_entry;
     bool pedal_release_needed = true;
     uint32_t cm200_restarts = data->board.cm200.restart_count;
+#if ECU_TEST_RELAXED
+    uint32_t ready_tick = last_entry;
+    bool inverter_ran = false;  /* since the pedal was pressed */
+#endif
 
     for(;;)
     {
@@ -226,13 +230,27 @@ void apps_task_fn(void *arg)
         }
 
         /* See ECU_PEDAL_RELEASE_AFTER_MS. */
+#if ECU_TEST_RELAXED
+        if(data->cm200_ready) ready_tick = entry;
+#endif
         const bool torque_ok = torque_allowed_now(data);
         if((data->throttle < BPPC_APPS_L_THRESH) && !data->pedal_unproven)
         {
             pedal_release_needed = false;
             cut_since = entry;
         }
+#if ECU_TEST_RELAXED
+        /* An inverter that was lost, faulted or restarted: lift the pedal first. */
+        else if((uint32_t)(entry - ready_tick) >= ECU_CM200_LOST_MS)
+        {
+            pedal_release_needed = true;
+        }
+        /* Asked for torque, but the inverter stopped giving it. */
+        else if(torque_ok && (data->cm200_command_torque_0p1nm != 0) &&
+                (!inverter_ran || (data->board.cm200.commanded_torque_0p1nm != 0)))
+#else
         else if(torque_ok && (data->cm200_command_torque_0p1nm != 0))
+#endif
         {
             cut_since = entry;
         }
@@ -240,6 +258,10 @@ void apps_task_fn(void *arg)
         {
             pedal_release_needed = true;
         }
+#if ECU_TEST_RELAXED
+        inverter_ran = (data->throttle >= BPPC_APPS_L_THRESH) &&
+            (inverter_ran || (data->board.cm200.commanded_torque_0p1nm != 0));
+#endif
         /* The CM200 restarted: no torque until the pedal has been released. */
         if(data->board.cm200.restart_count != cm200_restarts)
         {

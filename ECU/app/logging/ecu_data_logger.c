@@ -474,7 +474,7 @@ static bool open_session(const app_data_t *app)
         "DER26 ECU SD/CAN logger\r\n"
         "schema=%u\r\nfirmware=%u.%u.%u\r\nprofile=%s\r\n"
         "ecu_image=%s\r\nams_image=%s\r\nreset_cause=0x%08lX\r\n"
-        "source_revision=%s\r\nconfig_fingerprint=0x%08lX\r\n"
+        "test_relaxed=%u\r\nsource_revision=%s\r\nconfig_fingerprint=0x%08lX\r\n"
         "can_contract=%s\r\nlogger_schema=%s\r\nbuild_date=%s\r\nbuild_time=%s\r\n"
         "session=%u\r\ndecoded=%s\r\nraw=%s\r\nevents=%s\r\n"
         "raw_record_size=%u\r\nraw_endian=little\r\n"
@@ -483,7 +483,7 @@ static bool open_session(const app_data_t *app)
         LOGGER_FILE_SCHEMA, VER_MAJOR, VER_MINOR, VER_BUG,
         ECU_BUILD_PROFILE_NAME,
         ecu_fw, ams_fw, (unsigned long)app->reset_cause,
-        ECU_BUILD_SOURCE_REVISION,
+        (unsigned)ECU_TEST_RELAXED, ECU_BUILD_SOURCE_REVISION,
         (unsigned long)ECU_BUILD_CONFIG_FINGERPRINT,
         DER26_CAN_CONTRACT_NAME, ECU_CAN_LOGGER_SCHEMA_REVISION,
         __DATE__, __TIME__,
@@ -512,6 +512,7 @@ static bool open_session(const app_data_t *app)
     g_logger.last_decoded_tick = 0u;
     event_locked("START", g_logger.diag.session_index, "logger_active");
     event_locked("ECU_FW", 0u, ecu_fw);
+    event_locked("ECU_TEST_RELAXED", ECU_TEST_RELAXED, "1_is_the_test_version");
     if(g_logger.reopen)
     {
         /* The session before this one stopped on a card error. */

@@ -56,6 +56,9 @@ void rtd_task_fn(void *arg)
     ecu_discrete_filter_t motor_ok_filter = {0};
     ecu_discrete_filter_t button_filter = {0};
     ecu_persistent_fault_t rtd_hold = {0};
+#if ECU_TEST_RELAXED
+    uint32_t start_ok_tick = 0u;
+#endif
 
     ecu_discrete_filter_init(&tsal_filter);
     ecu_discrete_filter_init(&motor_ok_filter);
@@ -112,7 +115,7 @@ void rtd_task_fn(void *arg)
             .bspd_fail = data->bspd_fail,
             .cm200_fault = data->cm200_fault,
         };
-        const ecu_rtd_inputs_t inputs = {
+        ecu_rtd_inputs_t inputs = {
             .tsal = data->tsal,
             .rtd_button = data->rtd_button,
             .cascadia_ok = data->cascadia_ok,
@@ -123,7 +126,32 @@ void rtd_task_fn(void *arg)
                                           entry),
         };
 
-        const ecu_rtd_step_t step = ecu_rtd_step(data->rtd_mode, buzz_start_tick, &inputs, entry);
+#if ECU_TEST_RELAXED
+        /* A short fault does not start the sequence again. Torque needs every fault
+         * gone in any case. IMD, BMS, BSPD and hard faults stop it at once. */
+        ecu_fault_inputs_t now_faults = faults;
+        now_faults.cm200_fault = data->cm200_fault_now || !data->cm200_ready;
+        if((data->rtd_mode != RTD_BUZZING) ||
+           (inputs.cascadia_ok && ecu_faults_clear(&now_faults)))
+        {
+            start_ok_tick = entry;
+        }
+        const bool start_finished = inputs.cascadia_ok && ecu_faults_clear(&inputs.faults);
+        if((data->rtd_mode == RTD_BUZZING) &&
+           ((uint32_t)(entry - start_ok_tick) < ECU_RTD_BUZZ_FAULT_MS) &&
+           !faults.hard_fault && !faults.imd_fail && !faults.bms_fail && !faults.bspd_fail)
+        {
+            inputs.cascadia_ok = true;
+            inputs.faults = (ecu_fault_inputs_t){0};
+        }
+#endif
+        ecu_rtd_step_t step = ecu_rtd_step(data->rtd_mode, buzz_start_tick, &inputs, entry);
+#if ECU_TEST_RELAXED
+        if((data->rtd_mode == RTD_BUZZING) && (step.state == RTD_ENABLED) && !start_finished)
+        {
+            step.state = RTD_BUZZING;   /* wait until the last fault is cleared too */
+        }
+#endif
         data->rtd_mode = step.state;
         buzz_start_tick = step.buzz_start_tick;
         bool buzzer_on = step.buzzer_on;
@@ -140,7 +168,8 @@ void rtd_task_fn(void *arg)
         }
         set_buzzer(buzzer_on);
 
-        if(step.trip_pulse_requested)
+        /* ECU_TEST_RELAXED: losing ready-to-drive cuts torque, HV stays on. */
+        if(step.trip_pulse_requested && !ECU_TEST_RELAXED)
         {
             /* ERROR task is the sole owner of shutdown outputs. */
             data->rtd_trip_pulse_requested = true;

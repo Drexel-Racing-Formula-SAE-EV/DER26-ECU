@@ -15,7 +15,7 @@
 | Coolant sensors | none, pump at full speed | same |
 | BSPD input | inverting interface | same |
 
-Torque goes to zero at once on any fault in both.
+Torque goes to zero at once on any fault in both. Both presets have `ECU_TEST_RELAXED=1`, the version for testing and data logging: [TEST_RELAXED.md](TEST_RELAXED.md) lists what it changes.
 
 ## The current limiter
 

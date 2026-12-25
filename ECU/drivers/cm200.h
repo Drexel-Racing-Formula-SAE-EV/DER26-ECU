@@ -16,12 +16,22 @@
 /* 1: torque echo, command counter and power-on timer mismatches are only logged
  * warnings and never cut torque. */
 #ifndef CM200_INTEGRITY_WARN_ONLY
-#if defined(ECU_WHEELS_UP_60S) && ECU_WHEELS_UP_60S
+#if (defined(ECU_WHEELS_UP_60S) && ECU_WHEELS_UP_60S) || (defined(ECU_TEST_RELAXED) && ECU_TEST_RELAXED)
 #define CM200_INTEGRITY_WARN_ONLY 1
 #else
 #define CM200_INTEGRITY_WARN_ONLY 0
 #endif
 #endif
+
+/* 1: a torque echo still cuts torque when the inverter reports more torque than
+ * the last commands asked for. Less torque is only logged. */
+#if defined(ECU_DRIVE_60S) && ECU_DRIVE_60S && defined(ECU_TEST_RELAXED) && ECU_TEST_RELAXED
+#define CM200_ECHO_OVER_CUTS 1
+#else
+#define CM200_ECHO_OVER_CUTS 0
+#endif
+/* ECU_TEST_RELAXED: an older fault message says nothing about the inverter now. */
+#define CM200_FAULT_MESSAGE_MAX_AGE_MS 1000u
 
 #define CM200_ECHO_LOG_LEN 10u
 typedef struct
@@ -188,6 +198,8 @@ typedef struct
     uint8_t torque_echo_mismatch_count;
     /* Set once CM200_INTEGRITY_MISMATCH_LIMIT echoes in a row did not match. */
     bool torque_echo_warning;
+    uint8_t torque_echo_over_count;
+    uint32_t old_frames;        /* bit per frame: older than CM200_FAULT_MESSAGE_MAX_AGE_MS */
     bool counter_warning;
     bool timer_warning;
     uint32_t restart_count;     /* the CM200's own timer went backwards */

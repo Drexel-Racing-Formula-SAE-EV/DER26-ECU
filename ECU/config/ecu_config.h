@@ -97,6 +97,19 @@
 #define ECU_BUILD_SOURCE_REVISION "DER26-ECU-v2.10.7-SAFETY2-20260827"
 #endif
 /* Select the demand curve only. Pedal plausibility still uses raw position. */
+/* Test and data-logging car: log a problem and keep driving, recover without a
+ * reset. Cell limits, pedal faults, IMD, BSPD and BMS_OK stay as they are.
+ * docs/TEST_RELAXED.md lists every difference. */
+#ifndef ECU_TEST_RELAXED
+#define ECU_TEST_RELAXED 0
+#endif
+#if (ECU_TEST_RELAXED != 0) && (ECU_TEST_RELAXED != 1)
+#error "ECU_TEST_RELAXED must be 0 or 1"
+#endif
+#if ECU_TEST_RELAXED && !ECU_PACK_60S
+#error "ECU_TEST_RELAXED is for wheels-up-60s and drive-60s"
+#endif
+
 #ifndef ECU_PEDAL_SQUARED
 #define ECU_PEDAL_SQUARED 0
 #endif
@@ -107,7 +120,7 @@
 #define ECU_CAN_LOGGER_SCHEMA_REVISION "LOGGER3"
 #define ECU_BUILD_CONFIG_FINGERPRINT \
     (0xEC021007u ^ (ECU_WHEELS_UP_CHARACTERIZATION ? 0x00C4A700u : 0u) ^ \
-     (ECU_DRIVE_60S ? 0x00D21600u : 0u) ^ (ECU_PEDAL_SQUARED ? 1u : 0u))
+     (ECU_DRIVE_60S ? 0x00D21600u : 0u) ^ (ECU_PEDAL_SQUARED ? 1u : 0u) ^ (ECU_TEST_RELAXED ? 2u : 0u))
 
 #if ((ECU_BUILD_PROFILE != ECU_BUILD_PROFILE_BENCH) && \
      (ECU_BUILD_PROFILE != ECU_BUILD_PROFILE_VEHICLE) && \
@@ -434,7 +447,7 @@
  * low. The time leaves room for the DC bus to discharge. */
 #define ECU_HV_BMS_WARN_0P1V          1000
 #define ECU_HV_BMS_WARN_MS            5000u
-#if ECU_WHEELS_UP_60S
+#if ECU_WHEELS_UP_60S || ECU_TEST_RELAXED
 #define ECU_HV_MAX_AGE_MS 5000u
 #else
 #define ECU_HV_MAX_AGE_MS 2000u
@@ -443,7 +456,7 @@
 #define ECU_RTD_ASSERT_SAMPLES        5u
 /* Any fault cuts torque at once. Ready-to-drive (and with it the AIRs) is lost
  * only when an AMS, CAN, CM200-feedback, APPS or BSE fault lasts this long. */
-#if ECU_WHEELS_UP_60S
+#if ECU_WHEELS_UP_60S || ECU_TEST_RELAXED
 #define ECU_RTD_FAULT_HOLD_MS 5000u
 #else
 #define ECU_RTD_FAULT_HOLD_MS 2000u
@@ -451,6 +464,9 @@
 /* Torque that was cut for this long with the pedal pressed stays off until the
  * pedal is released, so the motor never starts again by itself. */
 #define ECU_PEDAL_RELEASE_AFTER_MS    500u
+/* ECU_TEST_RELAXED: the same at once when the inverter was not ready for this long.
+ * One bad message is shorter. */
+#define ECU_CM200_LOST_MS             50u
 /* The CAN controller does not repeat a frame that lost the bus (automatic
  * retransmission is off), so the CAN task sends a lost command again, and only
  * this many lost commands in a row (10 ms each) are a CAN fault. */

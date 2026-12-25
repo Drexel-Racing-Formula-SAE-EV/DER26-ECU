@@ -18,12 +18,17 @@
 /* Lost or bad CM200 feedback cuts torque at once (cm200_allows_torque). It
  * becomes a latched fault, which opens the AIRs and powers the inverter down,
  * only after this long. A fault the inverter itself reports still latches. */
-#if defined(ECU_WHEELS_UP_60S) && ECU_WHEELS_UP_60S
+#if (defined(ECU_WHEELS_UP_60S) && ECU_WHEELS_UP_60S) || (defined(ECU_TEST_RELAXED) && ECU_TEST_RELAXED)
 #define ECU_CM200_FEEDBACK_HOLD_MS 5000u
 #else
 #define ECU_CM200_FEEDBACK_HOLD_MS 2000u
 #endif
+#define ECU_CM200_FAULT_CLEAR_MS 500u
+#define ECU_CM200_FAULT_RETRIES 3u
+#define ECU_CM200_FAULT_FORGET_MS 60000u    /* without a fault: count from 0 again */
+#define ECU_CM200_FAULT_POWER_OFF_MS 2000u  /* then switch the inverter off and on */
 #define ECU_RTD_BUZZ_TIME_MS 2000u
+#define ECU_RTD_BUZZ_FAULT_MS 200u          /* a shorter fault does not stop the start */
 #define ECU_RTD_TRIP_PULSE_MS 100u
 
 typedef enum {
@@ -102,6 +107,14 @@ typedef struct
     bool feedback_lost;
     uint32_t feedback_lost_tick;
     uint32_t controller_power_tick;
+    /* ECU_TEST_RELAXED only. An inverter fault that is gone for
+     * ECU_CM200_FAULT_CLEAR_MS is cleared, ECU_CM200_FAULT_RETRIES times. */
+    bool fault;
+    bool fault_counted;
+    bool power_off;             /* the fault stays: restart the inverter */
+    uint8_t fault_count;
+    uint32_t fault_tick;
+    uint32_t fault_seen_tick;
 } ecu_cm200_supervisor_t;
 
 bool ecu_faults_clear(const ecu_fault_inputs_t *faults);

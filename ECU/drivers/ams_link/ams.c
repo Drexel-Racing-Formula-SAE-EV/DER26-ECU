@@ -1209,7 +1209,12 @@ bool ams_temperature_coverage_ok(const ams_t *dev)
     /* AMS owns the per-segment masks. Use its fresh validity bit and require
      * an explicit warning plus the matching aggregate floor for degraded data. */
     return dev->temp_valid && dev->ams_soft_fault &&
+#if ECU_TEST_RELAXED
+           /* The AMS's own floor with AMS_TEST_RELAXED. */
+           (dev->usable_temp_count >= AMS_TOTAL_TEMP_COUNT / 2u) &&
+#else
            (dev->usable_temp_count >= AMS_TOTAL_TEMP_COUNT - 2u * NSEGS) &&
+#endif
            (dev->usable_temp_count < AMS_TOTAL_TEMP_COUNT);
 #else
     return false;
