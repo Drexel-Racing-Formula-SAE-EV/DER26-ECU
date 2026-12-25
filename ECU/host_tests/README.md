@@ -46,3 +46,7 @@ The suite currently contains 79 named test functions plus protocol probes, diffe
 The following still require the ARM target build and/or hardware: generated HAL/MSP startup, actual ADC sampling, timer capture electrical behavior, UART/CAN transceivers, SD-card signal/power behavior, interrupt priority/timing, task WCET, stack margins, watchdog operation, and physical safe-output verification.
 
 The GitHub workflow runs host CI, sanitizers, GCC and bounded Clang analyzers, a headless ARM-GCC build, and a weekly/manual long-stress job.
+
+## Kernel tests
+
+`make kernel-test` runs the real FreeRTOS kernel of this repository, with its `FreeRTOSConfig.h`, on an emulated Cortex-M7 (`qemu-system-arm`, machine `mps2-an500`). It needs `qemu-system-arm` and `gcc-arm-none-eabi`. A new test is a `.c` file with `run_tests()` in `kernel/` and two lines in `kernel/run.sh`.

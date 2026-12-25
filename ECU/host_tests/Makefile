@@ -171,6 +171,7 @@ help:
 	@echo "  make can-clock-contract-gate Verify 1M/500k/250k HSE-derived CAN timing"
 	@echo "  make derflash-test Run the USB update tool against a fake serial port"
 	@echo "  make ci         Run unit, regression, power protocol, SIL, gates, and analyzer targets"
+	@echo "  make kernel-test Run the real FreeRTOS kernel in the emulator (qemu-system-arm)"
 	@echo "  make clean      Remove build outputs"
 
 make-build-dir:
@@ -239,6 +240,13 @@ rtos-log-test: make-build-dir
 		unit/rtos_log_test.c -o $(BUILD_DIR)/rtos_log_test
 	$(BUILD_DIR)/rtos_log_test $(BUILD_DIR)/timeline.bin
 	$(PYTHON) -B tools/test_timeline.py $(REPO_ROOT) $(BUILD_DIR)/timeline.bin
+
+# The real FreeRTOS kernel on an emulated Cortex-M7. Needs qemu-system-arm and the ARM
+# compiler, so it runs with the firmware build and not in `ci`.
+.PHONY: kernel-test
+kernel-test: make-build-dir
+	bash kernel/run.sh $(BUILD_DIR)/kernel
+	$(PYTHON) -B $(REPO_ROOT)/Tools/logs/timeline.py $(BUILD_DIR)/kernel/kernel_timeline.bin
 
 # Crash record through a reset and a power-off.
 ecu-crash-test: make-build-dir

@@ -136,8 +136,13 @@ jobs:
             gcc-arm-none-eabi \
             binutils-arm-none-eabi \
             libnewlib-arm-none-eabi \
+            qemu-system-arm \
             make \
             python3
+
+      - name: Run the FreeRTOS kernel tests in the emulator
+        working-directory: ECU/host_tests
+        run: make kernel-test && rm -rf build
 
       - name: Build ECU firmware headlessly
         run: bash ci/stm32/build_ecu_headless_gcc.sh
