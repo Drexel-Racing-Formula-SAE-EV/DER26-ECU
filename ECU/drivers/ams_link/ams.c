@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "drivers/ams_link/ams.h"
+#include "shared/can/ams_ecu_messages.h"
 
 typedef struct
 {
@@ -489,7 +490,9 @@ static bool ams_parse_compact_status_frame(ams_t *dev, const uint8_t *data, uint
         return false;
     }
 
-    sequence = data[1];
+    can_status_t message;
+    can_status_unpack(data, &message);
+    sequence = message.sequence;
     if(dev->compact_status_valid)
     {
         expected = (uint8_t)(dev->compact_sequence + 1u);
@@ -516,33 +519,32 @@ static bool ams_parse_compact_status_frame(ams_t *dev, const uint8_t *data, uint
         dev->compact_sequence_fault = false;
     }
 
-    dev->compact_protocol_version = data[0];
-    dev->compact_protocol_valid = (data[0] == AMS_ECU_COMPACT_PROTOCOL_VERSION);
+    dev->compact_protocol_version = message.version;
+    dev->compact_protocol_valid = (message.version == AMS_ECU_COMPACT_PROTOCOL_VERSION);
     dev->compact_sequence = sequence;
-    dev->compact_state = data[2];
+    dev->compact_state = message.state;
     dev->compact_status_flags = data[3];
     dev->compact_fault_flags = data[4];
-    dev->voltage_fault_reason = data[5];
-    dev->temp_fault_reason = data[6];
-    dev->current_fault_reason = data[7];
+    dev->voltage_fault_reason = message.voltage_reason;
+    dev->temp_fault_reason = message.temp_reason;
+    dev->current_fault_reason = message.current_reason;
 
-    dev->bms_ok = bit_is_set(data[3], 0u);
-    dev->bms_inhibited = bit_is_set(data[3], 1u);
-    dev->ams_hard_fault = bit_is_set(data[3], 2u);
-    dev->ams_soft_fault = bit_is_set(data[3], 3u);
-    dev->voltage_valid = bit_is_set(data[3], 4u);
-    dev->current_valid = bit_is_set(data[3], 5u);
-    dev->temp_valid = bit_is_set(data[3], 6u);
-    dev->ams_can_fault = bit_is_set(data[3], 7u);
+    dev->bms_ok = message.bms_ok;
+    dev->bms_inhibited = message.bms_inhibited;
+    dev->ams_hard_fault = message.hard_fault;
+    dev->ams_soft_fault = message.soft_fault;
+    dev->voltage_valid = message.voltage_valid;
+    dev->current_valid = message.current_valid;
+    dev->temp_valid = message.temp_valid;
+    dev->ams_can_fault = message.can_fault;
 
-    dev->voltage_fault = bit_is_set(data[4], 0u);
-    dev->temp_fault = bit_is_set(data[4], 1u);
-    dev->current_fault = bit_is_set(data[4], 2u);
-    /* Bit 3 is reserved until AMS firmware actually decodes IMD state. */
-    dev->charger_fault = bit_is_set(data[4], 4u);
-    dev->adbms_diag_fault = bit_is_set(data[4], 5u);
-    dev->task_heartbeat_fault = bit_is_set(data[4], 6u);
-    dev->logger_heartbeat_fault = bit_is_set(data[4], 7u);
+    dev->voltage_fault = message.voltage_fault;
+    dev->temp_fault = message.temp_fault;
+    dev->current_fault = message.current_fault;
+    dev->charger_fault = message.charger_fault;
+    dev->adbms_diag_fault = message.adbms_diag_fault;
+    dev->task_heartbeat_fault = message.task_heartbeat_fault;
+    dev->logger_heartbeat_fault = message.log_heartbeat_fault;
 
     dev->compact_status_valid = true;
     dev->compact_status_rx_count++;
@@ -569,10 +571,12 @@ static bool ams_parse_compact_electrical_frame(ams_t *dev, const uint8_t *data, 
         return false;
     }
 
-    dev->pack_voltage_0p1v = u16_be(&data[0]);
-    dev->pack_current_0p1a = s16_be(&data[2]);
-    dev->min_cell_mv = u16_be(&data[4]);
-    dev->max_cell_mv = u16_be(&data[6]);
+    can_electrical_t message;
+    can_electrical_unpack(data, &message);
+    dev->pack_voltage_0p1v = message.pack_voltage;
+    dev->pack_current_0p1a = message.pack_current;
+    dev->min_cell_mv = message.min_cell;
+    dev->max_cell_mv = message.max_cell;
     const uint32_t pack_voltage_mv =
         (uint32_t)dev->pack_voltage_0p1v * 100u;
     const uint32_t minimum_possible_pack_mv =
@@ -616,10 +620,12 @@ static bool ams_parse_compact_thermal_frame(ams_t *dev, const uint8_t *data, uin
         return false;
     }
 
-    dev->max_temp_0p1c = s16_be(&data[0]);
-    dev->min_temp_0p1c = s16_be(&data[2]);
-    dev->avg_temp_0p1c = s16_be(&data[4]);
-    dev->max_fan_percent = data[6];
+    can_thermal_t message;
+    can_thermal_unpack(data, &message);
+    dev->max_temp_0p1c = message.max_temp;
+    dev->min_temp_0p1c = message.min_temp;
+    dev->avg_temp_0p1c = message.avg_temp;
+    dev->max_fan_percent = message.max_fan;
     dev->thermal_flags = data[7];
     dev->compact_thermal_valid = true;
     dev->compact_thermal_sane = ((dev->min_temp_0p1c >= AMS_TEMP_VALID_MIN_0P1C) &&
@@ -645,14 +651,16 @@ static bool ams_parse_compact_health_frame(ams_t *dev, const uint8_t *data, uint
         return false;
     }
 
-    dev->max_voltage_segment = data[0];
-    dev->max_voltage_cell = data[1];
-    dev->min_voltage_segment = data[2];
-    dev->min_voltage_cell = data[3];
-    dev->max_temp_segment = data[4];
-    dev->max_temp_sensor = data[5];
-    dev->usable_cell_count = data[6];
-    dev->usable_temp_count = data[7];
+    can_health_t message;
+    can_health_unpack(data, &message);
+    dev->max_voltage_segment = message.max_cell_segment;
+    dev->max_voltage_cell = message.max_cell_index;
+    dev->min_voltage_segment = message.min_cell_segment;
+    dev->min_voltage_cell = message.min_cell_index;
+    dev->max_temp_segment = message.max_temp_segment;
+    dev->max_temp_sensor = message.max_temp_index;
+    dev->usable_cell_count = message.usable_cells;
+    dev->usable_temp_count = message.usable_temps;
     dev->compact_health_valid = true;
     dev->compact_health_sane = ((dev->max_voltage_segment < NSEGS) &&
                                 (dev->min_voltage_segment < NSEGS) &&
@@ -682,12 +690,14 @@ static bool ams_parse_current_diag_frame(ams_t *dev,
         return false;
     }
 
-    dev->current_source = data[0];
-    dev->current_quality = data[1];
-    dev->current_boundary = data[2];
-    dev->current_source_epoch = data[3];
-    dev->current_sample_sequence_low = u16_be(&data[4]);
-    dev->current_sample_age_ms = u16_be(&data[6]);
+    can_current_source_t message;
+    can_current_source_unpack(data, &message);
+    dev->current_source = message.source;
+    dev->current_quality = message.quality;
+    dev->current_boundary = message.boundary;
+    dev->current_source_epoch = message.epoch;
+    dev->current_sample_sequence_low = message.sequence;
+    dev->current_sample_age_ms = message.sample_age;
     dev->current_physical_sample_tick =
         now_ms - (uint32_t)dev->current_sample_age_ms;
     dev->current_diag_valid = true;
@@ -1058,11 +1068,13 @@ bool ams_parse_can_frame(ams_t *dev, uint32_t std_id, bool is_standard, uint8_t 
     if(std_id == AMS_ECU_FAST_CURRENT_CANBUS_ID)
     {
         /* No mark_rx(): see fast_current_0p1a. */
-        dev->fast_current_0p1a = s16_be(&data[0]);
-        dev->fast_current_valid = ((data[2] & 1u) != 0u) &&
+        can_fast_current_t message;
+        can_fast_current_unpack(data, &message);
+        dev->fast_current_0p1a = message.current;
+        dev->fast_current_valid = message.valid &&
             (dev->fast_current_0p1a >= AMS_CURRENT_VALID_MIN_0P1A) &&
             (dev->fast_current_0p1a <= AMS_CURRENT_VALID_MAX_0P1A);
-        dev->fast_current_sequence = data[3];
+        dev->fast_current_sequence = message.sequence;
         dev->fast_current_rx_count++;
         dev->last_fast_current_rx_tick = now_ms;
         return true;
