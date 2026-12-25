@@ -27,6 +27,9 @@ typedef struct {
     HAL_StatusTypeDef tim_ic_it_status;
     HAL_StatusTypeDef tim_ic_status;
     uint32_t tim_pwm_calls;
+    uint32_t adc_channel;
+    uint16_t adc_count;
+    HAL_StatusTypeDef adc_status;
     uint32_t tim_pwm_channel;
     uint32_t tim_base_calls;
     uint32_t tim_ic_it_calls;

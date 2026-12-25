@@ -39,7 +39,7 @@ Each source file sits next to its header, in the folder for its layer. The firmw
 - `cm200.c`: inverter messages.
 - `canbus.c`: the CAN peripheral.
 - `ams_link/`: what the ECU receives from the AMS.
-- `sensors/`: pedals and brakes (`poten`, `pressure_sensor`, `map`), coolant (`ntc`, `flow_sensor`) and the IMU (`mpu6050`).
+- `sensors/`: pedals and brakes (`poten`, `pressure_sensor`, `map`), coolant (`sensor`: one table row for each analog sensor, `flow_sensor`) and the IMU (`mpu6050`).
 - `outputs/`: PWM and dashboard.
 - `storage/`: SD card service and clock.
 

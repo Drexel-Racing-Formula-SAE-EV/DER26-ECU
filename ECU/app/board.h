@@ -23,7 +23,6 @@
 #include "drivers/sensors/mpu6050.h"
 #include "drivers/outputs/dashboard.h"
 #include "drivers/sensors/flow_sensor.h"
-#include "drivers/sensors/ntc.h"
 #include "drivers/outputs/pwm.h"
 #include "drivers/ams_link/ams.h"
 #include "drivers/cm200.h"
@@ -39,16 +38,8 @@
  * other direction clamps to 0 % or leaves the fault window; a different span
  * gives a sensor split and an APPS fault. Replace with a measured full-pedal
  * sweep (`apps` CLI) before any driving. */
-// TODO: Calibrate
-// 0.5V-4.5V Sensor output * 2/3 VDiv = 0.33V-3V * 4095 / 3.3V = 413Ct-3723Ct
-#define COOL_PRESS_MIN 413
-#define COOL_PRESS_MAX 3723
-
 #define BSE1_ADC_CH 13
 #define BSE2_ADC_CH 9
-#define COOL_PRESS_ADC_CH 7
-#define COOL_TEMP1_CH 15
-#define COOL_TEMP2_CH 14
 
 #define CM_CANBUS_ID 0x0C0
 
@@ -58,10 +49,7 @@ typedef struct {
 	poten_t apps2;
 	pressure_sensor_t bse1;
 	pressure_sensor_t bse2;
-	pressure_sensor_t cool_pressure;
  	flow_sensor_t cool_flow;
- 	ntc_t cool_temp1;
- 	ntc_t cool_temp2;
  	pwm_t cool_pump;
  	canbus_t canbus;
 	cli_t cli;

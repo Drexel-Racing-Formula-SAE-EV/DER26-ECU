@@ -67,7 +67,7 @@ DRIVER_PROD_SRC := \
 	$(ECU_ROOT)/drivers/outputs/pwm.c \
 	$(ECU_ROOT)/drivers/sensors/flow_sensor.c \
 	$(ECU_ROOT)/logic/cooling/cooling_control.c \
-	$(ECU_ROOT)/drivers/sensors/ntc.c \
+	$(ECU_ROOT)/drivers/sensors/sensor.c \
 	$(ECU_ROOT)/app/cli.c \
 	$(ECU_ROOT)/drivers/outputs/dashboard.c \
 	$(ECU_ROOT)/drivers/sensors/mpu6050.c \

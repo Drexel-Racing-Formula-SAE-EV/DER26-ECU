@@ -7,7 +7,7 @@
 #include "drivers/sensors/flow_sensor.h"
 #include "drivers/sensors/map.h"
 #include "drivers/sensors/mpu6050.h"
-#include "drivers/sensors/ntc.h"
+#include "drivers/sensors/sensor.h"
 #include "drivers/sensors/poten.h"
 #include "drivers/sensors/pressure_sensor.h"
 #include "drivers/outputs/pwm.h"
@@ -651,23 +651,6 @@ static void test_can_tx_error_ownership_contract(void)
 static void test_cooling_control_contract(void)
 {
     bool valid = false;
-    EXPECT_NEAR(ecu_coolant_temp_sen04_5_from_adc(1365u, &valid),
-                37.78, 0.25);
-    EXPECT_TRUE(valid);
-    EXPECT_NEAR(ecu_coolant_temp_sen04_5_from_adc(286u, &valid),
-                93.33, 0.5);
-    EXPECT_TRUE(valid);
-    (void)ecu_coolant_temp_sen04_5_from_adc(0u, &valid);
-    EXPECT_FALSE(valid);
-    (void)ecu_coolant_temp_sen04_5_from_adc(4095u, &valid);
-    EXPECT_FALSE(valid);
-
-    EXPECT_NEAR(ecu_coolant_pressure_100psi_from_adc(413u, &valid),
-                0.0, 0.2);
-    EXPECT_TRUE(valid);
-    EXPECT_NEAR(ecu_coolant_pressure_100psi_from_adc(3723u, &valid),
-                100.0, 0.2);
-    EXPECT_TRUE(valid);
     EXPECT_NEAR(ecu_coolant_flow_bv2000_from_hz(62.5f, true, &valid),
                 5.0, 0.001);
     EXPECT_TRUE(valid);
@@ -759,17 +742,52 @@ static void test_cooling_absent_sensors_contract(void)
     EXPECT_TRUE(tripped);
 }
 
-static void test_ntc_contract(void)
+static void test_sensor_contract(void)
 {
+    static const struct { sensor_id_t id; uint16_t count; sensor_state_t state; double value, near; } cases[] =
+    {
+        {SENSOR_COOLANT_IN,       1365u, SENSOR_OK,       37.78, 0.25},
+        {SENSOR_COOLANT_OUT,       286u, SENSOR_OK,       93.33, 0.5},
+        {SENSOR_COOLANT_IN,          0u, SENSOR_TOO_LOW,  0.0,   0.0},
+        {SENSOR_COOLANT_IN,       4095u, SENSOR_TOO_HIGH, 0.0,   0.0},
+        {SENSOR_COOLANT_PRESSURE,  413u, SENSOR_OK,       0.0,   0.2},
+        {SENSOR_COOLANT_PRESSURE, 3723u, SENSOR_OK,       100.0, 0.2},
+        {SENSOR_COOLANT_PRESSURE,  289u, SENSOR_TOO_LOW,  0.0,   0.0},
+        {SENSOR_COOLANT_PRESSURE, 3847u, SENSOR_TOO_HIGH, 0.0,   0.0},
+    };
+    for(size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); i++)
+    {
+        sensor_reading_t reading;
+        sensor_convert(cases[i].id, cases[i].count, &reading);
+        EXPECT_EQ_U32(reading.state, cases[i].state);
+        EXPECT_EQ_U32(reading.count, cases[i].count);
+        if(cases[i].state == SENSOR_OK) EXPECT_NEAR(reading.value, cases[i].value, cases[i].near);
+        else EXPECT_TRUE(isnan(reading.value));
+    }
+    EXPECT_EQ_U32(sensor_table[SENSOR_COOLANT_PRESSURE].channel, 7u);
+    EXPECT_EQ_U32(sensor_table[SENSOR_COOLANT_IN].channel, 15u);
+    EXPECT_EQ_U32(sensor_table[SENSOR_COOLANT_OUT].channel, 14u);
+
     ADC_HandleTypeDef adc = {0};
-    ntc_t ntc;
-    memset(&ntc, 0xA5, sizeof(ntc));
-    ntc_init(&ntc, &adc, 15u);
-    EXPECT_TRUE(ntc.hadc == &adc);
-    EXPECT_EQ_U32(ntc.channel, 15u);
-    EXPECT_EQ_U32(ntc.count, 0u);
-    EXPECT_NEAR(ntc.temp, 0.0, 0.001);
-    ntc_init(NULL, &adc, 0u);
+    sensor_reading_t reading = {.state = SENSOR_OK, .value = 1.0f, .count = 5u};
+    if(!sensor_table[SENSOR_COOLANT_IN].fitted)
+    {
+        sensor_read(SENSOR_COOLANT_IN, &adc, &reading);
+        EXPECT_EQ_U32(reading.state, SENSOR_NOT_FITTED);
+        EXPECT_EQ_U32(reading.count, 0u);
+    }
+    else
+    {
+        host_hal.adc_status = HAL_OK;
+        host_hal.adc_count = 1365u;
+        sensor_read(SENSOR_COOLANT_IN, &adc, &reading);
+        EXPECT_EQ_U32(host_hal.adc_channel, 15u);
+        EXPECT_EQ_U32(reading.state, SENSOR_OK);
+        host_hal.adc_status = HAL_TIMEOUT;
+        sensor_read(SENSOR_COOLANT_IN, &adc, &reading);
+        EXPECT_EQ_U32(reading.state, SENSOR_NO_READING);
+        EXPECT_EQ_U32(reading.count, 1365u);
+    }
 }
 
 int main(void)
@@ -786,7 +804,7 @@ int main(void)
     run_test("CAN TX error ownership", test_can_tx_error_ownership_contract);
     run_test("cooling conversions/pump/fault contract", test_cooling_control_contract);
     run_test("cooling absent temp/pressure sensors", test_cooling_absent_sensors_contract);
-    run_test("NTC initialization contract", test_ntc_contract);
+    run_test("sensor table contract", test_sensor_contract);
 
     if(failures != 0)
     {
