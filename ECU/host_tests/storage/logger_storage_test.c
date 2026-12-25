@@ -165,8 +165,23 @@ static void run(uint32_t ms)
     if(setjmp(stop) == 0) logger_task_fn(&app);
 }
 
+#if ECU_CRASH_DUMP
+/* A crash dump waits in RAM at the start of every run of this build. */
+static uint8_t dump_data[20004];
+static bool dump_waits;
+const uint8_t *crash_dump_waiting(uint32_t *size)
+{
+    *size = sizeof(dump_data);
+    return dump_waits ? dump_data : NULL;
+}
+void crash_dump_done(void) { dump_waits = false; }
+#endif
+
 static void new_card(void)
 {
+#if ECU_CRASH_DUMP
+    dump_waits = true;
+#endif
     sd_sim_reset();
     memcpy(sd_sim_blocks, image, sizeof(image));
 }
@@ -222,6 +237,9 @@ int main(void)
     CHECK(sdcard_service_card_init() == FR_OK, "%s", "card init");
     CHECK(f_mkfs(USERPath, FM_ANY, 0u, work, sizeof(work)) == FR_OK, "%s", "mkfs");
     memcpy(image, sd_sim_blocks, sizeof(image));
+#if ECU_CRASH_DUMP
+    for(size_t i = 0u; i < sizeof(dump_data); i++) dump_data[i] = (uint8_t)((i * 7u) ^ (i >> 8u));
+#endif
 
     /* Nothing wrong. */
     const uint32_t length = 12000u;
@@ -363,6 +381,40 @@ int main(void)
     CHECK(task_rows >= 6u && error_rows >= 9u && stuff >= 8u && stuff <= app.can_errors.stuff && wrong == 0u,
           "%u %u %u %u", task_rows, error_rows, stuff, wrong);
     puts("PASS events, AMS noise counters and both boards' crash records are in the files");
+
+#if ECU_CRASH_DUMP
+    /* The dump of that run, and what happens to it when the card has a problem. */
+    static uint8_t got[sizeof(dump_data) + 1u];
+#define DUMP_ON_CARD() ((f_open(&f, "CRASH000.DMP", FA_READ) == FR_OK) && \
+    (f_read(&f, got, sizeof(got), &n) == FR_OK) && (f_close(&f) == FR_OK) && \
+    (n == sizeof(dump_data)) && (memcmp(got, dump_data, sizeof(dump_data)) == 0))
+    CHECK(DUMP_ON_CARD() && !dump_waits, "%u bytes", n);
+    CHECK(strstr(evt, ",CRASH_DUMP,20004,CRASH000.DMP,") != NULL, "%s", evt);
+    unsigned kept = 0u;
+    for(uint32_t at = 1u; at <= 120u; at++)
+    {
+        new_card(); sd_sim.refuse_from = at; sd_sim.refuse_count = 4u; run(length + 8000u);
+        CHECK(all_logging(), "write %u", (unsigned)at);
+        CHECK(sdcard_service_card_init() == FR_OK && sdcard_service_mount() == FR_OK, "%s", "mount");
+        if(dump_waits) kept++;
+        else
+        {
+            bool found = false;
+            char name[24];
+            for(unsigned i = 0u; !found && (i < 3u); i++)
+            {
+                (void)snprintf(name, sizeof(name), "CRASH%03u.DMP", i);
+                found = (f_open(&f, name, FA_READ) == FR_OK) && (f_read(&f, got, sizeof(got), &n) == FR_OK) &&
+                        (f_close(&f) == FR_OK) && (n == sizeof(dump_data)) &&
+                        (memcmp(got, dump_data, sizeof(dump_data)) == 0);
+            }
+            CHECK(found, "write %u: gone from RAM and not on the card", (unsigned)at);
+        }
+    }
+    new_card(); sd_sim.absent = true; run(length);
+    CHECK(dump_waits, "%s", "no card");
+    printf("PASS crash dump: on the card, or still in RAM (%u of 120 failed writes, no card)\n", kept);
+#endif
 
     if(failures != 0u) { printf("%u failures\n", failures); return 1; }
     puts("PASS data logger on a simulated card");

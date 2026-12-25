@@ -42,6 +42,11 @@
     "target": "core-host-syntax/headless-build",
     "rationale": "CLI commands for the SD card and data logger."
   },
+  "app/logging/crash_dump.c": {
+    "status": "target-build",
+    "target": "STM32 build",
+    "rationale": "Off by default; checked on the image in the ARM emulator with CrashDebug and GDB."
+  },
   "app/logging/ecu_crash.c": {
     "status": "host-executed",
     "target": "ecu-crash-test"

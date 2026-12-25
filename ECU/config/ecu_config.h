@@ -109,6 +109,11 @@
 #if ECU_TEST_RELAXED && !ECU_PACK_60S
 #error "ECU_TEST_RELAXED is for wheels-up-60s and drive-60s"
 #endif
+/* Saves the memory of the ECU at a crash (app/logging/crash_dump.h). Not in the car until it
+ * is tested on the bench. */
+#if defined(ECU_CRASH_DUMP) && ECU_CRASH_DUMP && ECU_DRIVE_60S
+#error "ECU_CRASH_DUMP is for the bench"
+#endif
 
 #ifndef ECU_PEDAL_SQUARED
 #define ECU_PEDAL_SQUARED 0

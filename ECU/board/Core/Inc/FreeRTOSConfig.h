@@ -169,6 +169,9 @@ standard names. */
 /* Section where parameter definitions can be added (for instance, to override default ones in FreeRTOS.h) */
 #define configRECORD_STACK_HIGH_ADDRESS          1  /* drivers/call_stack.c */
 #define INCLUDE_xTaskGetIdleTaskHandle           1
+#if defined(ECU_CRASH_DUMP) && ECU_CRASH_DUMP
+#define configINCLUDE_FREERTOS_TASK_C_ADDITIONS_H 1 /* the scheduler's lists for a crash dump */
+#endif
 extern void task_time_switch_out(const void *task, volatile uint32_t *top);
 #define traceTASK_SWITCHED_OUT() \
     task_time_switch_out((const void *)pxCurrentTCB, pxCurrentTCB->pxTopOfStack)

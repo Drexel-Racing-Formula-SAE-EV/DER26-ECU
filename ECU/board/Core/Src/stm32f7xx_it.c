@@ -48,6 +48,14 @@
   ecu_crash_exception((reason), (uintptr_t)__builtin_return_address(0), \
                       (uintptr_t)__builtin_dwarf_cfa())
 
+#if defined(ECU_CRASH_DUMP) && ECU_CRASH_DUMP
+/* The CPU enters app/logging/crash_dump.c, which saves the registers and jumps here. */
+#define HardFault_Handler  HardFault_after_registers
+#define MemManage_Handler  MemManage_after_registers
+#define BusFault_Handler   BusFault_after_registers
+#define UsageFault_Handler UsageFault_after_registers
+#endif
+
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
