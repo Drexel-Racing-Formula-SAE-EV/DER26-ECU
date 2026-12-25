@@ -64,8 +64,6 @@ typedef struct
     uint8_t flags;
 } ecu_coolant_pump_command_t;
 
-float ecu_coolant_temp_sen04_5_from_adc(uint16_t count, bool *valid);
-float ecu_coolant_pressure_100psi_from_adc(uint16_t count, bool *valid);
 float ecu_coolant_flow_bv2000_from_hz(float frequency_hz, bool input_valid,
                                       bool *valid);
 void ecu_cooling_monitor_init(ecu_cooling_monitor_t *monitor);

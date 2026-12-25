@@ -1,32 +1,12 @@
 /*
  * cooling_control.c
- *
- * SEN-04-5 conversion uses the two 1 kohm sense resistors populated on the
- * ECU miscellaneous board and the manufacturer's published typical points:
- * 100 F = 500 ohm, 200 F = 75 ohm, 300 F = 19 ohm.  The resulting
- * Steinhart-Hart fit is an implementation starting point; target release still
- * requires a measured bath calibration and remains separately gated.
+ * Flow, plausibility and pump command. Temperatures and pressure: drivers/sensors/sensor.c.
  */
 #include "logic/cooling/cooling_control.h"
 #include "config/ecu_config.h"
 
 #include <math.h>
 #include <stddef.h>
-
-#define ECU_ADC_FULL_SCALE_COUNTS       4095.0f
-#define ECU_ADC_REFERENCE_V             3.3f
-#define ECU_SEN04_5_PULLUP_OHM          1000.0f
-#define ECU_SEN04_5_SHORT_COUNT_MAX     8u
-#define ECU_SEN04_5_OPEN_COUNT_MIN      4087u
-#define ECU_SEN04_5_SH_A                1.58954030e-3f
-#define ECU_SEN04_5_SH_B                2.65781670e-4f
-#define ECU_SEN04_5_SH_C               -1.04527165e-7f
-#define ECU_SEN04_5_MIN_C              -25.0f
-#define ECU_SEN04_5_MAX_C              155.0f
-
-#define ECU_PRESS_SENSOR_DIVIDER_GAIN   1.5f
-#define ECU_PRESS_SENSOR_MIN_V          0.35f
-#define ECU_PRESS_SENSOR_MAX_V          4.65f
 
 #define ECU_BV2000_PULSES_PER_LITER     750.0f
 #define ECU_BV2000_MIN_LPM              2.0f
@@ -37,69 +17,6 @@ static float clampf_local(float value, float low, float high)
     if(value < low) return low;
     if(value > high) return high;
     return value;
-}
-
-float ecu_coolant_temp_sen04_5_from_adc(uint16_t count, bool *valid)
-{
-    if(valid != NULL) *valid = false;
-    if((count <= ECU_SEN04_5_SHORT_COUNT_MAX) ||
-       (count >= ECU_SEN04_5_OPEN_COUNT_MIN))
-    {
-        return NAN;
-    }
-
-    const float denominator = ECU_ADC_FULL_SCALE_COUNTS - (float)count;
-    if(denominator <= 0.0f)
-    {
-        return NAN;
-    }
-    const float resistance_ohm =
-        ECU_SEN04_5_PULLUP_OHM * (float)count / denominator;
-    if(!isfinite(resistance_ohm) || (resistance_ohm <= 0.0f))
-    {
-        return NAN;
-    }
-
-    const float log_r = logf(resistance_ohm);
-    const float inv_kelvin = ECU_SEN04_5_SH_A +
-        (ECU_SEN04_5_SH_B * log_r) +
-        (ECU_SEN04_5_SH_C * log_r * log_r * log_r);
-    if(!isfinite(inv_kelvin) || (inv_kelvin <= 0.0f))
-    {
-        return NAN;
-    }
-
-    const float temperature_c = (1.0f / inv_kelvin) - 273.15f;
-    if(!isfinite(temperature_c) ||
-       (temperature_c < ECU_SEN04_5_MIN_C) ||
-       (temperature_c > ECU_SEN04_5_MAX_C))
-    {
-        return NAN;
-    }
-    if(valid != NULL) *valid = true;
-    return temperature_c;
-}
-
-float ecu_coolant_pressure_100psi_from_adc(uint16_t count, bool *valid)
-{
-    if(valid != NULL) *valid = false;
-    if(count > (uint16_t)ECU_ADC_FULL_SCALE_COUNTS)
-    {
-        return NAN;
-    }
-
-    const float adc_v = ((float)count * ECU_ADC_REFERENCE_V) /
-                        ECU_ADC_FULL_SCALE_COUNTS;
-    const float sensor_v = adc_v * ECU_PRESS_SENSOR_DIVIDER_GAIN;
-    if(!isfinite(sensor_v) || (sensor_v < ECU_PRESS_SENSOR_MIN_V) ||
-       (sensor_v > ECU_PRESS_SENSOR_MAX_V))
-    {
-        return NAN;
-    }
-
-    const float pressure_psi = 25.0f * (sensor_v - 0.5f);
-    if(valid != NULL) *valid = true;
-    return clampf_local(pressure_psi, 0.0f, 100.0f);
 }
 
 float ecu_coolant_flow_bv2000_from_hz(float frequency_hz, bool input_valid,

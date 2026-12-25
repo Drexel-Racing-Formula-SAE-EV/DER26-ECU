@@ -59,10 +59,8 @@ static void test_board_init_wires_every_device(void)
 
     EXPECT_TRUE(board.bse1.handle == &adc3);
     EXPECT_TRUE(board.bse2.handle == &adc3);
-    EXPECT_TRUE(board.cool_pressure.handle == &adc3);
     EXPECT_EQ_U32(board.bse1.channel, BSE1_ADC_CH);
     EXPECT_EQ_U32(board.bse2.channel, BSE2_ADC_CH);
-    EXPECT_EQ_U32(board.cool_pressure.channel, COOL_PRESS_ADC_CH);
 
     EXPECT_TRUE(board.cool_flow.htim == &tim5);
     EXPECT_EQ_U32(board.cool_flow.clock_freq, 108000000u);
@@ -70,11 +68,6 @@ static void test_board_init_wires_every_device(void)
     EXPECT_EQ_U32(board.cool_flow.total_channel, TIM_CHANNEL_1);
     EXPECT_TRUE(board.cool_flow.stale);
     EXPECT_EQ_U32(host_hal.tim_ic_it_calls, ECU_COOLANT_FLOW_SENSOR_REQUIRED ? 1u : 0u);
-
-    EXPECT_TRUE(board.cool_temp1.hadc == &adc3);
-    EXPECT_TRUE(board.cool_temp2.hadc == &adc3);
-    EXPECT_EQ_U32(board.cool_temp1.channel, COOL_TEMP1_CH);
-    EXPECT_EQ_U32(board.cool_temp2.channel, COOL_TEMP2_CH);
 
     EXPECT_TRUE(board.cool_pump.htim == &tim4);
     EXPECT_TRUE(board.cool_pump.CCR == &host_tim4.CCR3);

@@ -1,4 +1,5 @@
 #include "support/fake_hal.h"
+#include "board/stm32f767.h"
 #include "cmsis_os.h"
 #include "task.h"
 
@@ -273,4 +274,18 @@ void host_queue_force_fail(QueueHandle_t queue, bool fail)
 void taskYIELD(void)
 {
     host_hal.yield_calls++;
+}
+
+HAL_StatusTypeDef stm32f767_adc_switch_channel(ADC_HandleTypeDef *hadc, uint32_t channel)
+{
+    (void)hadc;
+    host_hal.adc_channel = channel;
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef stm32f767_adc_read_checked(ADC_HandleTypeDef *hadc, uint16_t *count)
+{
+    (void)hadc;
+    if(host_hal.adc_status == HAL_OK) *count = host_hal.adc_count;
+    return host_hal.adc_status;
 }

@@ -246,7 +246,7 @@
     "status": "host-executed",
     "target": "drivers/board-integration"
   },
-  "drivers/sensors/ntc.c": {
+  "drivers/sensors/sensor.c": {
     "status": "host-executed",
     "target": "drivers/board-integration"
   },
