@@ -12,6 +12,9 @@
 
 #include "storage/sd_card_sim.h"
 #include "../../app/logging/ecu_data_logger.c"
+#include "app/logging/ecu_rtos_log.h"
+#include "drivers/fpu_flags.h"
+#include "drivers/task_time.h"
 
 app_data_t app;
 SPI_HandleTypeDef hspi6;

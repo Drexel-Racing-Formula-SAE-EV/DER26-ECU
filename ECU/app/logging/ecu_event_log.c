@@ -106,7 +106,7 @@ static event_state_t state[EV_COUNT];
 static ecu_event_row_t row[ROWS];
 static volatile uint32_t head, lost, most_rows;
 /* Written by the logger. */
-static volatile uint32_t tail, repeat_asked, ams_crash_seen;
+static volatile uint32_t tail, repeat_asked;
 static uint32_t repeat_done;
 static uint32_t restarts_seen, echoes_seen, bus_freed_seen, ecu_dips_seen;
 static int32_t ams_dips_seen;
@@ -182,7 +182,7 @@ void ecu_event_log_init(void)
     take_kept_rows();
     memset(state, 0, sizeof(state));
     head = tail = lost = most_rows = 0u;
-    repeat_asked = repeat_done = ams_crash_seen = ams_crash_count = 0u;
+    repeat_asked = repeat_done = ams_crash_count = 0u;
     restarts_seen = echoes_seen = bus_freed_seen = ecu_dips_seen = 0u;
     ams_dips_seen = 0;
     memset(supply, 0, sizeof(supply));
@@ -497,14 +497,12 @@ int32_t ecu_event_log_limit_reason(uint32_t now)
     return known ? why : -1;
 }
 
-bool ecu_event_log_ams_crash(crash_record_t *out, crash_calls_t *calls)
+uint32_t ecu_event_log_ams_crash(crash_record_t *out, crash_calls_t *calls)
 {
     taskENTER_CRITICAL();
     const uint32_t count = ams_crash_count;
     *out = ams_crash;
     *calls = ams_calls;
     taskEXIT_CRITICAL();
-    const bool is_new = count != ams_crash_seen;
-    ams_crash_seen = count;
-    return is_new;
+    return count;
 }

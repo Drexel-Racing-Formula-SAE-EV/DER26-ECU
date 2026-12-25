@@ -9,7 +9,7 @@
 #include <stdint.h>
 #include "FreeRTOS.h"
 #include "task.h"
-#include "drivers/storage/sdcard_service.h"
+#include "logic/faults/run_stats.h"
 
 typedef struct
 {
@@ -47,6 +47,10 @@ void ecu_data_logger_can_rx_isr(uint32_t id,
                                 bool known_cm200,
                                 bool parsed);
 void ecu_data_logger_get_diag(ecu_data_logger_diag_t *out);
+/* For log_feed.c. */
+rtos_queue_t ecu_data_logger_raw_queue(void);
+uint32_t ecu_data_logger_timelines_saved(void);
+bool ecu_data_logger_recording(void);
 bool ecu_data_logger_request_start(void);
 bool ecu_data_logger_request_stop(void);
 bool ecu_data_logger_request_flush(void);
@@ -54,13 +58,6 @@ bool ecu_data_logger_request_new_session(void);
 bool ecu_data_logger_set_rate(uint16_t hz);
 void ecu_data_logger_set_raw(bool enabled);
 void ecu_data_logger_mark(uint32_t marker);
-/* Command line only: the logger does it, and this waits for the result. number: how many
- * times, for the soak test. passed and diag may be NULL. */
-typedef enum
-{
-    LOGGER_SD_STATUS, LOGGER_SD_INIT, LOGGER_SD_MOUNT, LOGGER_SD_UNMOUNT, LOGGER_SD_TEST, LOGGER_SD_SOAK
-} logger_sd_t;
-FRESULT ecu_data_logger_sd(logger_sd_t command, uint32_t number, uint32_t *passed, sdcard_diag_t *diag);
 /* False: no good write to the SD card for LOGGER_CARD_LATE_MS. Not a fault. */
 bool ecu_data_logger_card_ok(uint32_t now_ms);
 

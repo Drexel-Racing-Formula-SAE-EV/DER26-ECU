@@ -8,6 +8,8 @@ import sys
 
 root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "ECU").resolve()
 logger = (root / "app/logging/ecu_data_logger.c").read_text()
+feed = (root / "app/logging/log_feed.c").read_text()
+feed_h = (root / "app/logging/log_feed.h").read_text()
 logger_h = (root / "app/logging/ecu_data_logger.h").read_text()
 app_h = (root / "app/app.h").read_text()
 app_c = (root / "app/app.c").read_text()
@@ -52,11 +54,11 @@ require(logger, "xTaskCreateStatic(logger_task_fn", "logger task must use static
 require(app_c, "app.logger_task = ecu_data_logger_task_start(&app);", "application must create logger task")
 require(logger, "LOGGER_RAW_RING_CAPACITY 512u", "raw ISR ring capacity must remain explicit")
 require(logger, "_Static_assert(sizeof(logger_raw_record_t) == 24u", "raw record ABI must remain guarded")
-require(logger, "_Static_assert(sizeof(decoded_snapshot_t) <= 256u",
+require(feed_h, "_Static_assert(sizeof(decoded_snapshot_t) <= 256u",
         "decoded logger snapshot must retain a bounded critical-copy size")
-if "s->ams = app->board.ams" in logger or "s->cm200 = app->board.cm200" in logger:
+if "s->ams = app->board.ams" in feed or "s->cm200 = app->board.cm200" in feed:
     errors.append("logger must not copy complete AMS/CM200 protocol objects while interrupts are masked")
-snapshot_body = function_body(logger, "static void capture_snapshot")
+snapshot_body = function_body(feed, "static void capture_snapshot")
 if snapshot_body:
     memset_pos = snapshot_body.find("memset(s, 0, sizeof(*s));")
     critical_pos = snapshot_body.find("taskENTER_CRITICAL();")

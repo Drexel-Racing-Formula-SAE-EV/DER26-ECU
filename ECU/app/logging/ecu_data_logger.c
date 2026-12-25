@@ -18,16 +18,13 @@
 #include "cmsis_os.h"
 #include "app/logging/ecu_crash.h"
 #include "app/logging/ecu_event_log.h"
-#include "drivers/chip_supply.h"
+#include "app/logging/ecu_sd_command.h"
+#include "app/logging/log_feed.h"
 #include "app/logging/crash_dump.h"
-#include "drivers/fpu_flags.h"
-#include "drivers/task_time.h"
 #include "drivers/task_wait.h"
 #include "drivers/timeline.h"
-#include "app/logging/ecu_rtos_log.h"
 #include "task.h"
 #include "app/logging/ecu_reg_table.h"
-#include "app/update/ecu_ams_link.h"
 #include "app/update/ecu_dfu.h"
 #include "drivers/storage/sdcard_service.h"
 #include "fatfs.h"
@@ -113,6 +110,9 @@ typedef struct
     volatile FRESULT sd_result;
     uint32_t sd_passed;
     sdcard_diag_t sd_diag;
+    log_feed_t feed;
+    uint32_t registers_seen, ams_crash_seen;
+    volatile uint32_t timelines_saved;
     FIL decoded_file;
     FIL raw_file;
     FIL event_file;
@@ -239,14 +239,6 @@ static int32_t float_to_milli(float value)
     if(value >= 2147483.0f) return INT32_MAX;
     if(value <= -2147483.0f) return INT32_MIN;
     return (int32_t)(value * 1000.0f);
-}
-
-static int32_t float_to_deci(float value)
-{
-    if(!isfinite(value)) return INT32_MIN;
-    if(value >= 214748364.0f) return INT32_MAX;
-    if(value <= -214748364.0f) return INT32_MIN;
-    return (int32_t)(value * 10.0f);
 }
 
 static bool write_bytes(FIL *file, const void *data, UINT len)
@@ -454,14 +446,16 @@ static void events_locked(void)
     }
 }
 
-static void register_locked(void *context, uint8_t number, const char *name,
-                            uint32_t was, uint32_t is)
+static void registers_locked(void)
 {
-    char text[64];
-    (void)context;
-    (void)snprintf(text, sizeof(text), "%s 0x%08lX to 0x%08lX", name,
-                   (unsigned long)was, (unsigned long)is);
-    event_locked("REGISTER_CHANGED", number, text);
+    log_register_t r;
+    while(log_feed_register(&g_logger.registers_seen, &r))
+    {
+        char text[64];
+        (void)snprintf(text, sizeof(text), "%s 0x%08lX to 0x%08lX", r.name,
+                       (unsigned long)r.was, (unsigned long)r.is);
+        event_locked("REGISTER_CHANGED", r.number, text);
+    }
 }
 
 static bool crash_line_locked(const char *event, uint32_t number, const char *text)
@@ -490,7 +484,7 @@ static bool open_session(const app_data_t *app)
     uint8_t raw_header[32] = {0};
     char meta[1024];
     char ecu_fw[80];
-    char ams_fw[80];
+    const char *const ams_fw = g_logger.feed.ams_fw;
     int n;
     FRESULT r;
 
@@ -550,7 +544,7 @@ static bool open_session(const app_data_t *app)
     raw_header[14] = (uint8_t)VER_BUG;
 
     ecu_dfu_image_text(ecu_fw, sizeof(ecu_fw));
-    (void)ecu_ams_fw_text(ams_fw, sizeof(ams_fw), NULL);
+    log_feed_read(app, &g_logger.feed);
     n = snprintf(meta, sizeof(meta),
         "DER26 ECU SD/CAN logger\r\n"
         "schema=%u\r\nfirmware=%u.%u.%u\r\nprofile=%s\r\n"
@@ -566,7 +560,7 @@ static bool open_session(const app_data_t *app)
         ECU_BUILD_PROFILE_NAME,
         ecu_fw, ams_fw, (unsigned long)app->reset_cause,
         chip_reset_name(chip_reset_reason((uint8_t)(app->reset_cause >> 24u))),
-        reg_brownout_name(ecu_brownout_code()),
+        reg_brownout_name(g_logger.feed.brownout_code),
         (unsigned)ECU_TEST_RELAXED, ECU_BUILD_SOURCE_REVISION,
         (unsigned long)ECU_BUILD_CONFIG_FINGERPRINT,
         DER26_CAN_CONTRACT_NAME, ECU_CAN_LOGGER_SCHEMA_REVISION,
@@ -681,214 +675,14 @@ static void flush_raw_locked(void)
     }
 }
 
-typedef struct
-{
-    uint32_t now;
-    int throttle, brake;
-    uint8_t rtd;
-    bool hard_fault, soft_fault, startup_fault;
-    bool fw_ok, mtr_en, mtr_on, brakelight, brake_warn;
-    int8_t bse1_pct, bse2_pct, apps1_pct, apps2_pct;
-    bool apps_warn;
-    uint8_t cm200_warn;
-    uint16_t echo_mismatches;
-    float cool_pressure, cool_flow, cool_tin, cool_tout;
-    bool cool_valid;
-    uint16_t cool_fault_flags;
-    float cool_pump_cmd, cool_pump_s, cool_pump_gate;
-    uint8_t cool_pump_flags;
-    uint32_t can_rx_ok, can_ignored, can_malformed, can_remote;
-    uint32_t can_overrun, can_error;
-    int16_t target_torque, command_torque;
-    uint8_t clamp_reason, battery_authority;
-    bool clamp_valid, residual_fault;
-    uint32_t residual_violations;
-
-    /* Only fields serialized to ECU###.CSV are copied from the AMS/CM200
-     * objects.  Do not memcpy the complete protocol state while interrupts are
-     * masked: those objects contain large cell/temp and protocol histories and
-     * are not needed by the logger. */
-    bool ams_allow, ams_stale, ams_bms_ok, ams_bms_inhibited;
-    bool ams_status_valid, ams_electrical_valid, ams_thermal_valid;
-    bool ams_health_valid;
-    uint8_t ams_sequence, ams_status_flags, ams_fault_flags;
-    uint16_t ams_pack_0p1v;
-    int16_t ams_current_0p1a;
-    uint16_t ams_min_cell_mv, ams_max_cell_mv;
-    int16_t ams_min_temp_0p1c, ams_max_temp_0p1c, ams_avg_temp_0p1c;
-    uint8_t ams_current_source, ams_current_quality;
-    uint16_t ams_current_age_ms;
-    uint8_t ams_logger_proto, ams_logger_seq, ams_logger_snapshot_seq;
-    uint8_t ams_logger_phase, ams_logger_phase_count;
-    uint32_t ams_logger_meas_seq, ams_logger_rx, ams_logger_last_rx_tick;
-    bool ams_detail_complete;
-    uint32_t ams_snapshot_gaps, ams_incomplete_snapshots, ams_phase_gaps;
-    uint32_t ams_cell_fragment_gaps, ams_temp_fragment_gaps;
-    uint32_t ams_duplicate_fragments, ams_out_of_order;
-    uint16_t ams_source_protected_deadline, ams_source_detail_superseded;
-    uint16_t ams_source_detail_recovery_drop;
-    uint8_t ams_source_protected_superseded, ams_source_tx_flags;
-    int16_t apm_i1_0p01a, apm_i2_0p01a;
-    uint16_t apm_v1_0p1v, apm_v2_0p1v;
-    uint8_t apm_flags, apm_stage, apm_reason;
-    bool power_valid, power_stale;
-    int32_t dcl_0p1a, ccl_0p1a, dpl_w, cpl_w;
-
-    bool cm200_ready, cm200_fault;
-    int16_t cm200_speed_rpm, cm200_dc_0p1v, cm200_dc_0p1a;
-    int16_t cm200_cmd_0p1nm, cm200_feedback_0p1nm;
-    int16_t cm200_module_a_0p1c, cm200_module_b_0p1c;
-    int16_t cm200_module_c_0p1c, cm200_gate_0p1c, cm200_motor_0p1c;
-    uint8_t cm200_state;
-    uint32_t cm200_post_faults, cm200_run_faults;
-} decoded_snapshot_t;
-
-/* Keep the interrupt-masked logger snapshot small enough that future protocol
- * growth cannot silently reintroduce the old whole-object critical copy. */
-_Static_assert(sizeof(decoded_snapshot_t) <= 256u,
-               "decoded logger snapshot critical copy exceeded 256 bytes");
-
-static void capture_snapshot(const app_data_t *app, decoded_snapshot_t *s)
-{
-    /* The snapshot is logger-task-owned. Clear it before masking interrupts so
-     * the critical section contains only the bounded coherent field copy. */
-    memset(s, 0, sizeof(*s));
-    taskENTER_CRITICAL();
-    s->now = HAL_GetTick();
-    s->throttle = app->throttle;
-    s->brake = app->brake;
-    s->rtd = (uint8_t)app->rtd_mode;
-    s->hard_fault = app->hard_fault;
-    s->soft_fault = app->soft_fault;
-    s->startup_fault = app->startup_fault;
-    s->fw_ok = app->fw_state;
-    s->mtr_en = app->cascadia_en;
-    s->mtr_on = app->cascadia_on;
-    s->brakelight = app->brakelight;
-    s->brake_warn = app->bse_warning;
-    s->bse1_pct = (int8_t)app->board.bse1.percent;
-    s->bse2_pct = (int8_t)app->board.bse2.percent;
-    s->apps_warn = app->apps_warning;
-    s->apps1_pct = (int8_t)(100.0f - app->board.apps1.percent);
-    s->apps2_pct = (int8_t)(100.0f - app->board.apps2.percent);
-    s->cool_pressure = app->coolant_pressure;
-    s->cool_flow = app->coolant_flow;
-    s->cool_tin = app->coolant_temp_in;
-    s->cool_tout = app->coolant_temp_out;
-    s->cool_valid = app->coolant_telemetry_valid;
-    s->cool_fault_flags = app->coolant_fault_flags;
-    s->cool_pump_cmd = app->coolant_pump_command_percent;
-    s->cool_pump_s = app->coolant_pump_s_duty_percent;
-    s->cool_pump_gate = app->coolant_pump_gate_duty_percent;
-    s->cool_pump_flags = app->coolant_pump_flags;
-    s->can_rx_ok = app->board.canbus.rx_accepted_count;
-    s->can_ignored = app->board.canbus.rx_ignored_count;
-    s->can_malformed = app->board.canbus.rx_malformed_count;
-    s->can_remote = app->board.canbus.rx_remote_count;
-    s->can_overrun = app->can_rx_overrun_count;
-    s->can_error = app->can_error_code;
-    s->target_torque = app->cm200_target_torque_0p1nm;
-    s->command_torque = app->cm200_command_torque_0p1nm;
-    s->clamp_reason = app->torque_clamp_reason;
-    s->clamp_valid = app->torque_clamp_output_valid;
-    s->battery_authority = app->battery_authority_state;
-    s->residual_fault = app->current_model_residual_fault;
-    s->residual_violations = app->current_residual_violation_count;
-
-    const ams_t *ams = &app->board.ams;
-    s->ams_allow = ams_allows_torque(ams);
-    s->ams_stale = ams->stale;
-    s->ams_bms_ok = ams->bms_ok;
-    s->ams_bms_inhibited = ams->bms_inhibited;
-    s->ams_status_valid = ams->compact_status_valid;
-    s->ams_electrical_valid = ams->compact_electrical_valid;
-    s->ams_thermal_valid = ams->compact_thermal_valid;
-    s->ams_health_valid = ams->compact_health_valid;
-    s->ams_sequence = ams->compact_sequence;
-    s->ams_status_flags = ams->compact_status_flags;
-    s->ams_fault_flags = ams->compact_fault_flags;
-    s->ams_pack_0p1v = ams->pack_voltage_0p1v;
-    s->ams_current_0p1a = ams->pack_current_0p1a;
-    s->ams_min_cell_mv = ams->min_cell_mv;
-    s->ams_max_cell_mv = ams->max_cell_mv;
-    s->ams_min_temp_0p1c = ams->min_temp_0p1c;
-    s->ams_max_temp_0p1c = ams->max_temp_0p1c;
-    s->ams_avg_temp_0p1c = ams->avg_temp_0p1c;
-    s->ams_current_source = ams->current_source;
-    s->ams_current_quality = ams->current_quality;
-    s->ams_current_age_ms = ams->current_sample_age_ms;
-    s->ams_logger_proto = ams->logger_protocol_version;
-    s->ams_logger_seq = ams->logger_sequence;
-    s->ams_logger_snapshot_seq = ams->logger_snapshot_sequence;
-    s->ams_logger_phase = ams->logger_phase;
-    s->ams_logger_phase_count = ams->logger_phase_count;
-    s->ams_logger_meas_seq = ams->logger_measurement_sequence;
-    s->ams_logger_rx = ams->logger_rx_count;
-    s->ams_logger_last_rx_tick = ams->logger_last_rx_tick;
-    s->ams_detail_complete = ams->logger_snapshot_complete;
-    s->ams_snapshot_gaps = ams->logger_snapshot_gap_count;
-    s->ams_incomplete_snapshots = ams->logger_incomplete_snapshot_count;
-    s->ams_phase_gaps = ams->logger_phase_gap_count;
-    s->ams_cell_fragment_gaps = ams->logger_cell_fragment_gap_count;
-    s->ams_temp_fragment_gaps = ams->logger_temp_fragment_gap_count;
-    s->ams_duplicate_fragments = ams->logger_duplicate_fragment_count;
-    s->ams_out_of_order = ams->logger_out_of_order_count;
-    s->ams_source_protected_deadline = ams->tx_sched_protected_deadline_miss;
-    s->ams_source_detail_superseded = ams->tx_sched_detail_superseded;
-    s->ams_source_detail_recovery_drop = ams->tx_sched_detail_recovery_discard;
-    s->ams_source_protected_superseded = ams->tx_sched_protected_superseded;
-    s->ams_source_tx_flags = ams->tx_sched_flags;
-    s->apm_i1_0p01a = ams->apm_current1_0p01a;
-    s->apm_i2_0p01a = ams->apm_current2_0p01a;
-    s->apm_v1_0p1v = ams->apm_voltage1_0p1v;
-    s->apm_v2_0p1v = ams->apm_voltage2_0p1v;
-    s->apm_flags = ams->apm_flags;
-    s->apm_stage = ams->apm_stage;
-    s->apm_reason = ams->apm_reason;
-    s->power_valid = ams->power_authority_valid;
-    s->power_stale = ams->power_authority_stale;
-    if(ams->power_authority_valid)
-    {
-        s->dcl_0p1a = float_to_deci(
-            ams->power_authority.discharge.current_limit_a);
-        s->ccl_0p1a = float_to_deci(
-            ams->power_authority.charge_regen.current_limit_a);
-        s->dpl_w = (int32_t)ams->power_authority.discharge.power_limit_w;
-        s->cpl_w = (int32_t)ams->power_authority.charge_regen.power_limit_w;
-    }
-
-    const cm200_t *cm200 = &app->board.cm200;
-    s->cm200_ready = app->cm200_ready;
-    s->cm200_fault = app->cm200_fault;
-    s->cm200_speed_rpm = cm200->motor_speed_rpm;
-    s->cm200_dc_0p1v = cm200->dc_bus_voltage_0p1v;
-    s->cm200_dc_0p1a = cm200->dc_bus_current_0p1a;
-    s->cm200_cmd_0p1nm = cm200->commanded_torque_0p1nm;
-    s->cm200_feedback_0p1nm = cm200->torque_feedback_0p1nm;
-    s->cm200_module_a_0p1c = cm200->module_a_temp_0p1c;
-    s->cm200_module_b_0p1c = cm200->module_b_temp_0p1c;
-    s->cm200_module_c_0p1c = cm200->module_c_temp_0p1c;
-    s->cm200_gate_0p1c = cm200->gate_driver_temp_0p1c;
-    s->cm200_motor_0p1c = cm200->motor_temp_0p1c;
-    s->cm200_state = cm200->inverter_state;
-    s->cm200_post_faults = cm200->post_faults;
-    s->cm200_run_faults = cm200->run_faults;
-    s->cm200_warn = (uint8_t)((cm200->torque_echo_warning ? 1u : 0u) |
-                              (cm200->counter_warning ? 2u : 0u) |
-                              (cm200->timer_warning ? 4u : 0u));
-    s->echo_mismatches = (cm200->torque_echo_mismatch_total > UINT16_MAX) ?
-        UINT16_MAX : (uint16_t)cm200->torque_echo_mismatch_total;
-    taskEXIT_CRITICAL();
-}
-
 static void write_decoded_locked(const app_data_t *app)
 {
-    decoded_snapshot_t s;
     char line[2048];
     size_t n = 0u;
     uint32_t logger_age;
 
-    capture_snapshot(app, &s);
+    const log_feed_t *const f = &g_logger.feed;
+    const decoded_snapshot_t s = f->row;
     logger_age = (s.ams_logger_last_rx_tick != 0u) ?
                  (uint32_t)(s.now - s.ams_logger_last_rx_tick) : UINT32_MAX;
 
@@ -949,35 +743,33 @@ static void write_decoded_locked(const app_data_t *app)
     U(app->board.bse1.count); U(app->board.bse2.count);
     U(app->can_soft_error_count); U(app->board.canbus.tx_resend_count);
     U(app->reset_cause); U(app->hv_bms_warning);
-    taskENTER_CRITICAL();
-    const ams_cell_info_t cells = ams_cell_info(&app->board.ams, HAL_GetTick());
-    const ams_chip_reset_t reset = ams_chip_reset(&app->board.ams, HAL_GetTick());
-    taskEXIT_CRITICAL();
+    const ams_cell_info_t cells = f->cells;
+    const ams_chip_reset_t reset = f->reset;
     I(cells.chip_resets); I(cells.chain_restarts); I(cells.weak_charge_0p1pct);
     I(cells.weak_segment); I(cells.weak_cell); I(cells.weak_held);
     I(cells.parallel_warning); I(cells.parallel_segment); I(cells.parallel_cell);
     U(app->board.canbus.commit_rejections); U(app->board.canbus.last_rejection_reason);
     I(reset.sequence); I(reset.chip_mask); I(reset.full); I(reset.bms_dropped);
     I(reset.duration_ms); I(reset.quiet_count); I(reset.full_count);
-    const ecu_ams_noise_t noise = ecu_event_log_noise();
+    const ecu_ams_noise_t noise = f->noise;
     user_spi_sd_diag_t card;
     USER_SPI_get_diag(&card);
-    I(ecu_event_log_blockers(HAL_GetTick())); I(ecu_event_log_limit_reason(HAL_GetTick()));
+    I(f->blockers); I(f->limit_reason);
     U(noise.frames); U(noise.bus_off);
     for(size_t i = 0u; i < 4u; i++) U(noise.bad_reply[i]);
     U(noise.spi_error); U(noise.bad_current);
     U(card.retries); U(g_logger.diag.auto_stop_count);
-    const chip_supply_t own = chip_supply_get();
+    const chip_supply_t own = f->own_supply;
     I(own.valid ? (int32_t)own.supply_mv : NOT_KNOWN);
     I(own.valid ? (int32_t)own.temp_deci_c : NOT_KNOWN);
     U(own.dips);
-    const ecu_ams_supply_t ams_chip = ecu_event_log_supply(ECU_AMS_CELL_CHIPS, HAL_GetTick());
+    const ecu_ams_supply_t ams_chip = f->ams_supply[ECU_AMS_CELL_CHIPS];
     I(ams_chip.valid ? ams_chip.supply_mv : NOT_KNOWN);
     I(ams_chip.valid ? ams_chip.temp_deci_c : NOT_KNOWN);
     I(ams_chip.valid ? ams_chip.last : NOT_KNOWN);
     for(uint8_t i = 0u; i < ECU_AMS_CELL_CHIPS; i++)
     {
-        const ecu_ams_supply_t chip = ecu_event_log_supply(i, HAL_GetTick());
+        const ecu_ams_supply_t chip = f->ams_supply[i];
         I(chip.valid ? chip.supply_mv : NOT_KNOWN);
         I(chip.valid ? chip.last : NOT_KNOWN);
         I(chip.valid ? chip.temp_deci_c : NOT_KNOWN);
@@ -1093,68 +885,6 @@ FRESULT ecu_data_logger_sd(logger_sd_t command, uint32_t number, uint32_t *passe
     return g_logger.sd_result;
 }
 
-/* The ECU's own numbers, in the same form as the AMS sends its own in 0x6C8 and 0x6C9.
- * These two IDs are only in the raw log, never on the bus. */
-#define ECU_TASK_LOG_ID       0x6F2u
-#define ECU_CAN_ERRORS_LOG_ID 0x6F3u
-#define ECU_TASK_PERIOD_MS    100u
-#define ECU_CAN_ERRORS_PERIOD_MS 1000u
-
-static void to_ring(uint32_t id, const uint8_t payload[8])
-{
-    taskENTER_CRITICAL();   /* the CAN interrupt writes the ring too */
-    ecu_data_logger_can_rx_isr(id, true, false, 8u, payload, false, false, false);
-    taskEXIT_CRITICAL();
-}
-
-static void run_stats_to_ring(const app_data_t *app, uint32_t now)
-{
-    /* Tools/logs/decode_can_log.py has the same order. */
-    enum { TASKS = ECU_LOG_TASKS };
-    TaskHandle_t handle[TASKS];
-    ecu_rtos_log_tasks(app, handle);
-    static uint32_t cycles[TASKS], read_ms[TASKS];
-    static uint32_t task_ms, errors_ms;
-    static uint8_t number, sequence;
-    static can_errors_t sent;
-    uint8_t payload[8];
-
-    const rtos_queue_t raw = {raw_ring.high_water, LOGGER_RAW_RING_CAPACITY - 1u, raw_ring.dropped};
-    if(ecu_rtos_log_next(app, &raw, now, payload)) to_ring(ECU_RTOS_LOG_ID, payload);
-    if((uint32_t)(now - errors_ms) >= ECU_CAN_ERRORS_PERIOD_MS)
-    {
-        errors_ms = now;
-        const uint32_t esr = CAN1->ESR;
-        const can_errors_t errors = app->can_errors;
-        can_errors_encode(&errors, &sent, (uint8_t)((esr & CAN_ESR_TEC) >> CAN_ESR_TEC_Pos),
-                          (uint8_t)((esr & CAN_ESR_REC) >> CAN_ESR_REC_Pos), sequence++, payload);
-        sent = errors;
-        to_ring(ECU_CAN_ERRORS_LOG_ID, payload);
-    }
-    if((uint32_t)(now - task_ms) < ECU_TASK_PERIOD_MS) return;
-    task_ms = now;
-    const TaskHandle_t task = handle[number];
-    task_time_t time;
-    if(task_time_get(task, &time))
-    {
-        const uint32_t cycles_per_ms = SystemCoreClock / 1000u;
-        const uint64_t window = (uint64_t)(now - read_ms[number]) * cycles_per_ms;
-        const uint64_t load = (window != 0u) ?
-            (((uint64_t)(uint32_t)(time.cycles - cycles[number]) * 1000u) / window) : 0u;
-        const uint32_t longest = time.longest / (cycles_per_ms / 100u);
-        const run_task_t t = {
-            .task = number, .fpu = fpu_flags_take(task),
-            .cpu_permille = (uint16_t)((load > 1000u) ? 1000u : load),
-            .longest_10us = (uint16_t)((longest > UINT16_MAX) ? UINT16_MAX : longest),
-            .stack_free = (uint16_t)uxTaskGetStackHighWaterMark(task) };
-        run_stats_task_encode(&t, payload);
-        cycles[number] = time.cycles;
-        read_ms[number] = now;
-        to_ring(ECU_TASK_LOG_ID, payload);
-    }
-    number = (uint8_t)((number + 1u) % TASKS);
-}
-
 /* TL###_nn.BIN, 1 KB per pass so that the log goes on. A problem with this file is no
  * card error: the next session tries again. */
 static void timeline_locked(void)
@@ -1163,7 +893,8 @@ static void timeline_locked(void)
     const timeline_t *const t = timeline_frozen();
     char name[24];
     UINT written = 0u;
-    if((t == NULL) || (l->timeline_files >= LOGGER_TIMELINES_MAX)) return;
+    if((t == NULL) || (l->timeline_files >= LOGGER_TIMELINES_MAX) ||
+       (l->timelines_saved != log_feed_timelines_released())) return;
     (void)snprintf(name, sizeof(name), "TL%03u_%02u.BIN", (unsigned)l->diag.session_index % 1000u,
                    (unsigned)l->timeline_files % 100u);
     if((l->timeline_at == 0u) && (f_open(&l->timeline_file, name, FA_CREATE_ALWAYS | FA_WRITE) != FR_OK))
@@ -1185,7 +916,7 @@ static void timeline_locked(void)
         return;
     }
     event_locked("TIMELINE", t->uptime_ms, name);
-    timeline_release();
+    l->timelines_saved++;       /* log_feed_step() gives it back */
 }
 
 #if ECU_CRASH_DUMP
@@ -1237,6 +968,7 @@ static void logger_task_fn(void *arg)
     {
         task_wait_count(&counted, pdMS_TO_TICKS(LOGGER_LATE_MS));
         uint32_t now = HAL_GetTick();
+        log_feed_step(app, now);
         handle_request(app);
         handle_sd_command();
 
@@ -1252,7 +984,7 @@ static void logger_task_fn(void *arg)
         if(g_logger.diag.active && g_logger.diag.files_open &&
            sdcard_service_lock(250u))
         {
-            run_stats_to_ring(app, now);
+            log_feed_read(app, &g_logger.feed);
             flush_raw_locked();
             if((g_logger.last_decoded_tick == 0u) ||
                ((uint32_t)(now - g_logger.last_decoded_tick) >=
@@ -1274,11 +1006,13 @@ static void logger_task_fn(void *arg)
 #if ECU_CRASH_DUMP
             crash_dump_locked();
 #endif
-            crash_record_t ams_crash;
-            crash_calls_t ams_calls;
-            if(ecu_event_log_ams_crash(&ams_crash, &ams_calls)) crash_locked(true, &ams_crash, &ams_calls);
+            if(g_logger.feed.ams_crash_count != g_logger.ams_crash_seen)
+            {
+                g_logger.ams_crash_seen = g_logger.feed.ams_crash_count;
+                crash_locked(true, &g_logger.feed.ams_crash, &g_logger.feed.ams_calls);
+            }
 
-            ecu_reg_check_poll(now, register_locked);
+            registers_locked();
             const uint8_t ams_register = ecu_event_log_ams_register();
             if(ams_register != g_logger.last_reported_ams_register)
             {
@@ -1313,15 +1047,13 @@ static void logger_task_fn(void *arg)
 
             /* The AMS reports its firmware once a second, so it may arrive
              * after the session opened. Logged again if it changes. */
-            char ams_fw[80];
-            uint32_t ams_crc = 0u;
-            if(ecu_ams_fw_text(ams_fw, sizeof(ams_fw), &ams_crc) &&
+            if(g_logger.feed.ams_fw_known &&
                (!g_logger.ams_fw_reported ||
-                (ams_crc != g_logger.last_reported_ams_crc)))
+                (g_logger.feed.ams_fw_crc != g_logger.last_reported_ams_crc)))
             {
                 g_logger.ams_fw_reported = true;
-                g_logger.last_reported_ams_crc = ams_crc;
-                event_locked("AMS_FW", 0u, ams_fw);
+                g_logger.last_reported_ams_crc = g_logger.feed.ams_fw_crc;
+                event_locked("AMS_FW", 0u, g_logger.feed.ams_fw);
             }
 
             /* Detail-loss provenance is eventized as absolute saturating
@@ -1389,16 +1121,28 @@ static void logger_task_fn(void *arg)
     }
 }
 
+/* The logger's own memory is empty: what others counted so far is not new. */
+static void start_clean(void)
+{
+    g_logger.diag.enabled = (ECU_DATA_LOGGER_ENABLE != 0);
+    g_logger.diag.auto_start = (ECU_DATA_LOGGER_AUTOSTART != 0);
+    g_logger.raw_tail = raw_ring.head;
+    g_logger.request_seen = wanted.request_count;
+    g_logger.mark_seen = wanted.mark_count;
+    g_logger.sd_result = FR_INT_ERR;
+    g_logger.sd_seen = wanted.sd_count;
+    g_logger.timelines_saved = log_feed_timelines_released();
+}
+
 void ecu_data_logger_init(void)
 {
     memset(&g_logger, 0, sizeof(g_logger));
-    ecu_event_log_init();
-    g_logger.diag.enabled = (ECU_DATA_LOGGER_ENABLE != 0);
     memset(&raw_ring, 0, sizeof(raw_ring));
     memset(&wanted, 0, sizeof(wanted));
     wanted.raw_enabled = true;
-    g_logger.diag.auto_start = (ECU_DATA_LOGGER_AUTOSTART != 0);
     wanted.rate_hz = ECU_DATA_LOGGER_DEFAULT_HZ;
+    ecu_event_log_init();
+    start_clean();
 }
 
 TaskHandle_t ecu_data_logger_task_start(void *app_data)
@@ -1456,6 +1200,13 @@ void ecu_data_logger_can_rx_isr(uint32_t id,
                                LOGGER_RAW_RING_MASK);
     if(used > raw_ring.high_water) raw_ring.high_water = used;
 }
+
+rtos_queue_t ecu_data_logger_raw_queue(void)
+{
+    return (rtos_queue_t){raw_ring.high_water, LOGGER_RAW_RING_CAPACITY - 1u, raw_ring.dropped};
+}
+uint32_t ecu_data_logger_timelines_saved(void) { return g_logger.timelines_saved; }
+bool ecu_data_logger_recording(void) { return g_logger.diag.active && g_logger.diag.files_open; }
 
 void ecu_data_logger_get_diag(ecu_data_logger_diag_t *out)
 {

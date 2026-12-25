@@ -149,7 +149,7 @@ int main(int argc, char **argv)
         }
         crash_record_t crash;
         crash_calls_t calls;
-        crashes += ecu_event_log_ams_crash(&crash, &calls) ? 1u : 0u;
+        crashes = ecu_event_log_ams_crash(&crash, &calls);
         for(uint8_t page = 0u; page < 8u; page++) (void)ecu_event_log_supply(page, tick);
         (void)ecu_ams_register_name(ecu_event_log_ams_register());
     }

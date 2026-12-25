@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include "drivers/storage/sdcard_service.h"
 #include "app/logging/ecu_data_logger.h"
+#include "app/logging/ecu_sd_command.h"
 
 int sdcard(int argc, char *argv[])
 {
