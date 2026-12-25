@@ -54,6 +54,10 @@
     "status": "host-executed",
     "target": "logger-storage-test"
   },
+  "app/logging/ecu_pin_log.c": {
+    "status": "host-executed",
+    "target": "pin-log-test"
+  },
   "app/logging/ecu_reg_table.c": {
     "status": "target-build",
     "target": "STM32 build",
@@ -202,6 +206,11 @@
   "drivers/cm200.c": {
     "status": "host-executed",
     "target": "unit/system-sil/cross-stress"
+  },
+  "drivers/late_timer.c": {
+    "status": "target-build",
+    "target": "STM32 build",
+    "rationale": "Table of register addresses."
   },
   "drivers/outputs/dashboard.c": {
     "status": "host-executed",

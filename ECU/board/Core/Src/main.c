@@ -121,6 +121,8 @@ int main(void)
    * on the first RTOS object's side effect. HAL timeouts keep working via the
    * DWT-backed HAL_GetTick() in pre_kernel_tick.c. */
   pre_kernel_mask_irqs();
+  /* If the crystal stops the chip goes on with its own clock: NMI_Handler(). */
+  HAL_RCC_EnableCSS();
   /* USER CODE END SysInit */
 
   /* Initialize all configured peripherals */
@@ -138,6 +140,8 @@ int main(void)
   MX_TIM3_Init();
   MX_TIM4_Init();
   /* USER CODE BEGIN 2 */
+  /* Firmware_OK keeps its pin setup until the next reset. Writing a level still works. */
+  (void)HAL_GPIO_LockPin(Firmware_Ok_GPIO_Port, Firmware_Ok_Pin);
 
   /* USER CODE END 2 */
 

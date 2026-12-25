@@ -27,6 +27,8 @@ typedef enum
     ECU_CRASH_ASSERT,           /* detail: line */
     ECU_CRASH_STACK_OVERFLOW,
     ECU_CRASH_MALLOC,
+    ECU_CRASH_NMI,
+    ECU_CRASH_CLOCK,            /* the crystal stopped */
 } ecu_crash_reason_t;
 
 typedef enum

@@ -87,6 +87,9 @@ void NMI_Handler(void)
   /* USER CODE BEGIN NonMaskableInt_IRQn 0 */
 
   ecu_force_safe_outputs();
+  const bool clock = __HAL_RCC_GET_IT(RCC_IT_CSS) != 0;
+  __HAL_RCC_CLEAR_IT(RCC_IT_CSS);
+  ecu_crash_stop(clock ? ECU_CRASH_CLOCK : ECU_CRASH_NMI, NULL);
   /* USER CODE END NonMaskableInt_IRQn 0 */
   /* USER CODE BEGIN NonMaskableInt_IRQn 1 */
    while (1)
