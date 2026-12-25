@@ -355,6 +355,10 @@
     "status": "host-executed",
     "target": "kernel-test"
   },
+  "app/logging/ecu_log_row.c": {
+    "status": "host-executed",
+    "target": "logger-storage-test"
+  },
   "app/logging/log_feed.c": {
     "status": "host-executed",
     "target": "logger-storage-test"

@@ -86,7 +86,7 @@ SDCARD_SERVICE_BIN := $(BUILD_DIR)/sdcard_service_tests
 FATFS_ROOT := $(ECU_ROOT)/board/Middlewares/Third_Party/FatFs/src
 LOGGER_STORAGE_SRC := storage/logger_storage_test.c storage/sd_card_sim.c \
 	$(ECU_ROOT)/app/logging/ecu_event_log.c $(ECU_ROOT)/logic/faults/crash_log.c $(ECU_ROOT)/logic/faults/reg_check.c \
-	$(ECU_ROOT)/logic/faults/run_stats.c $(ECU_ROOT)/app/logging/ecu_rtos_log.c $(ECU_ROOT)/app/logging/log_feed.c \
+	$(ECU_ROOT)/logic/faults/run_stats.c $(ECU_ROOT)/app/logging/ecu_rtos_log.c $(ECU_ROOT)/app/logging/log_feed.c $(ECU_ROOT)/app/logging/ecu_log_row.c \
 	$(ECU_ROOT)/drivers/chip_supply.c \
 	$(ECU_ROOT)/drivers/storage/sdcard_service.c \
 	$(ECU_ROOT)/board/FATFS/Target/user_diskio_spi.c \
@@ -630,7 +630,7 @@ data-logger-contract-gate:
 data-logger-build-gate:
 	$(CC) $(CFLAGS_COMMON) $(LEGACY_AMS_GATE_FLAG) $(STORAGE_CFLAGS) \
 		-Istorage/sdsim_include -include storage/sdsim_include/main.h -include include/cmsis_os.h -fsyntax-only \
-		$(ECU_ROOT)/app/logging/ecu_data_logger.c
+		$(ECU_ROOT)/app/logging/ecu_data_logger.c $(ECU_ROOT)/app/logging/ecu_log_row.c
 
 can-v4-contract-gate:
 	$(PYTHON) tools/check_can_v4_contract.py $(ECU_ROOT)
