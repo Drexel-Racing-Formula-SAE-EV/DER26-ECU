@@ -324,7 +324,13 @@ int xmit_datablock (	/* 1:OK, 0:Failed */
 
 	xchg_spi(token);					/* Send token */
 	if (token != 0xFD) {				/* Send data if token is other than StopTran */
+#if ECU_LOGGER_CONTAINED
+		xmit_spi_multi(buff, 256);
+		USER_SPI_bench_crash();
+		xmit_spi_multi(buff + 256, 256);
+#else
 		xmit_spi_multi(buff, 512);		/* Data */
+#endif
 		const WORD crc = crc16(buff, 512);
 		xchg_spi((BYTE)(crc >> 8)); xchg_spi((BYTE)crc);
 

@@ -18,6 +18,7 @@
 #include "app/tasks/error_task.h"
 #include "config/ecu_config.h"
 #include "logic/faults/ecu_safety.h"
+#include "app/logging/logger_guard.h"
 #include "drivers/task_wait.h"
 
 /**
@@ -41,7 +42,7 @@ TaskHandle_t error_task_start(app_data_t *data)
     if(error_task_handle == NULL)
     {
         error_task_handle = xTaskCreateStatic(error_task_fn,
-            "ERROR task", ECU_STACK_ERROR_WORDS, (void *)data, ERR_PRIO,
+            "ERROR task", ECU_STACK_ERROR_WORDS, (void *)data, ERR_PRIO | portPRIVILEGE_BIT,
             error_task_stack, &error_task_tcb);
     }
     return error_task_handle;
@@ -363,6 +364,7 @@ void error_task_fn(void *arg)
         set_ecu_ok(firmware_ok_allowed);
 
         ecu_crash_alive(stuck_tasks, data->startup_fault, entry);
+        logger_guard_poll(entry);
         ecu_event_log_sample(data, stuck_tasks, comms_now_ms);
         ecu_pin_log_poll(comms_now_ms);
         if(!data->startup_fault && !data->task_heartbeat_fault)

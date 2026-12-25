@@ -663,6 +663,7 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
             "authority_valid": int(bool(flags & 0x02)),
             "detail_snapshot_complete": int(bool(flags & 0x04)),
             "ecu_raw_logger_overflow": int(bool(flags & 0x08)),
+            "ecu_logger_crashed": int(bool(flags & 0x10)),
             "flags": flags,
             "rx_drop_diag": be_u16(data, 4),
             "uptime_counter": be_u16(data, 6),

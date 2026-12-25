@@ -43,7 +43,13 @@ void MX_FATFS_Init(void)
   * @param  None
   * @retval Time in DWORD
   */
+#if ECU_LOGGER_CONTAINED
+/* The logger may not read the clock: the time it was given within the last second. */
+DWORD get_fattime(void) { return (DWORD)log_feed_fattime(); }
+uint32_t read_fattime(void)
+#else
 DWORD get_fattime(void)
+#endif
 {
   /* USER CODE BEGIN get_fattime */
   RTC_TimeTypeDef time = {0};

@@ -19,6 +19,7 @@
 #include "drivers/task_wait.h"
 #include "app/logging/ecu_crash.h"
 #include "app/logging/ecu_data_logger.h"
+#include "app/logging/logger_guard.h"
 #include "logic/torque/ecu_pack_current_calibration.h"
 
 #define CANBUS_COMMAND_WAIT_MS 25u
@@ -476,7 +477,8 @@ static void canbus_try_send_ams_feedback(app_data_t *data,
                   ((data->board.ams.power_authority_valid &&
                     !data->board.ams.power_authority_stale) ? 2u : 0u) |
                   (data->board.ams.logger_snapshot_complete ? 4u : 0u) |
-                  ((logger_diag.raw_dropped != 0u) ? 8u : 0u));
+                  ((logger_diag.raw_dropped != 0u) ? 8u : 0u) |
+                  (logger_guard_fault(NULL) ? 16u : 0u));
 
     taskEXIT_CRITICAL();
     uint16_t rx_diag = sat_u16_u32(
@@ -520,7 +522,7 @@ TaskHandle_t canbus_task_start(app_data_t *data)
     if(canbus_task_handle == NULL)
     {
         canbus_task_handle = xTaskCreateStatic(canbus_task_fn,
-            "CANBus Task", ECU_STACK_CAN_WORDS, (void *)data, CAN_PRIO,
+            "CANBus Task", ECU_STACK_CAN_WORDS, (void *)data, CAN_PRIO | portPRIVILEGE_BIT,
             canbus_task_stack, &canbus_task_tcb);
     }
     return canbus_task_handle;

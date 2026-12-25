@@ -9,4 +9,5 @@ typedef uint32_t TickType_t;
 typedef struct { uintptr_t opaque[8]; } StaticTask_t;
 #define pdPASS 1
 #define pdFAIL 0
+#define portPRIVILEGE_BIT 0u
 #endif

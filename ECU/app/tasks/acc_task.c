@@ -38,7 +38,7 @@ TaskHandle_t acc_task_start(app_data_t *data)
     if(acc_task_handle == NULL)
     {
         acc_task_handle = xTaskCreateStatic(acc_task_fn,
-            "ACC task", ECU_STACK_ACC_WORDS, (void *)data, ACC_PRIO,
+            "ACC task", ECU_STACK_ACC_WORDS, (void *)data, ACC_PRIO | portPRIVILEGE_BIT,
             acc_task_stack, &acc_task_tcb);
     }
     return acc_task_handle;

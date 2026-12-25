@@ -37,7 +37,7 @@ TaskHandle_t rtd_task_start(app_data_t *data)
     if(rtd_task_handle == NULL)
     {
         rtd_task_handle = xTaskCreateStatic(rtd_task_fn,
-            "RTD task", ECU_STACK_RTD_WORDS, (void *)data, RTD_PRIO,
+            "RTD task", ECU_STACK_RTD_WORDS, (void *)data, RTD_PRIO | portPRIVILEGE_BIT,
             rtd_task_stack, &rtd_task_tcb);
     }
     return rtd_task_handle;

@@ -17,9 +17,9 @@ extern SPI_HandleTypeDef hspi6;
 #define MODIFY_REG(reg, clear, set) ((void)0)
 void HAL_GPIO_WritePin(GPIO_TypeDef *port, uint16_t pin, GPIO_PinState on);
 void HAL_Delay(uint32_t ms);
-HAL_StatusTypeDef HAL_SPI_TransmitReceive(SPI_HandleTypeDef *hspi, uint8_t *tx,
+HAL_StatusTypeDef HAL_SPI_TransmitReceive(SPI_HandleTypeDef *hspi, const uint8_t *tx,
                                           uint8_t *rx, uint16_t size, uint32_t timeout);
-HAL_StatusTypeDef HAL_SPI_Transmit(SPI_HandleTypeDef *hspi, uint8_t *tx,
+HAL_StatusTypeDef HAL_SPI_Transmit(SPI_HandleTypeDef *hspi, const uint8_t *tx,
                                    uint16_t size, uint32_t timeout);
 /* For the CAN error counters and the processor time in the log. */
 typedef struct { uint32_t ESR; } host_can_t;

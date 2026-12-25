@@ -36,7 +36,7 @@ TaskHandle_t bppc_task_start(app_data_t *data)
     if(bppc_task_handle == NULL)
     {
         bppc_task_handle = xTaskCreateStatic(bppc_task_fn,
-            "BPPC task", ECU_STACK_BPPC_WORDS, (void *)data, BPPC_PRIO,
+            "BPPC task", ECU_STACK_BPPC_WORDS, (void *)data, BPPC_PRIO | portPRIVILEGE_BIT,
             bppc_task_stack, &bppc_task_tcb);
     }
     return bppc_task_handle;

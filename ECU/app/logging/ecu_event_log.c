@@ -8,6 +8,7 @@
 #include "config/ecu_config.h"
 #include "drivers/chip_supply.h"
 #include "drivers/timeline.h"
+#include "app/logging/logger_guard.h"
 #include "logic/faults/ecu_safety.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -35,7 +36,7 @@ typedef enum
     EV_AMS_BACKUP_LIMIT, EV_APPS, EV_BSE, EV_BRAKE_THROTTLE, EV_LIFT_PEDAL, EV_APPS_WARNING,
     EV_BSE_WARNING, EV_CURRENT_TRIP, EV_TORQUE_LOOP_LATE, EV_COOLANT, EV_TASK_STUCK,
     EV_HV_WHILE_BMS_LOW, EV_SD_CARD, EV_ACCELEROMETER, EV_ACC_BUS_FREED, EV_READY_TO_DRIVE,
-    EV_ECU_SUPPLY_DIP, EV_AMS_SUPPLY_DIP,
+    EV_ECU_SUPPLY_DIP, EV_AMS_SUPPLY_DIP, EV_LOGGER_CRASH,
     EV_PIN_INVERTER, EV_PIN_IMD, EV_PIN_BMS, EV_PIN_BSPD, /* as ecu_pin_t */
     EV_AMS_BLOCKER, /* and one for each bit */
     EV_COUNT = EV_AMS_BLOCKER + AMS_BLOCKERS
@@ -79,6 +80,7 @@ static const struct { const char *name; uint32_t shut_down_ms; } event[EV_AMS_BL
     [EV_READY_TO_DRIVE] = {"READY_TO_DRIVE", NEVER},
     [EV_ECU_SUPPLY_DIP] = {"ECU_SUPPLY_DIP", NEVER},
     [EV_AMS_SUPPLY_DIP] = {"AMS_SUPPLY_DIP", NEVER},
+    [EV_LOGGER_CRASH] = {"LOGGER_CRASH", NEVER},
     [EV_PIN_INVERTER] = {"INVERTER_FAULT_PIN", NEVER},
     [EV_PIN_IMD] = {"IMD_PIN", NEVER},
     [EV_PIN_BMS] = {"BMS_OK_PIN", NEVER},
@@ -106,10 +108,12 @@ static event_state_t state[EV_COUNT];
 static ecu_event_row_t row[ROWS];
 static volatile uint32_t head, lost, most_rows;
 /* Written by the logger. */
-static volatile uint32_t tail, repeat_asked;
+static volatile uint32_t tail LOGGER_OWN, repeat_asked LOGGER_OWN;
+static uint32_t tail_kept;         /* for a logger that starts again with empty memory */
 static uint32_t repeat_done;
 static uint32_t restarts_seen, echoes_seen, bus_freed_seen, ecu_dips_seen;
 static int32_t ams_dips_seen;
+static uint32_t logger_faults_seen;
 static bool firmware_ok_seen;
 
 /* Written by the CAN receive interrupt. */
@@ -185,6 +189,7 @@ void ecu_event_log_init(void)
     repeat_asked = repeat_done = ams_crash_count = 0u;
     restarts_seen = echoes_seen = bus_freed_seen = ecu_dips_seen = 0u;
     ams_dips_seen = 0;
+    logger_faults_seen = 0u;
     memset(supply, 0, sizeof(supply));
     ams_reset = 0u;
     firmware_ok_seen = false;
@@ -259,6 +264,7 @@ void ecu_event_log_sample(const app_data_t *app, uint32_t stuck_tasks, uint32_t 
 {
     uint8_t why[8];
     uint32_t blockers;
+    if(((head - tail) <= ROWS) && ((int32_t)(tail - tail_kept) > 0)) tail_kept = tail;
     if(repeat_asked != repeat_done)
     {
         repeat_done = repeat_asked;
@@ -321,6 +327,10 @@ void ecu_event_log_sample(const app_data_t *app, uint32_t stuck_tasks, uint32_t 
     const int32_t dips = ams.valid ? ams.last : 0;
     update(EV_AMS_SUPPLY_DIP, dips > ams_dips_seen, dips, now);
     ams_dips_seen = dips;
+    logger_guard_fault_t logger = {0};
+    (void)logger_guard_fault(&logger);
+    update(EV_LOGGER_CRASH, logger.faults != logger_faults_seen, (int32_t)logger.pc, now);
+    logger_faults_seen = logger.faults;
     for(uint8_t bit = 0u; bit < AMS_BLOCKERS; bit++)
     {
         /* Place and number of the cell, thermistor or chip, then the AMS's reason. */
@@ -350,6 +360,11 @@ bool ecu_event_log_next(ecu_event_row_t *out)
 }
 
 void ecu_event_log_done(void) { tail++; }
+void ecu_event_log_taken_up(void)
+{
+    tail = ((head - tail_kept) <= ROWS) ? tail_kept : head;
+    repeat_asked = repeat_done;
+}
 uint32_t ecu_event_log_lost(void) { return lost; }
 rtos_queue_t ecu_event_log_queue(void) { return (rtos_queue_t){most_rows, ROWS, lost}; }
 

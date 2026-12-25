@@ -39,7 +39,7 @@ TaskHandle_t bse_task_start(app_data_t *data)
     if(bse_task_handle == NULL)
     {
         bse_task_handle = xTaskCreateStatic(bse_task_fn,
-            "BSE task", ECU_STACK_BSE_WORDS, (void *)data, BSE_PRIO,
+            "BSE task", ECU_STACK_BSE_WORDS, (void *)data, BSE_PRIO | portPRIVILEGE_BIT,
             bse_task_stack, &bse_task_tcb);
     }
     return bse_task_handle;

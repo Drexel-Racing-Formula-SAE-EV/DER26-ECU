@@ -114,6 +114,19 @@
 #if defined(ECU_CRASH_DUMP) && ECU_CRASH_DUMP && ECU_DRIVE_60S
 #error "ECU_CRASH_DUMP is for the bench"
 #endif
+/* A crash of the SD logger stops only the logger (app/logging/logger_guard.h). */
+#ifndef ECU_LOGGER_CONTAINED
+#define ECU_LOGGER_CONTAINED 0
+#endif
+#if (ECU_LOGGER_CONTAINED != 0) && (ECU_LOGGER_CONTAINED != 1)
+#error "ECU_LOGGER_CONTAINED must be 0 or 1"
+#endif
+#if ECU_LOGGER_CONTAINED && ECU_DRIVE_60S
+#error "ECU_LOGGER_CONTAINED is for the bench"
+#endif
+#if ECU_LOGGER_CONTAINED && defined(ECU_CRASH_DUMP) && ECU_CRASH_DUMP
+#error "ECU_CRASH_DUMP does not know the task memory of ECU_LOGGER_CONTAINED"
+#endif
 /* Measures the longest critical section (drivers/interrupts_off.h). */
 #ifndef ECU_BENCH_INTERRUPTS_OFF
 #define ECU_BENCH_INTERRUPTS_OFF 0

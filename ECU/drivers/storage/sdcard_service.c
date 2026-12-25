@@ -8,7 +8,12 @@
 #include <string.h>
 #include <stdio.h>
 
-#ifndef ECU_HOST_TEST
+/* ECU_LOGGER_CONTAINED: only the logger comes here, and it may not take a mutex. */
+#if defined(ECU_HOST_TEST) || (defined(ECU_LOGGER_CONTAINED) && ECU_LOGGER_CONTAINED)
+#define NO_LOCK 1
+#endif
+
+#ifndef NO_LOCK
 #include "semphr.h"
 static StaticSemaphore_t fs_mutex_buffer;
 static SemaphoreHandle_t fs_mutex;
@@ -22,7 +27,7 @@ static FATFS fs;
 
 bool sdcard_service_lock(uint32_t timeout_ms)
 {
-#ifdef ECU_HOST_TEST
+#ifdef NO_LOCK
     (void)timeout_ms;
     return true;
 #else
@@ -36,7 +41,7 @@ bool sdcard_service_lock(uint32_t timeout_ms)
 
 lock_wait_t sdcard_service_lock_wait(void)
 {
-#ifdef ECU_HOST_TEST
+#ifdef NO_LOCK
     return (lock_wait_t){0};
 #else
     return lock_wait_read(&fs_wait);
@@ -45,14 +50,19 @@ lock_wait_t sdcard_service_lock_wait(void)
 
 void sdcard_service_unlock(void)
 {
-#ifndef ECU_HOST_TEST
+#ifndef NO_LOCK
     if(fs_mutex != NULL) (void)xSemaphoreGiveRecursive(fs_mutex);
 #endif
 }
 
 /* The CLI runs above the cooling task. Sleep between steps so a long card test
  * cannot look like a stuck task and end in a watchdog reset. */
+#if defined(ECU_LOGGER_CONTAINED) && ECU_LOGGER_CONTAINED
+/* cmsis_os2.c does not know a task without privileges. */
+static void step_pause(void) { vTaskDelay(pdMS_TO_TICKS(10u)); }
+#else
 static void step_pause(void) { osDelay(10u); }
+#endif
 
 static void record_result(FRESULT r)
 {
@@ -83,7 +93,7 @@ const char *sdcard_fresult_name(FRESULT r)
 
 void sdcard_service_init(void)
 {
-#ifndef ECU_HOST_TEST
+#ifndef NO_LOCK
     fs_mutex = xSemaphoreCreateRecursiveMutexStatic(&fs_mutex_buffer);
 #endif
     memset(&g, 0, sizeof(g));

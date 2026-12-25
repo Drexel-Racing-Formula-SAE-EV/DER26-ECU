@@ -59,6 +59,8 @@ void ecu_event_log_pin(ecu_pin_t pin, const ecu_pin_burst_t *burst);
 /* Oldest row not yet written; ecu_event_log_done() drops it. */
 bool ecu_event_log_next(ecu_event_row_t *out);
 void ecu_event_log_done(void);
+/* logger_guard.c: the logger lost its memory and goes on with the rows it had not written. */
+void ecu_event_log_taken_up(void);
 uint32_t ecu_event_log_lost(void);
 rtos_queue_t ecu_event_log_queue(void);
 /* The last rows before the last reset, oldest first. Returns how many there are. */

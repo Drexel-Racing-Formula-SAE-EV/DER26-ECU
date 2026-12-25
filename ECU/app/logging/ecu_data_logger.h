@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include "FreeRTOS.h"
 #include "task.h"
+#include "config/ecu_config.h"
 #include "logic/faults/run_stats.h"
 
 typedef struct
@@ -58,6 +59,15 @@ bool ecu_data_logger_request_new_session(void);
 bool ecu_data_logger_set_rate(uint16_t hz);
 void ecu_data_logger_set_raw(bool enabled);
 void ecu_data_logger_mark(uint32_t marker);
+#if ECU_LOGGER_CONTAINED
+/* Bench test of logger_guard.h: at the next write to the card the logger does this. */
+typedef enum
+{
+    LOGGER_CRASH_WRITE, LOGGER_CRASH_FIRMWARE_OK, LOGGER_CRASH_MTR_EN, LOGGER_CRASH_STACK,
+    LOGGER_CRASH_SUSPEND, LOGGER_CRASH_DELETE, LOGGER_CRASH_HANG, LOGGER_CRASHES
+} logger_crash_t;
+bool ecu_data_logger_crash(logger_crash_t how);
+#endif
 /* False: no good write to the SD card for LOGGER_CARD_LATE_MS. Not a fault. */
 bool ecu_data_logger_card_ok(uint32_t now_ms);
 

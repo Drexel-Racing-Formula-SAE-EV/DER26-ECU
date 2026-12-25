@@ -7,7 +7,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#ifndef SD_SIM_BLOCKS
 #define SD_SIM_BLOCKS 131072u /* 64 MB */
+#endif
 
 typedef struct
 {
