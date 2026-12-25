@@ -92,10 +92,11 @@
 #define APPS_PRIO 10
 #define BPPC_PRIO 8
 #define BSE_PRIO 7
-#define CLI_PRIO 6
-#define ACC_PRIO 5
-#define DASH_PRIO 4
-#define COOL_PRIO 3
+/* Above the side tasks: a late cooling heartbeat drops Firmware_OK. */
+#define COOL_PRIO 6
+#define CLI_PRIO 5
+#define ACC_PRIO 4
+#define DASH_PRIO 3
 #define LOGGER_PRIO 2
 
 #define MAXTRQ 200 /* Maximum requested motoring torque in Nm at 100% APPS. */
