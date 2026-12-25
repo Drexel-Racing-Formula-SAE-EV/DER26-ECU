@@ -142,6 +142,7 @@ CFLAGS=(
   "-DECU_WHEELS_UP_60S=${ECU_WHEELS_UP_60S}"
   "-DECU_DRIVE_60S=${ECU_DRIVE_60S}"
   "-DECU_TEST_RELAXED=${ECU_TEST_RELAXED:-0}"
+  "-DECU_CRASH_DUMP=${ECU_CRASH_DUMP:-0}" # bench only: memory at a crash to the SD card
   "-DECU_AMS_SEGMENT_COUNT=${ECU_AMS_SEGMENT_COUNT}"
   "-DECU_BSPD_INTERFACE_3V3_VALIDATED=${ECU_BSPD_INTERFACE_3V3_VALIDATED}"
   "-DECU_CM200_CAN_CONTRACT_VALIDATED=${ECU_CM200_CAN_CONTRACT_VALIDATED}"
@@ -199,6 +200,7 @@ INCLUDES=(
   -I"$FW_DIR/board/FATFS/Target"
   -I"$FW_DIR/board/Middlewares/Third_Party/FatFs/src"
   -I"$FW_DIR/board/Middlewares/Third_Party/CmBacktrace"
+  -I"$FW_DIR/board/Middlewares/Third_Party/CrashCatcher"
 )
 
 SOURCES=()
@@ -208,6 +210,7 @@ while IFS= read -r src; do SOURCES+=("$src"); done < <(find "$FW_DIR/board/FATFS
 while IFS= read -r src; do SOURCES+=("$src"); done < <(find "$FW_DIR/board/Middlewares/Third_Party/FatFs/src" -name "*.c" -print | sort)
 
 SOURCES+=("$FW_DIR/board/Middlewares/Third_Party/CmBacktrace/cm_backtrace.c")
+[[ "${ECU_CRASH_DUMP:-0}" != 1 ]] || SOURCES+=("$FW_DIR/board/Middlewares/Third_Party/CrashCatcher/CrashCatcher.c")
 
 FREERTOS_SOURCES=(
   "$FW_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/croutine.c"
@@ -249,7 +252,7 @@ echo "Compiling ${#SOURCES[@]} C files (ECU profile ${ECU_BUILD_PROFILE})..."
 for src in "${SOURCES[@]}"; do
   rel="${src#$FW_DIR/}"
   obj="$BUILD_DIR/${rel//\//_}.o"
-  quiet=(); [[ "$src" != */CmBacktrace/* ]] || quiet=(-w) # unchanged library file
+  quiet=(); [[ "$src" != */CmBacktrace/* && "$src" != */CrashCatcher/* ]] || quiet=(-w) # unchanged library file
   arm-none-eabi-gcc "${CFLAGS[@]}" "${quiet[@]}" "${INCLUDES[@]}" -c "$src" -o "$obj"
   OBJECTS+=("$obj")
 done

@@ -244,6 +244,10 @@ logger-storage-test: make-build-dir
 		-Istorage/sdsim_include $(STORAGE_CFLAGS) -include storage/sdsim_include/main.h \
 		-DCHIP_SUPPLY_HOST_TEST $(LOGGER_STORAGE_SRC) -o $(LOGGER_STORAGE_BIN) $(LDLIBS)
 	$(LOGGER_STORAGE_BIN)
+	$(CC) $(CFLAGS_COMMON) -O2 -Wno-error -w $(LEGACY_AMS_GATE_FLAG) -DECU_HOST_TEST=1 -DECU_CRASH_DUMP=1 \
+		-Istorage/sdsim_include $(STORAGE_CFLAGS) -include storage/sdsim_include/main.h \
+		-DCHIP_SUPPLY_HOST_TEST $(LOGGER_STORAGE_SRC) -o $(LOGGER_STORAGE_BIN)_dump $(LDLIBS)
+	$(LOGGER_STORAGE_BIN)_dump
 
 calibration-artifact: make-build-dir
 	$(CC) $(CFLAGS_COMMON) $(CALIBRATION_ARTIFACT_SRC) \

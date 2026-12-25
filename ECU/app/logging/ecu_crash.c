@@ -6,6 +6,7 @@
 
 #include "app/app.h"
 #include "drivers/call_stack.h"
+#include "app/logging/crash_dump.h"
 #include "drivers/late_timer.h"
 #include "main.h"
 
@@ -194,6 +195,9 @@ static void stop(ecu_crash_reason_t reason, uint32_t pc, uint32_t lr, uint32_t d
     save_calls((xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED) ?
                xTaskGetCurrentTaskHandle() : NULL, sp);
     keep();
+#if ECU_CRASH_DUMP
+    crash_dump_save();
+#endif
     if(reset) NVIC_SystemReset();
     /* The third crash within a minute waits for the watchdog. */
     for(;;)
@@ -210,6 +214,9 @@ void ecu_crash_exception(ecu_crash_reason_t reason, uintptr_t exc_return, uintpt
 {
     ecu_force_safe_outputs();
     __disable_irq();
+#if ECU_CRASH_DUMP
+    while(crash_dump_busy()) {}
+#endif
     /* r0-r3, r12, lr, pc, xpsr: pushed by the CPU on the stack that was in use. */
     const uintptr_t sp = ((exc_return & 4u) != 0u) ? (uintptr_t)__get_PSP() : msp;
     const uint32_t *const frame = (const uint32_t *)sp;

@@ -18,6 +18,7 @@
 #include "app/logging/ecu_crash.h"
 #include "app/logging/ecu_event_log.h"
 #include "drivers/chip_supply.h"
+#include "app/logging/crash_dump.h"
 #include "drivers/fpu_flags.h"
 #include "drivers/task_time.h"
 #include "task.h"
@@ -116,6 +117,12 @@ typedef struct
     uint8_t last_reported_ams_brownout;
     uint8_t last_reported_ams_reset;
     int32_t last_reported_ams_relaxed;  /* in this file, -1: not yet */
+#if ECU_CRASH_DUMP
+    FIL dump_file;
+    const uint8_t *dump;
+    uint32_t dump_size, dump_at;
+    enum { DUMP_LOOK, DUMP_WRITE, DUMP_OVER } dump_state;
+#endif
 } logger_state_t;
 
 static logger_state_t g_logger;
@@ -308,6 +315,13 @@ static bool choose_session(void)
 static void close_files_locked(void)
 {
     const uint32_t start = HAL_GetTick();
+#if ECU_CRASH_DUMP
+    if(g_logger.dump_state == DUMP_WRITE)
+    {
+        (void)f_close(&g_logger.dump_file);
+        g_logger.dump_state = DUMP_OVER;
+    }
+#endif
     if(g_logger.file_failed)
     {
         FIL *const files[] = {&g_logger.decoded_file, &g_logger.raw_file,
@@ -1059,6 +1073,43 @@ static void run_stats_to_ring(const app_data_t *app, uint32_t now)
     number = (uint8_t)((number + 1u) % TASKS);
 }
 
+#if ECU_CRASH_DUMP
+/* CRASH###.DMP, 1 KB per pass so that the log goes on. A problem with this file is no
+ * card error: the dump stays in RAM for the next start. */
+static void crash_dump_locked(void)
+{
+    logger_state_t *const l = &g_logger;
+    char name[24];
+    UINT written = 0u;
+    if(l->dump_state == DUMP_OVER) return;
+    (void)snprintf(name, sizeof(name), "CRASH%03u.DMP", (unsigned)g_logger.diag.session_index);
+    if(l->dump_state == DUMP_LOOK)
+    {
+        l->dump_state = DUMP_OVER;
+        l->dump = crash_dump_waiting(&l->dump_size);
+        if((l->dump != NULL) && (f_open(&l->dump_file, name, FA_CREATE_ALWAYS | FA_WRITE) == FR_OK))
+        {
+            l->dump_state = DUMP_WRITE;
+        }
+        return;
+    }
+    const uint32_t rest = l->dump_size - l->dump_at;
+    const UINT part = (rest < 1024u) ? (UINT)rest : 1024u;
+    if((f_write(&l->dump_file, &l->dump[l->dump_at], part, &written) != FR_OK) || (written != part))
+    {
+        (void)f_close(&l->dump_file);
+        l->dump_state = DUMP_OVER;
+        return;
+    }
+    l->dump_at += part;
+    if(l->dump_at < l->dump_size) return;
+    l->dump_state = DUMP_OVER;
+    if(f_close(&l->dump_file) != FR_OK) return;
+    crash_dump_done();
+    event_locked("CRASH_DUMP", l->dump_size, name);
+}
+#endif
+
 static void logger_task_fn(void *arg)
 {
     app_data_t *app = (app_data_t *)arg;
@@ -1104,6 +1155,9 @@ static void logger_task_fn(void *arg)
             }
 
             events_locked();
+#if ECU_CRASH_DUMP
+            crash_dump_locked();
+#endif
             crash_record_t ams_crash;
             crash_calls_t ams_calls;
             if(ecu_event_log_ams_crash(&ams_crash, &ams_calls)) crash_locked(true, &ams_crash, &ams_calls);
