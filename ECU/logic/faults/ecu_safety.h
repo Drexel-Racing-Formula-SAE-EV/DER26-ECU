@@ -12,24 +12,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "config/ecu_config.h"
+
 #define ECU_CM200_DATALEN 8u
 #define ECU_CM200_DISABLE_UNLOCK_CYCLES 5u
-#define ECU_CM200_STARTUP_GRACE_MS 10000u
-/* Lost or bad CM200 feedback cuts torque at once (cm200_allows_torque). It
- * becomes a latched fault, which opens the AIRs and powers the inverter down,
- * only after this long. A fault the inverter itself reports still latches. */
-#if (defined(ECU_WHEELS_UP_60S) && ECU_WHEELS_UP_60S) || (defined(ECU_TEST_RELAXED) && ECU_TEST_RELAXED)
-#define ECU_CM200_FEEDBACK_HOLD_MS 5000u
-#else
-#define ECU_CM200_FEEDBACK_HOLD_MS 2000u
-#endif
-#define ECU_CM200_FAULT_CLEAR_MS 500u
-#define ECU_CM200_FAULT_RETRIES 3u
-#define ECU_CM200_FAULT_FORGET_MS 60000u    /* without a fault: count from 0 again */
-#define ECU_CM200_FAULT_POWER_OFF_MS 2000u  /* then switch the inverter off and on */
-#define ECU_RTD_BUZZ_TIME_MS 2000u
-#define ECU_RTD_BUZZ_FAULT_MS 200u          /* a shorter fault does not stop the start */
-#define ECU_RTD_TRIP_PULSE_MS 100u
 
 typedef enum {
     RTD_AWAIT_TSAL,

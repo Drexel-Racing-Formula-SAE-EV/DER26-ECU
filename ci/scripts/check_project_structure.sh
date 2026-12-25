@@ -57,6 +57,8 @@ for path in "${required_paths[@]}"; do
   fi
 done
 
+python3 Tools/settings.py check
+
 # CubeMX regeneration must not silently reintroduce an all-pass CAN filter or
 # pre-start notification activation in main.c.  The driver owns acceptance
 # filters/startup; app_create() owns the single checked notification activation.

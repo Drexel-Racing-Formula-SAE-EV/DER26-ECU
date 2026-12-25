@@ -8,6 +8,7 @@
  * requires a measured bath calibration and remains separately gated.
  */
 #include "logic/cooling/cooling_control.h"
+#include "config/ecu_config.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -30,15 +31,6 @@
 #define ECU_BV2000_PULSES_PER_LITER     750.0f
 #define ECU_BV2000_MIN_LPM              2.0f
 #define ECU_BV2000_MAX_LPM              35.0f
-
-#define ECU_COOLING_TRIP_SAMPLES        3u
-#define ECU_COOLING_CLEAR_SAMPLES       10u
-#define ECU_COOLING_STARTUP_SAMPLES     25u /* 5 s at COOL_FREQ=5 Hz. */
-#define ECU_COOLING_MAX_FLUID_C         85.0f
-#define ECU_COOLING_CLEAR_FLUID_C       80.0f
-#define ECU_COOLING_MIN_FLOW_LPM        5.0f
-#define ECU_COOLING_MAX_PRESSURE_PSI    40.0f
-#define ECU_COOLING_MAX_TEMP_DELTA_C    25.0f
 
 static float clampf_local(float value, float low, float high)
 {

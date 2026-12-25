@@ -33,47 +33,15 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* The limiter holds this fraction of the active limit. */
-#define ECU_CHAR_TARGET_FRACTION        0.95f
-/* Held instead while the last sample is over the limit, to get below it soon. */
-#define ECU_CHAR_OVER_FRACTION          0.70f
-/* Below this fraction the current is low again: an over-current cut may end. */
-#define ECU_CHAR_CLEAR_FRACTION         0.80f
-/* The torque limit rises at most this fast: the 150 Nm ceiling in 0.3 s. It
- * falls at once. */
-#define ECU_CHAR_LIMIT_RATE_UP_NM_S     500.0f
-/* Over the limit and not explained by the last commands. */
-#define ECU_CHAR_LIMIT_RATE_OVER_NM_S   500.0f
-/* Without torque for ECU_CHAR_RESUME_MS the limit waits here and rises again. */
-#define ECU_CHAR_LIMIT_HEADROOM_NM      10.0f
+#include "config/ecu_config.h"
+
 #define ECU_CHAR_SLOW_PERIOD_MS         100u
 #define ECU_CHAR_FAST_PERIOD_MS         20u
-/* Mechanical power per electrical power. The start value must be below the real
- * one: that only makes the first press a little weak. */
-#define ECU_CHAR_GAIN_START             0.75f
-#define ECU_CHAR_GAIN_MIN               0.40f
-#define ECU_CHAR_GAIN_MAX               0.95f
-/* Share of the difference taken per 0x68C sample. */
-#define ECU_CHAR_GAIN_STEP              0.50f
-/* A current sample tells nothing about the gain below this share of the limit. */
-#define ECU_CHAR_GAIN_MIN_LOAD          0.40f
-/* Torque lags the command by about this: use the speed the motor will have. */
-#define ECU_CHAR_SPEED_LEAD_S           0.06f
 /* How long an earlier command can still show in the measured current. */
 #define ECU_CHAR_HISTORY_SLOT_MS        20u
 #define ECU_CHAR_HISTORY_SLOTS          16u
 #define ECU_CHAR_FAST_WINDOW_SLOTS      8u
 #define ECU_CHAR_SLOW_WINDOW_SLOTS      16u
-/* A cut shorter than this resumes at the earlier limit instead of ramping up
- * from zero again. */
-#define ECU_CHAR_RESUME_MS              500u
-/* Continuous time over the limit before the hard trip latches. A sample is up to
- * ECU_CHAR_FAST_WINDOW_SLOTS old, so it counts against the highest limit of that
- * time: a sudden drop of the AMS limit is not an over-current. */
-#define ECU_CHAR_TRIP_TIME_MS           300u
-/* An over-current cut ends after this long with the current back below the
- * back-off level. The pedal must still be released before torque returns. */
-#define ECU_CHAR_TRIP_CLEAR_MS          1500u
 /* Maximum age of the current sample used for nonzero torque. 0x681 is a
  * 10 Hz frame: three periods plus the measured 49 ms worst protected latency. */
 #define ECU_CHAR_MAX_MEASUREMENT_AGE_MS 400u
