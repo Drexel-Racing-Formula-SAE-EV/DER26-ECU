@@ -23,7 +23,7 @@ from decode_can_log import (AMS_PANIC_REASONS, AMS_WATCHDOG_REASONS, HEADER_SIZE
 
 # ecu_crash_reason_t and ecu_crash_watchdog_t of the ECU, in order.
 ECU_CRASH_REASONS = ("none", "hard fault", "memory fault", "bus fault", "usage fault", "assert",
-                     "stack overflow", "out of heap")
+                     "stack overflow", "out of heap", "NMI", "crystal stopped")
 ECU_WATCHDOG_REASONS = ("the error task stopped", "task stopped", "start-up failed")
 AMS_TASKS = ("ADBMS", "current", "temperature", "CAN", "logger", "IMD", "fan", "estimator")
 ECU_TASKS = ("APPS", "BSE", "BPPC", "RTD", "CAN", "cooling")

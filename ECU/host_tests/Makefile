@@ -206,6 +206,10 @@ i2c-bus-test: make-build-dir
 	$(CC) $(CFLAGS_COMMON) $(HOST_STUB_CFLAGS) unit/i2c_bus_test.c -o $(BUILD_DIR)/i2c_bus_test
 	$(BUILD_DIR)/i2c_bus_test
 
+pin-log-test: make-build-dir
+	$(CC) $(CFLAGS_COMMON) $(HOST_STUB_CFLAGS) unit/pin_log_test.c $(ECU_ROOT)/app/logging/ecu_pin_log.c -o $(BUILD_DIR)/pin_log_test
+	$(BUILD_DIR)/pin_log_test
+
 # Crash record through a reset and a power-off.
 ecu-crash-test: make-build-dir
 	$(CC) $(CFLAGS_COMMON) $(HOST_STUB_CFLAGS) unit/ecu_crash_test.c \
@@ -603,7 +607,7 @@ static-allocation-gate:
 		(echo "ERROR: FreeRTOS dynamic allocation remains enabled"; exit 1)
 	@echo "PASS ECU application RTOS objects are statically allocated"
 
-ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test analyze
+ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test pin-log-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test analyze
 
 clang-ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test clang-analyze
 

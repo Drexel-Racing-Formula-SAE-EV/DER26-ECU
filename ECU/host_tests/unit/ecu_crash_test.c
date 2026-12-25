@@ -129,6 +129,23 @@ int main(void)
     CHECK(ecu_crash_last(&r, &is_new) && !is_new);
     puts("PASS a watchdog reset names the task that stopped");
 
+    /* And the place it was in, unless the refreshes went on after that. */
+    const late_place_t place = { .pc = 0x08031234u, .lr = 0x08030001u, .sp = 0x20001000u };
+    ecu_crash_alive(ECU_TASK_CAN, false, 7000u);
+    CHECK(late_timer_suspect() == app.canbus_task);
+    late_timer_save(&place, NULL);
+    ecu_crash_start(RCC_CSR_IWDGRSTF, &flash);
+    CHECK(ecu_crash_last(&r, &is_new) && is_new && r.pc == place.pc && r.lr == place.lr);
+    late_timer_save(&place, NULL);
+    late_timer_save(NULL, NULL);
+    ecu_crash_start(RCC_CSR_IWDGRSTF, &flash);
+    CHECK(ecu_crash_last(&r, &is_new) && is_new && r.pc == 0u);
+    late_timer_save(&place, NULL);
+    ecu_crash_start(RCC_CSR_SFTRSTF, &flash);      /* another kind of reset drops it */
+    ecu_crash_start(RCC_CSR_IWDGRSTF, &flash);
+    CHECK(ecu_crash_last(&r, &is_new) && is_new && r.pc == 0u);
+    puts("PASS a watchdog reset names the place");
+
     /* The first two crashes within a minute reset, the third does not. */
     crash_times_t t = {0};
     CHECK(crash_may_reset(&t, 10000u) && crash_may_reset(&t, 10000u) && !crash_may_reset(&t, 10000u));

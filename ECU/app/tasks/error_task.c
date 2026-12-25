@@ -14,6 +14,7 @@
 #include "main.h"
 #include "app/logging/ecu_crash.h"
 #include "app/logging/ecu_event_log.h"
+#include "app/logging/ecu_pin_log.h"
 #include "app/tasks/error_task.h"
 #include "config/ecu_config.h"
 #include "logic/faults/ecu_safety.h"
@@ -361,6 +362,7 @@ void error_task_fn(void *arg)
 
         ecu_crash_alive(stuck_tasks, data->startup_fault, entry);
         ecu_event_log_sample(data, stuck_tasks, comms_now_ms);
+        ecu_pin_log_poll(comms_now_ms);
         if(!data->startup_fault && !data->task_heartbeat_fault)
         {
             ecu_watchdog_refresh();

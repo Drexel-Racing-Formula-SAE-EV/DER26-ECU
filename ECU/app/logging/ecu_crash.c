@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "app/app.h"
+#include "drivers/late_timer.h"
 #include "main.h"
 
 #define CRASH_MAGIC 0x45435232u
@@ -21,6 +22,10 @@ typedef struct
     uint32_t record_check;      /* CRC of record; 0 and kind 0: no crash */
     crash_record_t record;
     crash_times_t times;
+    uint32_t late_pc;           /* where the program was when refreshes stopped */
+    uint32_t late_lr;
+    uint32_t late_check;
+    char late_task[12];
 } crash_ram_t;
 
 static crash_ram_t ram __attribute__((section(".noinit"), aligned(32)));
@@ -73,6 +78,12 @@ void ecu_crash_start(uint32_t reset_cause, const crash_flash_t *flash)
         last.uptime_ms = ram.alive_ms;
         last.boot = ram.boot;
         last.firmware_crc = ram.firmware_crc;
+        if((ram.late_pc != 0u) && (ram.late_check == ~(ram.late_pc ^ ram.late_lr)))
+        {
+            last.pc = ram.late_pc;
+            last.lr = ram.late_lr;
+            memcpy(last.task, ram.late_task, sizeof(last.task));
+        }
         last_is_new = true;
     }
     if(last_is_new)
@@ -90,6 +101,7 @@ void ecu_crash_start(uint32_t reset_cause, const crash_flash_t *flash)
     if(!run_ok || cold) memset(&ram.times, 0, sizeof(ram.times));
     memset(&ram.record, 0, sizeof(ram.record));
     ram.record_check = 0u;
+    ram.late_pc = 0u;
     ram.firmware_crc = crash_image_crc();
     ram.magic = CRASH_MAGIC;
     ecu_crash_alive(0u, false, 0u);
@@ -101,6 +113,32 @@ void ecu_crash_alive(uint32_t stuck_tasks, bool startup_fault, uint32_t now_ms)
     ram.stuck_tasks = stuck_tasks;
     ram.startup_fault = startup_fault ? 1u : 0u;
     ram.run_check = crc32(&ram, offsetof(crash_ram_t, run_check));
+    keep();
+}
+
+/* Interrupt of late_timer.c. The error task refreshes the watchdog. */
+TaskHandle_t late_timer_suspect(void)
+{
+    const uint32_t stuck = ram.stuck_tasks;
+    return ((stuck & ECU_TASK_APPS) != 0u) ? app.apps_task :
+           ((stuck & ECU_TASK_BSE) != 0u)  ? app.bse_task :
+           ((stuck & ECU_TASK_BPPC) != 0u) ? app.bppc_task :
+           ((stuck & ECU_TASK_RTD) != 0u)  ? app.rtd_task :
+           ((stuck & ECU_TASK_CAN) != 0u)  ? app.canbus_task :
+           ((stuck & ECU_TASK_COOL) != 0u) ? app.cool_task : app.error_task;
+}
+
+void late_timer_save(const late_place_t *place, TaskHandle_t task)
+{
+    ram.late_pc = (place != NULL) ? place->pc : 0u;
+    ram.late_lr = (place != NULL) ? place->lr : 0u;
+    ram.late_check = ~(ram.late_pc ^ ram.late_lr);
+    const char *const name = (task != NULL) ? pcTaskGetName(task) : "";
+    memset(ram.late_task, 0, sizeof(ram.late_task));
+    for(size_t i = 0u; (i < (sizeof(ram.late_task) - 1u)) && (name[i] != '\0'); i++)
+    {
+        ram.late_task[i] = name[i];
+    }
     keep();
 }
 

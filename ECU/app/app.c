@@ -12,6 +12,8 @@
 #include <string.h>
 
 #include "app/app.h"
+#include "app/logging/ecu_pin_log.h"
+#include "drivers/late_timer.h"
 #include "app/tasks/bse_task.h"
 #include "app/tasks/rtd_task.h"
 #include "app/tasks/error_task.h"
@@ -80,6 +82,7 @@ void ecu_watchdog_init(void)
     IWDG->RLR = ECU_IWDG_RELOAD_REGISTER;
     IWDG->KR = 0xAAAAu; /* Load the counter. */
     IWDG->KR = 0xCCCCu; /* Start; cannot be stopped until reset. */
+    late_timer_start(((ECU_IWDG_RELOAD_REGISTER + 1u) * 64u) / 32u);
 #endif
 }
 
@@ -87,6 +90,7 @@ void ecu_watchdog_refresh(void)
 {
 #if ECU_ENABLE_IWDG
     IWDG->KR = 0xAAAAu;
+    late_timer_fed();
 #endif
 }
 
@@ -252,7 +256,7 @@ void app_create()
 	                     (app.dashboard_task == NULL) ||
 	                     (app.cool_task == NULL) ||
 	                     !app.board.stm32f767.initialized);
-
+	ecu_pin_log_start();
 }
 
 HAL_StatusTypeDef read_time(){

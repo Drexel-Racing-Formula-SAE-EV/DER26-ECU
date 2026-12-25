@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 #include "app/app.h"
+#include "app/logging/ecu_pin_log.h"
 #include "logic/faults/crash_log.h"
 
 typedef enum
@@ -30,6 +31,9 @@ typedef struct
     int32_t value;
     uint8_t id;
     uint8_t edge;           /* ecu_event_edge_t */
+    uint32_t shortest_us;   /* fault input pins only, ecu_pin_burst_t */
+    uint16_t first_us;
+    bool capped;
     bool shut_down;         /* would have shut the car down without the changes */
 } ecu_event_row_t;
 
@@ -50,6 +54,8 @@ typedef struct
 
 void ecu_event_log_init(void);
 void ecu_event_log_sample(const app_data_t *app, uint32_t stuck_tasks, uint32_t now_ms);
+/* A burst of edges on a fault input. Error task. */
+void ecu_event_log_pin(ecu_pin_t pin, const ecu_pin_burst_t *burst);
 /* Oldest row not yet written; ecu_event_log_done() drops it. */
 bool ecu_event_log_next(ecu_event_row_t *out);
 void ecu_event_log_done(void);

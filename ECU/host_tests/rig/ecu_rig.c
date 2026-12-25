@@ -134,7 +134,7 @@ void ecu_dfu_poll(app_data_t *d) { (void)d; }
 void ecu_data_logger_get_diag(ecu_data_logger_diag_t *out) { memset(out, 0, sizeof *out); }
 #include "app/logging/ecu_crash.h"
 #include "drivers/chip_supply.h"
-void chip_supply_sample(void) { } chip_supply_t chip_supply_get(void) { return (chip_supply_t){ .valid = true, .supply_mv = 3300u }; }
+void ecu_pin_log_poll(uint32_t now) { (void)now; } void chip_supply_sample(void) { } chip_supply_t chip_supply_get(void) { return (chip_supply_t){ .valid = true, .supply_mv = 3300u }; }
 bool ecu_data_logger_card_ok(uint32_t now) { (void)now; return true; }
 void ecu_crash_alive(uint32_t stuck, bool startup, uint32_t now) { (void)stuck; (void)startup; (void)now; }
 bool ecu_crash_last(crash_record_t *out, bool *is_new) { memset(out, 0, sizeof *out); *is_new = false; return false; }

@@ -142,7 +142,7 @@ AMS_PANIC_REASONS = (
     "none", "NMI", "hard fault", "memory fault", "bus fault", "usage fault", "Error_Handler",
     "assert", "unexpected interrupt", "scheduler returned", "task not created", "exit called",
     "stack overflow", "out of heap", "FreeRTOS assert", "hard fault test", "bus fault test",
-    "mutex not created", "mutex not taken", "mutex not released")
+    "mutex not created", "mutex not taken", "mutex not released", "crystal stopped")
 AMS_WATCHDOG_REASONS = (
     "none", "not enabled", "panic", "start-up grace", "task stopped", "cell readings old",
     "current old", "temperatures old", "hard fault", "stop-feed test", "watchdog did not start",

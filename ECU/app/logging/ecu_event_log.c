@@ -34,6 +34,7 @@ typedef enum
     EV_BSE_WARNING, EV_CURRENT_TRIP, EV_TORQUE_LOOP_LATE, EV_COOLANT, EV_TASK_STUCK,
     EV_HV_WHILE_BMS_LOW, EV_SD_CARD, EV_ACCELEROMETER, EV_ACC_BUS_FREED, EV_READY_TO_DRIVE,
     EV_ECU_SUPPLY_DIP, EV_AMS_SUPPLY_DIP,
+    EV_PIN_INVERTER, EV_PIN_IMD, EV_PIN_BMS, EV_PIN_BSPD, /* as ecu_pin_t */
     EV_AMS_BLOCKER, /* and one for each bit */
     EV_COUNT = EV_AMS_BLOCKER + AMS_BLOCKERS
 } event_id_t;
@@ -75,6 +76,10 @@ static const struct { const char *name; uint32_t shut_down_ms; } event[EV_AMS_BL
     [EV_READY_TO_DRIVE] = {"READY_TO_DRIVE", NEVER},
     [EV_ECU_SUPPLY_DIP] = {"ECU_SUPPLY_DIP", NEVER},
     [EV_AMS_SUPPLY_DIP] = {"AMS_SUPPLY_DIP", NEVER},
+    [EV_PIN_INVERTER] = {"INVERTER_FAULT_PIN", NEVER},
+    [EV_PIN_IMD] = {"IMD_PIN", NEVER},
+    [EV_PIN_BMS] = {"BMS_OK_PIN", NEVER},
+    [EV_PIN_BSPD] = {"BSPD_PIN", NEVER},
 };
 
 /* AMS_BMS_BLOCK_* of the AMS, from bit 0. */
@@ -249,6 +254,17 @@ void ecu_event_log_sample(const app_data_t *app, uint32_t stuck_tasks, uint32_t 
     echoes_seen = echoes;
 }
 
+void ecu_event_log_pin(ecu_pin_t pin, const ecu_pin_burst_t *b)
+{
+    const uint32_t at = head;
+    add_row((uint8_t)EV_PIN_INVERTER + (uint8_t)pin, ECU_EVENT_START, b->first_ms,
+            b->last_ms - b->first_ms, (int32_t)b->edges);
+    if(head == at) return;
+    row[at % ROWS].first_us = b->first_us;
+    row[at % ROWS].shortest_us = b->shortest_us;
+    row[at % ROWS].capped = b->capped;
+}
+
 bool ecu_event_log_next(ecu_event_row_t *out)
 {
     if(tail == head) return false;
@@ -278,6 +294,17 @@ void ecu_event_detail(const ecu_event_row_t *r, char *out, size_t size)
     static const char *const place[] = {"", "cell", "thermistor", "chip"};
     const uint32_t v = (uint32_t)r->value;
     const uint32_t kind = (v >> 20u) & 0xFu;
+    if((r->id >= (uint8_t)EV_PIN_INVERTER) && (r->id <= (uint8_t)EV_PIN_BSPD))
+    {
+        char pulse[24] = "none ended";
+        if(r->shortest_us != UINT32_MAX)
+        {
+            (void)snprintf(pulse, sizeof(pulse), "%lu us", (unsigned long)r->shortest_us);
+        }
+        (void)snprintf(out, size, "edges%s;first +%u us;shortest fault %s",
+                       r->capped ? " or more" : "", (unsigned)r->first_us, pulse);
+        return;
+    }
     if((r->id < (uint8_t)EV_AMS_BLOCKER) || (kind == 0u) || (kind > 3u))
     {
         (void)snprintf(out, size, "%s", edge[r->edge % 3u]);
