@@ -108,5 +108,6 @@ python3 -c 'import xml.etree.ElementTree as E; E.parse("ECU/board/.cproject")'
 [[ "$(grep -c 'value="DER26_CAN_BITRATE_KBPS=1000"' ECU/board/.cproject)" -eq 2 ]] || { echo "Both ECU CubeIDE configurations must select 1 Mbit/s"; exit 1; }
 
 python3 ci/scripts/check_layers.py ECU
+python3 ci/scripts/check_switches.py ECU
 
 echo "Project structure check passed."
