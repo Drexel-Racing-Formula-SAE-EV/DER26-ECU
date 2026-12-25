@@ -15,8 +15,9 @@
 
 #include <stdbool.h>
 
-#include "cmsis_os.h"
 #include "FreeRTOS.h"
+#include "task.h"
+#include "cmsis_os.h"
 #include "queue.h"
 #include "stm32f7xx_hal.h"
 #include "logic/torque/ecu_torque_clamp.h"

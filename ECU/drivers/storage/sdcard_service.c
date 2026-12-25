@@ -1,4 +1,6 @@
 #include "drivers/storage/sdcard_service.h"
+#include "FreeRTOS.h"
+#include "task.h"
 #include "cmsis_os.h"
 #include "fatfs.h"
 #include "diskio.h"
@@ -7,7 +9,6 @@
 #include <stdio.h>
 
 #ifndef ECU_HOST_TEST
-#include "FreeRTOS.h"
 #include "semphr.h"
 static StaticSemaphore_t fs_mutex_buffer;
 static SemaphoreHandle_t fs_mutex;

@@ -16,6 +16,7 @@
 #include "drivers/canbus.h"
 #include "drivers/ams_link/ams.h"
 #include "drivers/cm200.h"
+#include "FreeRTOS.h"
 #include "task.h"
 
 #define CANBUS_CAN1_FILTER_BANK_FIRST 0u

@@ -6,6 +6,7 @@
 
 #include "main.h"
 #include "cmsis_os.h"
+#include "task.h"
 
 /* What the host headers leave out. */
 typedef int32_t osStatus_t;

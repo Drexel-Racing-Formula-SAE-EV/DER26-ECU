@@ -79,7 +79,6 @@ SECTIONS
     *(.text.xQueueReceive .text.xQueueReceive.*)
     *(.text.xQueueGenericSend .text.xQueueGenericSend.*)
     *(.text.xQueueGenericSendFromISR .text.xQueueGenericSendFromISR.*)
-    *(.text.xQueueSemaphoreTake .text.xQueueSemaphoreTake.*)
     *(.text.xQueueGiveFromISR .text.xQueueGiveFromISR.*)
     *(.text.prvCopyDataToQueue .text.prvCopyDataToQueue.*)
     *(.text.prvCopyDataFromQueue .text.prvCopyDataFromQueue.*)
