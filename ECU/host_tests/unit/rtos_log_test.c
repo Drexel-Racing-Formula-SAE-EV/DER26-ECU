@@ -31,11 +31,11 @@ static uint32_t SystemCoreClock = 216000000u, ipsr, ticks;
 static uint32_t __get_IPSR(void) { return ipsr; }
 static uint32_t HAL_GetTick(void) { return ticks; }
 static TaskHandle_t current;
-static TaskHandle_t xTaskGetCurrentTaskHandle(void) { return current; }
+TaskHandle_t xTaskGetCurrentTaskHandle(void) { return current; }
 static int xTaskGetSchedulerState(void) { return taskSCHEDULER_RUNNING; }
 static TickType_t xTaskGetTickCount(void) { return ticks; }
 /* FreeRTOS 11.3.1. */
-static TickType_t xTaskPeriodicDelay(TickType_t *last, TickType_t period)
+TickType_t xTaskPeriodicDelay(TickType_t *last, TickType_t period)
 {
     const TickType_t gone = ticks - *last, periods = gone / period;
     *last += periods * period;
