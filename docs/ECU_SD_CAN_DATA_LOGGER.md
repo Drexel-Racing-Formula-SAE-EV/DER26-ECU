@@ -111,6 +111,8 @@ Decode a raw file on a computer with:
 python Tools/logs/decode_can_log.py CAN000.BIN
 ```
 
+`python Tools/logs/decode_can_log.py CAN000.BIN --plot` also writes `CAN000_plot.csv` for PlotJuggler: time in seconds, then one number per column for each signal. A cell is empty when there is no new value.
+
 `python Tools/logs/decode_can_log.py ECU000.CSV` prints a summary of the session: firmware, reset cause, CAN errors and raw sensor ranges.
 
 `python Tools/logs/inverter_restart.py CAN000.BIN` prints how long the inverter takes from enabled (`0x0AA`) to its first torque echo (`0x0AC`): each enable, count, median and maximum.
