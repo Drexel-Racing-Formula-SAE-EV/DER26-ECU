@@ -132,6 +132,7 @@ typedef struct {
 	volatile bool soft_fault;
 	
 	volatile bool coolant_fault;
+	volatile bool lift_pedal; /* torque stays 0 until the driver lifts the pedal, for the log */
 	volatile bool pedal_unproven; /* sensors bad or split: a low throttle does not prove a released pedal */
 	volatile bool apps_fault;
 	volatile bool bse_fault;

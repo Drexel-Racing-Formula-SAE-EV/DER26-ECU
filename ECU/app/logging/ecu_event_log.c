@@ -30,7 +30,7 @@ typedef enum
     EV_CM200_LATCHED, EV_CM200_START_TIMEOUT, EV_CM200_LOST, EV_CM200_RESTART,
     EV_CM200_COUNTER, EV_CM200_TIMER, EV_CM200_TORQUE_ECHO,
     EV_CAN, EV_CAN_START, EV_AMS_HEALTH, EV_AMS_NO_TORQUE, EV_AMS_LIMIT_HELD,
-    EV_AMS_BACKUP_LIMIT, EV_APPS, EV_BSE, EV_BRAKE_THROTTLE, EV_APPS_WARNING,
+    EV_AMS_BACKUP_LIMIT, EV_APPS, EV_BSE, EV_BRAKE_THROTTLE, EV_LIFT_PEDAL, EV_APPS_WARNING,
     EV_BSE_WARNING, EV_CURRENT_TRIP, EV_TORQUE_LOOP_LATE, EV_COOLANT, EV_TASK_STUCK,
     EV_HV_WHILE_BMS_LOW, EV_SD_CARD, EV_ACCELEROMETER, EV_ACC_BUS_FREED, EV_READY_TO_DRIVE,
     EV_ECU_SUPPLY_DIP, EV_AMS_SUPPLY_DIP,
@@ -63,6 +63,7 @@ static const struct { const char *name; uint32_t shut_down_ms; } event[EV_AMS_BL
     [EV_APPS] = {"APPS_FAULT", HOLD_BEFORE_MS},
     [EV_BSE] = {"BSE_FAULT", HOLD_BEFORE_MS},
     [EV_BRAKE_THROTTLE] = {"BRAKE_THROTTLE", NEVER},
+    [EV_LIFT_PEDAL] = {"NO_TORQUE_LIFT_PEDAL", NEVER},
     [EV_APPS_WARNING] = {"APPS_WARNING", NEVER},
     [EV_BSE_WARNING] = {"BSE_WARNING", NEVER},
     [EV_CURRENT_TRIP] = {"PACK_CURRENT_TRIP", 0u},
@@ -117,6 +118,7 @@ static uint32_t supply_ms[ECU_AMS_CELL_CHIPS + 1u];
 static uint8_t ams_reset;
 static crash_record_t ams_crash, ams_crash_parts;
 static uint8_t ams_crash_have;
+static crash_calls_t ams_calls, ams_calls_parts;
 static bool ams_crash_new;
 
 void ecu_event_log_init(void)
@@ -133,6 +135,7 @@ void ecu_event_log_init(void)
     blockers_seen = 0u;
     memset(&noise, 0, sizeof(noise));
     memset(&ams_crash, 0, sizeof(ams_crash));
+    memset(&ams_calls_parts, 0, sizeof(ams_calls_parts));
     ams_crash_have = 0u;
     ams_crash_new = false;
 }
@@ -224,6 +227,7 @@ void ecu_event_log_sample(const app_data_t *app, uint32_t stuck_tasks, uint32_t 
     update(EV_APPS, app->apps_fault, app->throttle, now);
     update(EV_BSE, app->bse_fault, app->brake, now);
     update(EV_BRAKE_THROTTLE, app->bppc_fault, app->throttle, now);
+    update(EV_LIFT_PEDAL, app->lift_pedal, app->throttle, now);
     update(EV_APPS_WARNING, app->apps_warning, app->throttle, now);
     update(EV_BSE_WARNING, app->bse_warning, app->brake, now);
     update(EV_CURRENT_TRIP, app->current_model_residual_fault,
@@ -344,12 +348,21 @@ void ecu_event_log_can_isr(uint32_t id, const uint8_t d[8], uint32_t now)
         supply_ms[page] = now;
         if(page == ECU_AMS_CELL_CHIPS) ams_reset = (d[1] >> 4u) & 7u;
     }
+    else if((id == AMS_CRASH_ID) && ((d[0] & 0x0Fu) >= CRASH_FRAME_PARTS))
+    {
+        crash_calls_decode(&ams_calls_parts, d);
+    }
     else if((id == AMS_CRASH_ID) && crash_frame_decode(&ams_crash_parts, &ams_crash_have, d))
     {
         ams_crash_have = 0u;
         if(memcmp(&ams_crash, &ams_crash_parts, sizeof(ams_crash)) != 0)
         {
             ams_crash = ams_crash_parts;
+            ams_calls = ams_calls_parts;
+            if((uint8_t)ams_calls.sequence == (uint8_t)ams_crash.sequence)
+            {
+                ams_calls.sequence = ams_crash.sequence; /* its frames have the low byte */
+            }
             ams_crash_new = true;
         }
     }
@@ -411,11 +424,12 @@ int32_t ecu_event_log_limit_reason(uint32_t now)
     return known ? why : -1;
 }
 
-bool ecu_event_log_ams_crash(crash_record_t *out)
+bool ecu_event_log_ams_crash(crash_record_t *out, crash_calls_t *calls)
 {
     taskENTER_CRITICAL();
     const bool is_new = ams_crash_new;
     *out = ams_crash;
+    *calls = ams_calls;
     ams_crash_new = false;
     taskEXIT_CRITICAL();
     return is_new;

@@ -14,13 +14,16 @@
 #include "app/app.h"
 
 /* The parts of the CPU that ecu_crash.c uses. */
-typedef struct { uint32_t CFSR, HFSR, BFAR, MMFAR; } host_scb_t;
+typedef struct { uint32_t CFSR, HFSR, BFAR, MMFAR, SHCSR; } host_scb_t;
 static host_scb_t host_scb;
 #undef SCB
 #define SCB (&host_scb)
 #define SCB_CFSR_BFARVALID_Msk 0x8000u
 #define SCB_CFSR_MMARVALID_Msk 0x80u
 #define SCB_CFSR_MSTKERR_Msk 0x10u
+#define SCB_SHCSR_MEMFAULTENA_Msk 0x10000u
+#define SCB_SHCSR_BUSFAULTENA_Msk 0x20000u
+#define SCB_SHCSR_USGFAULTENA_Msk 0x40000u
 #define SCB_CFSR_STKERR_Msk 0x1000u
 #define RCC_CSR_BORRSTF 0x02000000u
 #define RCC_CSR_PORRSTF 0x08000000u
@@ -32,6 +35,7 @@ static host_scb_t host_scb;
 #define __get_PSP() 0u
 #define taskSCHEDULER_NOT_STARTED 1
 static int xTaskGetSchedulerState(void) { return 2; }
+static TaskHandle_t xTaskGetCurrentTaskHandle(void) { return NULL; }
 static const char *pcTaskGetName(void *task) { (void)task; return "CAN, task"; }
 static jmp_buf out;
 static int safe;
@@ -67,6 +71,26 @@ static bool mem_program(uint32_t a, const uint32_t *w, uint32_t n)
 static const crash_flash_t flash = { mem_map, mem_erase, mem_program };
 uint32_t crash_image_crc(void) { return 0xCAFEF00Du; }
 const crash_flash_t *crash_flash(void) { return &flash; }
+
+/* The search itself needs the real CPU. */
+static uint8_t calls_found;
+static uint32_t calls_sp;
+uint8_t call_stack_read(TaskHandle_t task, uint32_t sp, uint32_t *a, uint8_t size)
+{
+    (void)task;
+    calls_sp = sp;
+    for(uint8_t i = 0u; i < size; i++) a[i] = (i < calls_found) ? (0x08020200u + (i * 0x10u)) : 0u;
+    if(calls_found > 1u) a[1] = 0x120u;     /* code in the fast RAM */
+    return calls_found;
+}
+bool late_timer_frame(uintptr_t frame, uint32_t exc_return, late_place_t *place)
+{
+    (void)frame; (void)exc_return; (void)place; return false;
+}
+bool late_timer_waiting(TaskHandle_t task, late_place_t *place)
+{
+    (void)task; place->sp = 0x20003000u; return true;
+}
 
 int main(void)
 {
@@ -145,6 +169,54 @@ int main(void)
     ecu_crash_start(RCC_CSR_IWDGRSTF, &flash);
     CHECK(ecu_crash_last(&r, &is_new) && is_new && r.pc == 0u);
     puts("PASS a watchdog reset names the place");
+
+    /* The calls are saved with the crash, read back after a power-off and sent on CAN. */
+    crash_calls_t calls, got = {0};
+    CHECK(!ecu_crash_last_calls(&calls));
+    calls_found = 5u;
+    uptime = 61000u;
+    if(setjmp(out) == 0) { ecu_crash_stop(ECU_CRASH_STACK_OVERFLOW, "CAN"); CHECK(false); }
+    CHECK(calls_sp == 0x20003000u);
+    ecu_crash_start(RCC_CSR_SFTRSTF, &flash);
+    CHECK(ecu_crash_last(&r, &is_new) && is_new && ecu_crash_last_calls(&calls));
+    CHECK(calls.count == 5u && calls.sequence == r.sequence && calls.board == CRASH_BOARD_ECU);
+    CHECK(calls.address[0] == 0x08020200u && calls.address[1] == 0x120u && calls.address[5] == 0u);
+    ecu_crash_calls_text(&calls, text, sizeof(text));
+    CHECK(strchr(text, ',') == NULL && strstr(text, "calls=0x08020200/0x00000120/0x08020220/") != NULL);
+    memset(&ram, 0x5A, sizeof(ram));
+    memset(&last_calls, 0, sizeof(last_calls));
+    ecu_crash_start(RCC_CSR_PORRSTF | RCC_CSR_BORRSTF, &flash);
+    CHECK(ecu_crash_last(&r, &is_new) && !is_new && ecu_crash_last_calls(&calls) && calls.count == 5u);
+    uint8_t have = 0u;
+    crash_record_t got_record = {0};
+    for(uint8_t part = 0u; part < CRASH_CALLS_PARTS; part++)
+    {
+        uint8_t d[8];
+        crash_calls_encode(&calls, part, 0u, d);
+        CHECK(!crash_frame_decode(&got_record, &have, d)); /* an older reader ignores it */
+        crash_calls_decode(&got, d);
+    }
+    CHECK(got.count == 5u && memcmp(got.address, calls.address, sizeof(got.address)) == 0);
+    /* A later crash without calls does not show the old ones. */
+    calls_found = 0u;
+    uptime = 200000u;
+    if(setjmp(out) == 0) { ecu_crash_assert(1u); CHECK(false); }
+    ecu_crash_start(RCC_CSR_SFTRSTF, &flash);
+    CHECK(ecu_crash_last(&r, &is_new) && is_new && !ecu_crash_last_calls(&calls));
+    /* Full log: erased, and the new crash and its calls are both there. */
+    calls_found = 3u;
+    host_scb.CFSR = 0u;
+    for(unsigned i = 0u; i < 600u; i++)
+    {
+        uptime = 100000u;
+        if(setjmp(out) == 0) { ecu_crash_assert(i); CHECK(false); }
+        ecu_crash_start(RCC_CSR_SFTRSTF, &flash);
+        CHECK(crash_log_read(&flash, 0u, &r) && r.detail == i);
+        CHECK(crash_calls_read(&flash, r.sequence, &calls) && calls.count == 3u);
+    }
+    CHECK(erases == 1u && host_scb.SHCSR == 0x70000u);
+    erases = 0u;
+    puts("PASS the calls that led to a crash");
 
     /* The first two crashes within a minute reset, the third does not. */
     crash_times_t t = {0};

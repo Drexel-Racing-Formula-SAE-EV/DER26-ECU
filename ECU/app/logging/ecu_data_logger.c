@@ -415,14 +415,24 @@ static void register_locked(void *context, uint8_t number, const char *name,
     event_locked("REGISTER_CHANGED", number, text);
 }
 
-static bool crash_locked(const char *event, const crash_record_t *record)
+static bool crash_line_locked(const char *event, uint32_t number, const char *text)
 {
-    char text[280];
-    ecu_crash_text(record, text, sizeof(text));
-    event_locked(event, record->sequence, text);
+    event_locked(event, number, text);
     return write_text(&g_logger.meta_file, event) && write_text(&g_logger.meta_file, " ") &&
            write_text(&g_logger.meta_file, text) && write_text(&g_logger.meta_file, "\r\n") &&
            (f_sync(&g_logger.meta_file) == FR_OK);
+}
+
+static void crash_locked(bool ams, const crash_record_t *record, const crash_calls_t *calls)
+{
+    char text[280];
+    ecu_crash_text(record, text, sizeof(text));
+    (void)crash_line_locked(ams ? "AMS_CRASH" : "ECU_CRASH", record->sequence, text);
+    if((calls->count != 0u) && (calls->sequence == record->sequence))
+    {
+        ecu_crash_calls_text(calls, text, sizeof(text));
+        (void)crash_line_locked(ams ? "AMS_CRASH_CALLS" : "ECU_CRASH_CALLS", record->sequence, text);
+    }
 }
 
 static bool open_session(const app_data_t *app)
@@ -548,7 +558,9 @@ static bool open_session(const app_data_t *app)
     bool is_new = false;
     if(!g_logger.crash_logged && ecu_crash_last(&crash, &is_new) && is_new)
     {
-        (void)crash_locked("ECU_CRASH", &crash);
+        crash_calls_t calls;
+        (void)ecu_crash_last_calls(&calls);
+        crash_locked(false, &crash, &calls);
     }
     ecu_event_log_repeat_active();
     g_logger.last_reported_ams_relaxed = -1;
@@ -1017,7 +1029,8 @@ static void logger_task_fn(void *arg)
 
             events_locked();
             crash_record_t ams_crash;
-            if(ecu_event_log_ams_crash(&ams_crash)) (void)crash_locked("AMS_CRASH", &ams_crash);
+            crash_calls_t ams_calls;
+            if(ecu_event_log_ams_crash(&ams_crash, &ams_calls)) crash_locked(true, &ams_crash, &ams_calls);
 
             ecu_reg_check_poll(now, register_locked);
             const uint8_t ams_register = ecu_event_log_ams_register();

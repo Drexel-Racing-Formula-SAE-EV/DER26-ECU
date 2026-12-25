@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "app/app.h"
+#include "drivers/call_stack.h"
 #include "drivers/late_timer.h"
 #include "main.h"
 
@@ -26,10 +27,12 @@ typedef struct
     uint32_t late_lr;
     uint32_t late_check;
     char late_task[12];
+    crash_calls_t calls;        /* its sequence is the number of the run */
 } crash_ram_t;
 
 static crash_ram_t ram __attribute__((section(".noinit"), aligned(32)));
 static crash_record_t last;
+static crash_calls_t last_calls;
 static bool last_is_new;
 
 static uint32_t crc32(const void *data, size_t length)
@@ -62,7 +65,11 @@ void ecu_crash_start(uint32_t reset_cause, const crash_flash_t *flash)
     const bool record_ok = run_ok && (ram.record.kind == (uint8_t)CRASH_PANIC) &&
         (ram.record_check == crc32(&ram.record, sizeof(ram.record)));
 
+    /* Each fault gets its own handler and its own reason, as on the AMS. */
+    SCB->SHCSR |= SCB_SHCSR_MEMFAULTENA_Msk | SCB_SHCSR_BUSFAULTENA_Msk | SCB_SHCSR_USGFAULTENA_Msk;
+
     memset(&last, 0, sizeof(last));
+    memset(&last_calls, 0, sizeof(last_calls));
     last_is_new = false;
     if(record_ok)
     {
@@ -91,10 +98,16 @@ void ecu_crash_start(uint32_t reset_cause, const crash_flash_t *flash)
         last.board = CRASH_BOARD_ECU;
         last.reset_flags = (uint8_t)(reset_cause >> 24u);
         (void)crash_log_append(flash, &last);
+        if(crash_calls_valid(&ram.calls) && (ram.calls.sequence == ram.boot) && (ram.calls.count != 0u))
+        {
+            last_calls = ram.calls;
+            crash_calls_seal(&last_calls, CRASH_BOARD_ECU, last.sequence);
+            (void)crash_calls_append(flash, &last_calls);
+        }
     }
-    else
+    else if(crash_log_read(flash, 0u, &last))
     {
-        (void)crash_log_read(flash, 0u, &last);
+        (void)crash_calls_read(flash, last.sequence, &last_calls);
     }
 
     ram.boot = run_ok ? (ram.boot + 1u) : 1u;
@@ -102,6 +115,7 @@ void ecu_crash_start(uint32_t reset_cause, const crash_flash_t *flash)
     memset(&ram.record, 0, sizeof(ram.record));
     ram.record_check = 0u;
     ram.late_pc = 0u;
+    ram.calls.crc = ~ram.calls.crc;
     ram.firmware_crc = crash_image_crc();
     ram.magic = CRASH_MAGIC;
     ecu_crash_alive(0u, false, 0u);
@@ -128,6 +142,12 @@ TaskHandle_t late_timer_suspect(void)
            ((stuck & ECU_TASK_COOL) != 0u) ? app.cool_task : app.error_task;
 }
 
+static void save_calls(TaskHandle_t task, uint32_t sp)
+{
+    ram.calls.count = call_stack_read(task, sp, ram.calls.address, CRASH_CALLS_MAX);
+    crash_calls_seal(&ram.calls, CRASH_BOARD_ECU, ram.boot);
+}
+
 void late_timer_save(const late_place_t *place, TaskHandle_t task)
 {
     ram.late_pc = (place != NULL) ? place->pc : 0u;
@@ -139,11 +159,14 @@ void late_timer_save(const late_place_t *place, TaskHandle_t task)
     {
         ram.late_task[i] = name[i];
     }
+    if(place != NULL) save_calls(task, place->sp);
+    else ram.calls.crc = ~ram.calls.crc;
     keep();
 }
 
+/* sp: where to look for the calls, 0: from here. */
 static void stop(ecu_crash_reason_t reason, uint32_t pc, uint32_t lr, uint32_t detail,
-                 const char *task)
+                 const char *task, uint32_t sp)
 {
     crash_record_t *const r = &ram.record;
     memset(r, 0, sizeof(*r));
@@ -166,6 +189,10 @@ static void stop(ecu_crash_reason_t reason, uint32_t pc, uint32_t lr, uint32_t d
     }
     ram.record_check = crc32(r, sizeof(*r));
     const bool reset = crash_may_reset(&ram.times, r->uptime_ms);
+    ram.calls.crc = ~ram.calls.crc;
+    keep(); /* a damaged stack may fault below: the record is safe already */
+    save_calls((xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED) ?
+               xTaskGetCurrentTaskHandle() : NULL, sp);
     keep();
     if(reset) NVIC_SystemReset();
     /* The third crash within a minute waits for the watchdog. */
@@ -189,7 +216,9 @@ void ecu_crash_exception(ecu_crash_reason_t reason, uintptr_t exc_return, uintpt
     const bool readable = ((sp & 3u) == 0u) && (sp >= RAMDTCM_BASE) &&
         (sp <= (RAMDTCM_BASE + (512u * 1024u) - 32u)) &&
         ((SCB->CFSR & (SCB_CFSR_MSTKERR_Msk | SCB_CFSR_STKERR_Msk)) == 0u);
-    stop(reason, readable ? frame[6] : 0u, readable ? frame[5] : 0u, 0u, running_task());
+    late_place_t place = {0};
+    (void)late_timer_frame(readable ? sp : 0u, (uint32_t)exc_return, &place);
+    stop(reason, readable ? frame[6] : 0u, readable ? frame[5] : 0u, 0u, running_task(), place.sp);
 }
 
 __attribute__((noinline)) void ecu_crash_assert(uint32_t line)
@@ -197,7 +226,7 @@ __attribute__((noinline)) void ecu_crash_assert(uint32_t line)
     const uint32_t pc = (uint32_t)(uintptr_t)__builtin_return_address(0);
     ecu_force_safe_outputs();
     __disable_irq();
-    stop(ECU_CRASH_ASSERT, pc, 0u, line, running_task());
+    stop(ECU_CRASH_ASSERT, pc, 0u, line, running_task(), 0u);
 }
 
 __attribute__((noinline)) void ecu_crash_stop(ecu_crash_reason_t reason, const char *task)
@@ -205,7 +234,10 @@ __attribute__((noinline)) void ecu_crash_stop(ecu_crash_reason_t reason, const c
     const uint32_t pc = (uint32_t)(uintptr_t)__builtin_return_address(0);
     ecu_force_safe_outputs();
     __disable_irq();
-    stop(reason, pc, 0u, 0u, task);
+    /* The scheduler finds a stack overflow after it saved the task. */
+    late_place_t place = {0};
+    if(reason == ECU_CRASH_STACK_OVERFLOW) (void)late_timer_waiting(xTaskGetCurrentTaskHandle(), &place);
+    stop(reason, pc, 0u, 0u, task, place.sp);
 }
 
 bool ecu_crash_last(crash_record_t *out, bool *is_new)
@@ -213,6 +245,23 @@ bool ecu_crash_last(crash_record_t *out, bool *is_new)
     *out = last;
     *is_new = last_is_new;
     return last.kind != (uint8_t)CRASH_NONE;
+}
+
+bool ecu_crash_last_calls(crash_calls_t *out)
+{
+    *out = last_calls;
+    return last_calls.count != 0u;
+}
+
+void ecu_crash_calls_text(const crash_calls_t *calls, char *out, size_t size)
+{
+    int used = snprintf(out, size, "number=%lu calls=", (unsigned long)calls->sequence);
+    for(uint32_t i = 0u; (i < calls->count) && (i < CRASH_CALLS_MAX); i++)
+    {
+        if((used < 0) || ((size_t)used >= size)) return;
+        used += snprintf(&out[used], size - (size_t)used, "%s0x%08lX", (i != 0u) ? "/" : "",
+                         (unsigned long)calls->address[i]);
+    }
 }
 
 void ecu_crash_text(const crash_record_t *r, char *out, size_t size)

@@ -21,7 +21,7 @@ Each new session uses the first free index from `000` through `999` and creates 
 |---|---|
 | `ECU###.CSV` | Decoded 1-100 Hz ECU snapshot; default 10 Hz. |
 | `CAN###.BIN` | Raw CAN records captured at receive time. |
-| `EVT###.CSV` | Start and end of every fault, warning and relaxed check, both boards' last crash (`ECU_CRASH`, `AMS_CRASH`), start, stop, operator marker, raw-ring drop, `LOG_GAP`, and both boards' firmware (`ECU_FW`, `AMS_FW`). |
+| `EVT###.CSV` | Start and end of every fault, warning and relaxed check, both boards' last crash (`ECU_CRASH`, `AMS_CRASH`) and the functions that led to it (`ECU_CRASH_CALLS`, `AMS_CRASH_CALLS`), start, stop, operator marker, raw-ring drop, `LOG_GAP`, and both boards' firmware (`ECU_FW`, `AMS_FW`). |
 | `META###.TXT` | Firmware/profile/schema, both boards' image CRC, reset cause, the crash records, and matching file names. |
 
 The bench build attempts to start a session automatically after startup and retries every five seconds when no usable card is available. After a card error a session started by hand is started again too. Manual `log start`, `log stop`, or `log new` disables that runtime auto-start behavior until the next reset.
@@ -67,6 +67,7 @@ A block that fails is tried up to three more times. If a file still has an error
 - `sd_retries`: blocks written or read again. `sd_restarts`: sessions closed after an error.
 - Supplies and chip temperatures, `-1000` means not known: `ecu_3v3_mV`, `ecu_chip_0p1C`, `ecu_supply_dips` (3.3 V below about 2.9 V, counted since the start) and the same for the AMS from `0x6C6`. `seg1_chip_mV` to `seg4_chip_0p1C`: analog and digital supply and temperature of the cell chips. Nothing is corrected with them.
 - Every edge of the four fault inputs, by pin interrupt: `INVERTER_FAULT_PIN`, `IMD_PIN`, `BMS_OK_PIN` and `BSPD_PIN` in `EVT###.CSV`. One row per burst: `ms` and `first +N us` say when the first edge came, so the rows show which pin moved first. `value` is the number of edges, and the detail has the shortest fault pulse. After 8 edges in 10 ms a pin is off until the next cycle (`or more`). The ECU still decides from the pins as it reads them every 10 ms.
+- `NO_TORQUE_LIFT_PEDAL`: everything is ready for torque, but it stays at 0 until the driver lifts the pedal. `value` is the throttle in %.
 - A supply dip is also an event, `ECU_SUPPLY_DIP` or `AMS_SUPPLY_DIP`. `reset_reason` in `META###.TXT` and `AMS_RESET_REASON` in `EVT###.CSV` tell a brown-out from a power-up, a watchdog reset and a software reset.
 
 The AMS sends its image CRC, CAN contract and bootloader version, but not its version text.

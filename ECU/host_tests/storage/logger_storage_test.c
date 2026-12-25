@@ -81,6 +81,17 @@ void ecu_crash_text(const crash_record_t *r, char *out, size_t size)
     (void)snprintf(out, size, "number=%lu pc=0x%08lX", (unsigned long)r->sequence, (unsigned long)r->pc);
 }
 
+static const crash_calls_t ecu_calls = { .sequence = 7u, .kind = CRASH_CALLS, .count = 2u,
+    .address = { 0x08034D0Au, 0x00000120u } };
+static const crash_calls_t ams_calls = { .sequence = 0x1234u, .kind = CRASH_CALLS, .count = 3u,
+    .address = { 0x08034D0Au, 0x00000120u, 0x08030000u } };
+bool ecu_crash_last_calls(crash_calls_t *out) { *out = ecu_calls; return true; }
+void ecu_crash_calls_text(const crash_calls_t *c, char *out, size_t size)
+{
+    (void)snprintf(out, size, "number=%lu count=%u last=0x%08lX", (unsigned long)c->sequence, c->count,
+                   (unsigned long)c->address[c->count - 1u]);
+}
+
 static bool all_logging(void)
 {
     return g_logger.diag.active && !g_logger.file_failed && g_logger.decoded_open &&
@@ -109,6 +120,8 @@ void osDelay(uint32_t ms)
             ecu_data_logger_can_rx_isr(0x6C6u, true, false, 8u, cpu, true, false, true);
             uint8_t part[8];
             crash_frame_encode(&ams_crash, (uint8_t)((sd_sim_ms / 1000u) % CRASH_FRAME_PARTS), 0u, part);
+            ecu_data_logger_can_rx_isr(0x6C5u, true, false, 8u, part, true, false, true);
+            crash_calls_encode(&ams_calls, (uint8_t)((sd_sim_ms / 1000u) % CRASH_CALLS_PARTS), 0u, part);
             ecu_data_logger_can_rx_isr(0x6C5u, true, false, 8u, part, true, false, true);
         }
         app.imd_fail = (sd_sim_ms >= 5000u) && (sd_sim_ms < 5400u);
@@ -290,6 +303,8 @@ int main(void)
     if(getenv("SHOW") != NULL) printf("%s\n%s\n", evt, meta);
     CHECK(strstr(evt, ",ECU_CRASH,7,number=7 pc=0x08034D0A,,\r\n") != NULL, "%s", evt);
     CHECK(strstr(evt, ",AMS_CRASH,4660,number=4660 pc=0x00000000,,\r\n") != NULL, "%s", evt);
+    CHECK(strstr(meta, "ECU_CRASH_CALLS number=7 count=2 last=0x00000120") != NULL, "%s", meta);
+    CHECK(strstr(evt, ",AMS_CRASH_CALLS,4660,number=4660 count=3 last=0x08030000,,\r\n") != NULL, "%s", evt);
     CHECK((strstr(meta, "ECU_CRASH number=7") != NULL) && (strstr(meta, "AMS_CRASH number=4660") != NULL),
           "%s", meta);
     CHECK(strstr(evt, ",IMD,0,start,0,1\r\n") != NULL, "%s", evt);

@@ -198,6 +198,7 @@ INCLUDES=(
   -I"$FW_DIR/board/FATFS/App"
   -I"$FW_DIR/board/FATFS/Target"
   -I"$FW_DIR/board/Middlewares/Third_Party/FatFs/src"
+  -I"$FW_DIR/board/Middlewares/Third_Party/CmBacktrace"
 )
 
 SOURCES=()
@@ -205,6 +206,8 @@ while IFS= read -r src; do SOURCES+=("$src"); done < <(find "$FW_DIR"/{app,logic
 while IFS= read -r src; do SOURCES+=("$src"); done < <(find "$FW_DIR/board/Drivers/STM32F7xx_HAL_Driver/Src" -name "*.c" -print | sort)
 while IFS= read -r src; do SOURCES+=("$src"); done < <(find "$FW_DIR/board/FATFS" -name "*.c" -print | sort)
 while IFS= read -r src; do SOURCES+=("$src"); done < <(find "$FW_DIR/board/Middlewares/Third_Party/FatFs/src" -name "*.c" -print | sort)
+
+SOURCES+=("$FW_DIR/board/Middlewares/Third_Party/CmBacktrace/cm_backtrace.c")
 
 FREERTOS_SOURCES=(
   "$FW_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/croutine.c"
@@ -246,7 +249,8 @@ echo "Compiling ${#SOURCES[@]} C files (ECU profile ${ECU_BUILD_PROFILE})..."
 for src in "${SOURCES[@]}"; do
   rel="${src#$FW_DIR/}"
   obj="$BUILD_DIR/${rel//\//_}.o"
-  arm-none-eabi-gcc "${CFLAGS[@]}" "${INCLUDES[@]}" -c "$src" -o "$obj"
+  quiet=(); [[ "$src" != */CmBacktrace/* ]] || quiet=(-w) # unchanged library file
+  arm-none-eabi-gcc "${CFLAGS[@]}" "${quiet[@]}" "${INCLUDES[@]}" -c "$src" -o "$obj"
   OBJECTS+=("$obj")
 done
 
