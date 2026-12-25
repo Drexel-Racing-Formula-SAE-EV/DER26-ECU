@@ -97,7 +97,8 @@ def firmware_crc(elf: Path) -> int:
     """The same number the board saves: CRC-32 of the application image."""
     with tempfile.TemporaryDirectory() as folder:
         image = Path(folder) / "app.bin"
-        subprocess.run(["arm-none-eabi-objcopy", "-O", "binary", str(elf), str(image)], check=True)
+        subprocess.run(["arm-none-eabi-objcopy", "-O", "binary", "--gap-fill", "0xFF",
+                        "-R", ".dfu_header", str(elf), str(image)], check=True)
         return zlib.crc32(image.read_bytes())
 
 

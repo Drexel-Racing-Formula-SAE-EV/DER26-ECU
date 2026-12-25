@@ -46,12 +46,16 @@ MEMORY
 {
   ITCM   (rx)     : ORIGIN = 0x00000100, LENGTH = 16K - 256 /* fast_code.h; first 256 B unused */
   RAM    (xrw)    : ORIGIN = 0x20000000,   LENGTH = 512K
+  DFU_HEADER (r)  : ORIGIN = 0x08020000, LENGTH = 512 /* filled in by Tools/flash/dfu_pack.py */
   FLASH    (rx)    : ORIGIN = 0x08020200, LENGTH = 384K - 512 /* behind the USB bootloader, see shared/boot/dfu_shared.h */
 }
 
 /* Sections */
 SECTIONS
 {
+  /* Blank until dfu_pack.py --elf: the bootloader starts no image without it. */
+  .dfu_header : { BYTE(0xFF) FILL(0xFFFFFFFF) . = 512; } >DFU_HEADER
+
   /* The startup code into "FLASH" Rom type memory */
   .isr_vector :
   {

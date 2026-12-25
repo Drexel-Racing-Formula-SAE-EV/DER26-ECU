@@ -274,15 +274,15 @@ LDFLAGS=(
 echo "Linking DER26-ECU.elf..."
 arm-none-eabi-gcc "${OBJECTS[@]}" "${LDFLAGS[@]}" -o "$BUILD_DIR/DER26-ECU.elf"
 arm-none-eabi-size "$BUILD_DIR/DER26-ECU.elf"
-arm-none-eabi-objcopy -O ihex "$BUILD_DIR/DER26-ECU.elf" "$BUILD_DIR/DER26-ECU.hex"
-arm-none-eabi-objcopy -O binary "$BUILD_DIR/DER26-ECU.elf" "$BUILD_DIR/DER26-ECU.bin"
+arm-none-eabi-objcopy -O binary --gap-fill 0xFF -R .dfu_header "$BUILD_DIR/DER26-ECU.elf" "$BUILD_DIR/DER26-ECU.bin"
 if [[ "$ECU_USB_BOOT" == 1 ]]; then
   bash "$ROOT_DIR/ci/stm32/build_ecu_bootloader.sh" "$BUILD_DIR"
-  python3 "$ROOT_DIR/Tools/flash/dfu_pack.py" --board ecu --app "$BUILD_DIR/DER26-ECU.bin" \
+  python3 "$ROOT_DIR/Tools/flash/dfu_pack.py" --board ecu --app "$BUILD_DIR/DER26-ECU.bin" --elf "$BUILD_DIR/DER26-ECU.elf" \
     --boot "$BUILD_DIR/ECU-bootloader.bin" --out "$BUILD_DIR" \
     --cells "$((ECU_AMS_SEGMENT_COUNT * 15))" --profile "$ECU_BUILD_PROFILE" \
     --version "$(git -C "$ROOT_DIR" rev-parse --short=10 HEAD 2>/dev/null || echo nogit) $([[ "$ECU_WHEELS_UP_60S" == 1 ]] && echo wheels-up-60s || { [[ "$ECU_DRIVE_60S" == 1 ]] && echo drive-60s || echo "profile$ECU_BUILD_PROFILE"; })"
 fi
+arm-none-eabi-objcopy -O ihex "$BUILD_DIR/DER26-ECU.elf" "$BUILD_DIR/DER26-ECU.hex"
 arm-none-eabi-objdump -h -S "$BUILD_DIR/DER26-ECU.elf" > "$BUILD_DIR/DER26-ECU.list"
 
 echo "Headless STM32 ARM-GCC build complete."
