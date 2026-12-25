@@ -90,6 +90,7 @@ ID_NAMES = {
     0x6C3: "AMS_BMS_OK_BLOCKERS",
     0x6C4: "AMS_NOISE",
     0x6C5: "AMS_CRASH",
+    0x6C6: "AMS_SUPPLY",
     0x6F0: "ECU_AMS_DIAG_FEEDBACK",
     0x6F1: "ECU_CRASH",
 }
@@ -501,6 +502,15 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
             "brownout_level": name_of(("not known", "off", "level 1", "level 2", "level 3"),
                                       data[7] >> 5),
         }
+    if can_id == 0x6C6:
+        page, valid = data[0] & 0x0F, data[1] & 1
+        signed = lambda i: int.from_bytes(data[i:i + 2], "big", signed=True) if valid else None
+        fields = {"sequence": data[0] >> 4, "chip": "processor" if page == 4 else f"segment {page + 1}",
+                  "supply_mV": signed(2), "temp_0p1C": signed(4)}
+        if page == 4:
+            return fields | {"dips": be_u16(data, 6),
+                             "reset_reason": name_of(CHIP_RESETS, data[1] >> 4 & 7)}
+        return fields | {"digital_mV": signed(6)}
     if can_id in (0x6C5, 0x6F1):
         return {
             "part": name_of(CRASH_PARTS, data[0] & 0x0F), "copy": data[0] >> 4,
@@ -550,6 +560,9 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
     return {}
 
 
+# chip_reset_t of drivers/chip_supply.h.
+CHIP_RESETS = ("unknown", "power-up", "brown-out", "watchdog", "software", "reset pin")
+
 # RCC_CSR reset flags, as stored in the reset_cause column.
 RESET_FLAGS = {
     25: "brown-out", 26: "reset pin", 27: "power-on", 28: "software",
@@ -597,6 +610,11 @@ def summarize_session(path: Path) -> None:
               + f", SPI errors {end['noise_spi']}, bad current samples {end['noise_bad_current']}")
         print(f"SD card: {end['sd_retries']} blocks tried again, "
               f"{end['sd_restarts']} new sessions after an error")
+    for board in ("ecu", "ams"):
+        volts = [int(row[f"{board}_3v3_mV"]) for row in rows if row.get(f"{board}_3v3_mV", "-1000") != "-1000"]
+        if volts:
+            print(f"{board.upper()} 3.3 V supply: {min(volts)} to {max(volts)} mV, "
+                  f"dips below 2.9 V: {rows[-1][f'{board}_supply_dips']}")
     if "ams_chip_resets" not in rows[0]:
         return
     # -1: not known, or the AMS does not send it.

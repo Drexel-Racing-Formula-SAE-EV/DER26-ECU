@@ -13,6 +13,7 @@
 #include "app/board.h"
 #include "main.h"
 #include <stddef.h>
+#include "drivers/chip_supply.h"
 
 void board_init(board_t *dev)
 {
@@ -21,6 +22,7 @@ void board_init(board_t *dev)
 		return;
 	}
 	stm32f767_init(&dev->stm32f767);
+	chip_supply_init();
 
 	poten_init(&dev->apps1, APPS1_0, APPS1_100, dev->stm32f767.hadc1);
 	poten_init(&dev->apps2, APPS2_0, APPS2_100, dev->stm32f767.hadc2);

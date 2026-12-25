@@ -195,6 +195,10 @@
     "status": "host-executed",
     "target": "drivers/board-integration/cross-stress"
   },
+  "drivers/chip_supply.c": {
+    "status": "host-executed",
+    "target": "logger-storage-test"
+  },
   "drivers/cm200.c": {
     "status": "host-executed",
     "target": "unit/system-sil/cross-stress"
