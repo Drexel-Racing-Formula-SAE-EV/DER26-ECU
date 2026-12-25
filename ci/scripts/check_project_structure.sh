@@ -58,6 +58,7 @@ for path in "${required_paths[@]}"; do
 done
 
 python3 Tools/settings.py check
+python3 Tools/can_messages.py check
 
 # CubeMX regeneration must not silently reintroduce an all-pass CAN filter or
 # pre-start notification activation in main.c.  The driver owns acceptance
