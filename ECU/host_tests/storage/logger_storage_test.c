@@ -49,6 +49,14 @@ TaskHandle_t xTaskCreateStatic(void (*fn)(void *), const char *name, uint32_t de
     return tcb;
 }
 
+/* The registers themselves are in unit/reg_check_test.c. */
+uint8_t ecu_brownout_code(void) { return 4u; }
+static bool register_flip;
+void ecu_reg_check_poll(uint32_t now, reg_report_t report)
+{
+    if(register_flip && now >= 6000u) { register_flip = false; report(NULL, 15u, "SPI6_CR1", 0x344u, 0x345u); }
+}
+
 /* The crash this run starts with, and what the AMS sends about its own. */
 static bool with_crash;
 static const crash_record_t ecu_crash = { .sequence = 7u, .board = CRASH_BOARD_ECU,
@@ -82,9 +90,9 @@ void osDelay(uint32_t ms)
     if(events)
     {
         /* Two AMS frames as the AMS sends them, and an IMD fault for 400 ms. */
-        const uint8_t why[8] = {0xB3u, 0x01u, 0x01u, 0x10u, 0x81u, 0x12u, 14u, 9u};
-        const uint8_t quiet[8] = {0xC1u};
-        const uint8_t noise[8] = {0x12u, 5u, 255u, 0u, 2u, 4u, 7u, 0u};
+        const uint8_t why[8] = {0xBBu, 0x01u, 0x01u, 0x10u, 0x81u, 0x12u, 14u, 9u};
+        const uint8_t quiet[8] = {0xC9u};
+        const uint8_t noise[8] = {0x12u, 5u, 255u, 0u, 2u, 4u, 7u, (4u << 5u) | 13u};
         const bool blocked = (sd_sim_ms >= 4000u) && (sd_sim_ms < 6500u);
         ecu_data_logger_can_rx_isr(0x6C3u, true, false, 8u, blocked ? why : quiet, true, false, true);
         if((sd_sim_ms / 1000u) != ((sd_sim_ms - ms) / 1000u))
@@ -258,7 +266,7 @@ int main(void)
     puts("PASS a card without checksums still logs");
 
     /* Events, noise counters and the crash records of both boards. */
-    new_card(); events = with_crash = true; run(12000u);
+    new_card(); events = with_crash = register_flip = true; run(12000u);
     events = false;
     static char evt[60000], meta[4096], csv[60000];
     FIL f;
@@ -285,6 +293,11 @@ int main(void)
           duration >= 2450u && duration <= 2500u && shut_down == 1u, "%s", evt);
     CHECK(strstr(evt, ",AMS_VOLTAGE,") != NULL && strstr(evt, "cell segment 3 number 15;reason 9") != NULL,
           "%s", evt);
+    CHECK(strstr(evt, ",REGISTER_CHANGED,15,SPI6_CR1 0x00000344 to 0x00000345,,") != NULL, "%s", evt);
+    CHECK(strstr(evt, ",AMS_REGISTER_CHANGED,13,SPI6_CR1,,") != NULL &&
+          strstr(evt, ",AMS_BROWNOUT_LEVEL,4,level 3 (2.7 V),,") != NULL, "%s", evt);
+    CHECK(strstr(evt, ",AMS_TEST_RELAXED,1,") != NULL && strstr(evt, ",AMS_TEST_RELAXED,0,") == NULL, "%s", evt);
+    CHECK(strstr(meta, "brownout_level=level 3 (2.7 V)") != NULL, "%s", meta);
     CHECK(strstr(evt, ",AMS_HARD_FAULT,") != NULL && strstr(evt, ",AMS_TEMPERATURE,") != NULL, "%s", evt);
     /* Totals of the noise frames in the last row: 11 frames. */
     CHECK(strstr(csv, ",11,22,55,2805,0,22,44,77,") != NULL, "%s", csv + strlen(csv) - 300);

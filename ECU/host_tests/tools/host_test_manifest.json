@@ -54,6 +54,11 @@
     "status": "host-executed",
     "target": "logger-storage-test"
   },
+  "app/logging/ecu_reg_table.c": {
+    "status": "target-build",
+    "target": "STM32 build",
+    "rationale": "Table of register addresses."
+  },
   "app/tasks/acc_task.c": {
     "status": "target-and-static",
     "target": "task-contract-gate/core-host-syntax/headless-build",
@@ -169,6 +174,10 @@
     "target": "headless-build",
     "rationale": "Vendor CMSIS system startup."
   },
+  "board/i2c2_bus.c": {
+    "status": "host-executed",
+    "target": "i2c-bus-test"
+  },
   "board/stm32f767.c": {
     "status": "target-and-static",
     "target": "core-host-syntax/headless-build",
@@ -237,6 +246,10 @@
   "logic/faults/ecu_safety.c": {
     "status": "host-executed",
     "target": "unit/system-sil/cross-stress"
+  },
+  "logic/faults/reg_check.c": {
+    "status": "host-executed",
+    "target": "reg-check-test"
   },
   "logic/pedals/ecu_pedal_event.c": {
     "status": "host-executed",

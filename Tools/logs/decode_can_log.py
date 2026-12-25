@@ -496,6 +496,10 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
         return {
             "sequence": data[0] >> 4, "bus_off": data[0] & 0x0F,
             "bad_replies": list(data[1:5]), "spi_errors": data[5], "bad_current": data[6],
+            # Place in the AMS's ams_reg_table.c, 0: none. EVT###.CSV has the name.
+            "changed_register": data[7] & 0x1F,
+            "brownout_level": name_of(("not known", "off", "level 1", "level 2", "level 3"),
+                                      data[7] >> 5),
         }
     if can_id in (0x6C5, 0x6F1):
         return {

@@ -137,6 +137,7 @@ typedef struct {
 	volatile bool bse_fault;
 	volatile bool bppc_fault;
 	volatile bool acc_fault;
+	volatile uint32_t acc_bus_freed;	/* i2c2_bus_free() */
 	volatile bool cli_fault;
 	volatile bool canbus_fault;
 	volatile bool canbus_rx_fault;

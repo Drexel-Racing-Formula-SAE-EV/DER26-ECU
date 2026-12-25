@@ -4,7 +4,7 @@ For the test and data-logging car, not for competition. Set to 1 in the
 `wheels-up-60s` and `drive-60s` presets, 0 everywhere else. With 0 the firmware
 behaves as before. `META###.TXT` has `test_relaxed=` and `EVT###.CSV` an
 `ECU_TEST_RELAXED` row at the start of every log. The AMS has the same switch,
-`AMS_TEST_RELAXED`.
+`AMS_TEST_RELAXED`, with its own row in `EVT###.CSV`.
 
 ## What changes
 
