@@ -37,6 +37,8 @@ typedef struct {
     uint8_t uart_capture[HOST_UART_CAPTURE_SIZE];
     size_t uart_capture_len;
     uint32_t uart_calls;
+    const uint8_t *uart_it_data;    /* HAL_UART_Transmit_IT(), sent by the test */
+    bool scheduler_stopped;
 
     HAL_StatusTypeDef i2c_ready_status;
     HAL_StatusTypeDef i2c_write_status;

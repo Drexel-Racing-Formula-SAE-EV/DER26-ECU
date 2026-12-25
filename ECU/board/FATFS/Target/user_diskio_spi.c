@@ -146,6 +146,30 @@ uint8_t SPI_Timer_Status() {
     return ((HAL_GetTick() - spiTimerTickStart) < spiTimerTickDelay);
 }
 
+/* The logger waits for the card asleep, and gets a break in long work, so that a slow card
+ * or one with many files is no hung task (side_task_guard.h). No time-out changes. */
+#define BUSY_POLL_MS	2u		/* a ready card answers sooner */
+#define WORK_MS			40u		/* without a break, then ... */
+#define BREAK_MS		20u
+
+static void wait_asleep(uint32_t start)
+{
+	if ((HAL_GetTick() - start) >= BUSY_POLL_MS) USER_SPI_sleep(1u);
+}
+
+static uint32_t last_done;	/* end of the last read or write */
+
+static void take_a_break(void)
+{
+	static uint32_t work_start;
+	const uint32_t now = HAL_GetTick();
+	if ((now - last_done) >= (BREAK_MS / 2u)) work_start = now;	/* the task slept in between */
+	else if ((now - work_start) >= WORK_MS) {
+		USER_SPI_sleep(BREAK_MS);
+		work_start = HAL_GetTick();
+	}
+}
+
 /*-----------------------------------------------------------------------*/
 /* SPI controls (Platform dependent)                                     */
 /*-----------------------------------------------------------------------*/
@@ -238,7 +262,7 @@ int wait_ready (	/* 1:Ready, 0:Timeout */
 	waitSpiTimerTickDelay = (uint32_t)wt;
 	do {
 		d = xchg_spi(0xFF);
-		/* This loop takes a time. Insert rot_rdq() here for multitask envilonment. */
+		if (d != 0xFF) wait_asleep(waitSpiTimerTickStart);
 	} while (d != 0xFF && ((HAL_GetTick() - waitSpiTimerTickStart) < waitSpiTimerTickDelay));	/* Wait for card goes ready or timeout */
 
 	return (d == 0xFF) ? 1 : 0;
@@ -293,7 +317,7 @@ int rcvr_datablock (	/* 1:OK, 0:Error */
 	SPI_Timer_On(200);
 	do {							/* Wait for DataStart token in timeout of 200ms */
 		token = xchg_spi(0xFF);
-		/* This loop will take a time. Insert rot_rdq() here for multitask envilonment. */
+		if (token == 0xFF) wait_asleep(spiTimerTickStart);
 	} while ((token == 0xFF) && SPI_Timer_Status());
 	if(token != 0xFE) return 0;		/* Function fails if invalid DataStart token or timeout */
 
@@ -442,6 +466,7 @@ DSTATUS USER_SPI_initialize (
 		do {
 			r1 = send_cmd(ACMD41, 1UL << 30);
 			SdDiag.acmd41_or_cmd1_r1 = r1;
+			if (r1 == 0x01u) wait_asleep(spiTimerTickStart);
 		} while (SPI_Timer_Status() && r1 == 0x01u);
 		if (r1 != 0x00u) goto failed;
 
@@ -467,6 +492,7 @@ DSTATUS USER_SPI_initialize (
 		do {
 			r1 = send_cmd(cmd, 0u);
 			SdDiag.acmd41_or_cmd1_r1 = r1;
+			if (r1 == 0x01u) wait_asleep(spiTimerTickStart);
 		} while (SPI_Timer_Status() && r1 == 0x01u);
 		if (r1 != 0x00u) goto failed;
 
@@ -580,6 +606,7 @@ DRESULT USER_SPI_read (
 	if (drv || !count) return RES_PARERR;		/* Check parameter */
 	if (Stat & STA_NOINIT) return RES_NOTRDY;	/* Check if drive is ready */
 
+	take_a_break();
 	/* A block that arrived damaged is read again. */
 	for (UINT tries = 0u; count && (tries <= SD_RETRIES); tries++) {
 		const UINT done = read_blocks(buff, sector, count);
@@ -590,6 +617,7 @@ DRESULT USER_SPI_read (
 		count -= done;
 	}
 
+	last_done = HAL_GetTick();
 	return count ? RES_ERROR : RES_OK;	/* Return result */
 }
 
@@ -639,6 +667,7 @@ DRESULT USER_SPI_write (
 	if (Stat & STA_NOINIT) return RES_NOTRDY;	/* Check drive status */
 	if (Stat & STA_PROTECT) return RES_WRPRT;	/* Check write protect */
 
+	take_a_break();
 	/* FatFs gives up on a file after one error, so try a failed block again. */
 	for (UINT tries = 0u; count && (tries <= SD_RETRIES); tries++) {
 		const UINT done = write_blocks(buff, sector, count);
@@ -649,6 +678,7 @@ DRESULT USER_SPI_write (
 		count -= done;
 	}
 
+	last_done = HAL_GetTick();
 	return count ? RES_ERROR : RES_OK;	/* Return result */
 }
 #endif

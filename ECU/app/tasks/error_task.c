@@ -19,6 +19,7 @@
 #include "config/ecu_config.h"
 #include "logic/faults/ecu_safety.h"
 #include "app/logging/logger_guard.h"
+#include "app/tasks/side_task_guard.h"
 #include "drivers/task_wait.h"
 
 /**
@@ -365,6 +366,7 @@ void error_task_fn(void *arg)
 
         ecu_crash_alive(stuck_tasks, data->startup_fault, entry);
         logger_guard_poll(entry);
+        side_task_guard_poll(data, entry);
         ecu_event_log_sample(data, stuck_tasks, comms_now_ms);
         ecu_pin_log_poll(comms_now_ms);
         if(!data->startup_fault && !data->task_heartbeat_fault)

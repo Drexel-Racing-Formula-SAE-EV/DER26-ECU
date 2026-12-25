@@ -11,7 +11,12 @@
 #include <string.h>
 
 #include "storage/sd_card_sim.h"
+/* The run ends only where the logger waits for its next pass, not inside the SD driver. */
+void next_pass(uint32_t ms);
+#include "cmsis_os.h"
+#define osDelay next_pass
 #include "../../app/logging/ecu_data_logger.c"
+#undef osDelay
 #include "app/logging/ecu_rtos_log.h"
 #include "drivers/fpu_flags.h"
 #include "drivers/task_time.h"
@@ -113,10 +118,12 @@ static bool all_logging(void)
            g_logger.raw_open && g_logger.event_open;
 }
 
+static bool running;
 void osDelay(uint32_t ms)
 {
     const uint8_t data[8] = {1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u};
     sd_sim_ms += ms;
+    if(!running) return;
     ecu_data_logger_can_rx_isr(0x100u, true, false, 8u, data, true, false, true);
     if(commands)
     {
@@ -163,6 +170,10 @@ void osDelay(uint32_t ms)
         }
         good_ms = sd_sim_ms;
     }
+}
+void next_pass(uint32_t ms)
+{
+    osDelay(ms);
     if(sd_sim_ms >= end_ms) longjmp(stop, 1);
 }
 
@@ -175,7 +186,9 @@ static void run(uint32_t ms)
     sdcard_service_init();
     ecu_data_logger_init();
     g_logger.diag.auto_start = true;
+    running = true;
     if(setjmp(stop) == 0) logger_task_fn(&app);
+    running = false;
 }
 
 /* The scheduler's numbers. A timeline waits in RAM at the start of every run. */

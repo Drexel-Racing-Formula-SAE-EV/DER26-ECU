@@ -91,6 +91,9 @@
 #define ECU_STACK_COOL_WORDS       512u
 #define ECU_STACK_LOGGER_WORDS    1536u
 
+/* The tasks that side_task_guard.h may stop. */
+typedef enum { SIDE_TASK_CLI, SIDE_TASK_ACC, SIDE_TASK_DASHBOARD, SIDE_TASK_LOGGER, SIDE_TASKS } side_task_t;
+
 #define ERR_PRIO 17
 #define RTD_PRIO 15
 #define CAN_PRIO 14
@@ -277,6 +280,7 @@ typedef struct {
 	TaskHandle_t dashboard_task;
 	TaskHandle_t cool_task;
 	TaskHandle_t logger_task;
+	volatile uint8_t side_tasks_stopped;	/* bit per side_task_t, side_task_guard.h */
 	lock_wait_t adc3_wait;
 } app_data_t;
 

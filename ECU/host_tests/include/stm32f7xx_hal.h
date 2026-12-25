@@ -12,7 +12,7 @@ typedef enum {
 } HAL_StatusTypeDef;
 
 typedef struct { uintptr_t tag; } ADC_HandleTypeDef;
-typedef struct { uintptr_t tag; } UART_HandleTypeDef;
+typedef struct { uintptr_t tag; volatile uint16_t TxXferCount; } UART_HandleTypeDef;
 typedef struct { uintptr_t tag; } I2C_HandleTypeDef;
 typedef struct { uintptr_t tag; } CAN_HandleTypeDef;
 typedef struct { uintptr_t tag; } RTC_HandleTypeDef;
@@ -110,7 +110,10 @@ HAL_StatusTypeDef HAL_TIM_IC_Start_IT(TIM_HandleTypeDef *htim, uint32_t channel)
 HAL_StatusTypeDef HAL_TIM_IC_Start(TIM_HandleTypeDef *htim, uint32_t channel);
 uint32_t HAL_TIM_ReadCapturedValue(TIM_HandleTypeDef *htim, uint32_t channel);
 uint32_t HAL_GetTick(void);
+extern uint32_t SystemCoreClock;
 
+HAL_StatusTypeDef HAL_UART_Transmit_IT(UART_HandleTypeDef *huart, const uint8_t *data, uint16_t len);
+HAL_StatusTypeDef HAL_UART_AbortTransmit(UART_HandleTypeDef *huart);
 HAL_StatusTypeDef HAL_UART_Transmit(UART_HandleTypeDef *huart, uint8_t *data,
                                     uint16_t len, uint32_t timeout);
 

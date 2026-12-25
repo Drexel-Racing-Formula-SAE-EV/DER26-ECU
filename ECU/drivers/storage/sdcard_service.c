@@ -57,12 +57,15 @@ void sdcard_service_unlock(void)
 
 /* The CLI runs above the cooling task. Sleep between steps so a long card test
  * cannot look like a stuck task and end in a watchdog reset. */
+void USER_SPI_sleep(uint32_t ms)
+{
 #if defined(ECU_LOGGER_CONTAINED) && ECU_LOGGER_CONTAINED
-/* cmsis_os2.c does not know a task without privileges. */
-static void step_pause(void) { vTaskDelay(pdMS_TO_TICKS(10u)); }
+    vTaskDelay(pdMS_TO_TICKS(ms)); /* cmsis_os2.c does not know a task without privileges */
 #else
-static void step_pause(void) { osDelay(10u); }
+    osDelay(ms);
 #endif
+}
+static void step_pause(void) { USER_SPI_sleep(10u); }
 
 static void record_result(FRESULT r)
 {

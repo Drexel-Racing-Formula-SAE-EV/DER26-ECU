@@ -894,7 +894,7 @@ FRESULT ecu_data_logger_sd(logger_sd_t command, uint32_t number, uint32_t *passe
     taskEXIT_CRITICAL();
     while(g_logger.sd_seen != count)
     {
-        if(logger_guard_off()) return FR_NOT_ENABLED;
+        if(logger_guard_off() || ((logger_app->side_tasks_stopped & (1u << SIDE_TASK_LOGGER)) != 0u)) return FR_NOT_ENABLED;
         osDelay(10u);
     }
     compiler_barrier();

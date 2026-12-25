@@ -369,6 +369,13 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 	}
 }
 
+void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
+{
+	extern app_data_t app;
+	cli_t *const cli = &app.board.cli;
+	if((cli->huart != NULL) && (cli->huart->Instance == huart->Instance)) cli_tx_done_isr(cli);
+}
+
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart){
 	extern app_data_t app;
 	cli_t *cli = &app.board.cli;

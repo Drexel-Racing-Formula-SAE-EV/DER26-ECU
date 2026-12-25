@@ -150,6 +150,13 @@ int get_task_status(int argc, char *argv[])
 	         task_stack_words(data->dashboard_task),
 	         task_stack_words(data->logger_task));
 	cli_printline(cli, outline);
+	const uint8_t stopped = data->side_tasks_stopped;
+	snprintf(outline, CLI_LINESZ, "STOPPED, used more than 800 ms of a second:%s%s%s%s",
+	         ((stopped & (1u << SIDE_TASK_ACC)) != 0u) ? " acc" : "",
+	         ((stopped & (1u << SIDE_TASK_DASHBOARD)) != 0u) ? " dash" : "",
+	         ((stopped & (1u << SIDE_TASK_LOGGER)) != 0u) ? " logger" : "",
+	         (stopped == 0u) ? " none" : "");
+	cli_printline(cli, outline);
 	return 0;
 }
 

@@ -114,6 +114,7 @@ int ecu_dfu_cmd(app_data_t *data, int argc, char *argv[])
             return 1;
         }
         cli_printline(cli, "DFU-ENTER: outputs off, restarting into the bootloader (60 s)");
+        (void)cli_flush(cli);
         vTaskSuspendAll();
         ecu_force_safe_outputs();
         __disable_irq();

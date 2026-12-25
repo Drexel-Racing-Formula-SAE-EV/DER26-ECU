@@ -209,6 +209,18 @@ static void test_flow_sensor_contract(void)
     EXPECT_EQ_I32(flow_sensor_read(NULL), -1);
 }
 
+static cli_t *s_cli;
+/* The UART interrupt. */
+static void send_bytes(uint32_t n)
+{
+    while((n-- != 0u) && (s_cli->huart->TxXferCount != 0u))
+    {
+        host_hal.uart_capture[host_hal.uart_capture_len++] = *host_hal.uart_it_data++;
+        if(--s_cli->huart->TxXferCount == 0u) cli_tx_done_isr(s_cli);
+    }
+}
+static void send_11_bytes(void) { send_bytes(11u); }
+
 static void test_cli_contract(void)
 {
     UART_HandleTypeDef uart = {0};
@@ -235,15 +247,52 @@ static void test_cli_contract(void)
     EXPECT_EQ_I32(tokenize(line, NULL, 5, " "), 0);
     EXPECT_EQ_I32(tokenize(line, tokens, 0, " "), 0);
 
+    s_cli = &cli;
     EXPECT_EQ_I32(cli_printline(&cli, "hello"), HAL_OK);
-    EXPECT_EQ_U32(host_hal.uart_calls, 2u);
+    EXPECT_EQ_U32(host_hal.uart_calls, 0u);     /* it does not wait for the bytes */
+    send_bytes(100u);
     EXPECT_TRUE(host_hal.uart_capture_len == 7u);
     EXPECT_TRUE(memcmp(host_hal.uart_capture, "hello\r\n", 7u) == 0);
 
     host_hal.inside_isr = true;
     EXPECT_EQ_I32(cli_printline(&cli, "blocked"), HAL_BUSY);
-    EXPECT_EQ_U32(host_hal.uart_calls, 2u);
+    EXPECT_EQ_U32(host_hal.uart_calls, 0u);
     EXPECT_EQ_I32(cli_printline(NULL, "x"), HAL_ERROR);
+    host_hal.inside_isr = false;
+
+    /* More than the buffer holds: it sleeps meanwhile, and every byte comes in order. */
+    char text[8][101], all[8 * 102 + 1] = "";
+    host_hal.uart_capture_len = 0u;
+    host_hal.delay_hook = send_11_bytes;
+    for(uint32_t i = 0u; i < 8u; i++)
+    {
+        memset(text[i], (int)('a' + i), 100u);
+        text[i][100] = '\0';
+        EXPECT_EQ_I32(cli_printline(&cli, text[i]), HAL_OK);
+        strcat(strcat(all, text[i]), "\r\n");
+    }
+    EXPECT_EQ_I32(cli_flush(&cli), HAL_OK);
+    EXPECT_EQ_U32(host_hal.uart_capture_len, 816u);
+    EXPECT_TRUE(memcmp(host_hal.uart_capture, all, 816u) == 0);
+
+    /* An update stops the scheduler in the middle of the output. */
+    host_hal.uart_capture_len = 0u;
+    EXPECT_EQ_I32(cli_printline(&cli, "0123456789"), HAL_OK);
+    send_bytes(4u);
+    host_hal.scheduler_stopped = true;
+    EXPECT_EQ_I32(cli_printline(&cli, "now"), HAL_OK);
+    host_hal.scheduler_stopped = false;
+    EXPECT_EQ_U32(host_hal.uart_capture_len, 17u);
+    EXPECT_TRUE(memcmp(host_hal.uart_capture, "0123456789\r\nnow\r\n", 17u) == 0);
+
+    /* Nothing goes out: an error after 100 ms, and it works again afterwards. */
+    host_hal.delay_hook = NULL;
+    EXPECT_EQ_I32(cli_printline(&cli, "lost"), HAL_OK);
+    EXPECT_EQ_I32(cli_flush(&cli), HAL_TIMEOUT);
+    host_hal.uart_capture_len = 0u;
+    EXPECT_EQ_I32(cli_printline(&cli, "back"), HAL_OK);
+    send_bytes(100u);
+    EXPECT_TRUE((host_hal.uart_capture_len == 6u) && (memcmp(host_hal.uart_capture, "back\r\n", 6u) == 0));
 }
 
 static void test_dashboard_contract(void)

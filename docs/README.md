@@ -32,4 +32,5 @@ This directory is the maintained documentation set for the DER26 ECU firmware.
 - [SD/CAN data logger](ECU_SD_CAN_DATA_LOGGER.md)
 - [Crash dump of the ECU, bench only](CRASH_DUMP.md)
 - [Timing log of both boards: late tasks, waits, timeline](TIMING_LOG.md)
+- [Hung side tasks are stopped](SIDE_TASKS.md)
 - [A crash of the SD logger stops only the logger (bench)](LOGGER_CONTAINMENT.md)

@@ -70,6 +70,8 @@ drive. `suspend` tries to suspend the pedal task and to take the ADC mutex: both
 and there is no crash. `hang` is an endless loop, not a crash. After each of the others `log status` shows the crash, and about 2 s
 later a new session. The fourth crash leaves the logger off until the next start.
 
+A logger that hangs instead of crashing is stopped as described in [SIDE_TASKS.md](SIDE_TASKS.md).
+
 ## Test
 
 `make -C ECU/host_tests kernel-test` runs the real logger, FatFs and SD driver on the real
