@@ -86,6 +86,7 @@ SDCARD_SERVICE_BIN := $(BUILD_DIR)/sdcard_service_tests
 FATFS_ROOT := $(ECU_ROOT)/board/Middlewares/Third_Party/FatFs/src
 LOGGER_STORAGE_SRC := storage/logger_storage_test.c storage/sd_card_sim.c \
 	$(ECU_ROOT)/app/logging/ecu_event_log.c $(ECU_ROOT)/logic/faults/crash_log.c $(ECU_ROOT)/logic/faults/reg_check.c \
+	$(ECU_ROOT)/drivers/chip_supply.c \
 	$(ECU_ROOT)/drivers/storage/sdcard_service.c \
 	$(ECU_ROOT)/board/FATFS/Target/user_diskio_spi.c \
 	$(ECU_ROOT)/board/FATFS/Target/user_diskio.c \
@@ -215,7 +216,7 @@ ecu-crash-test: make-build-dir
 logger-storage-test: make-build-dir
 	$(CC) $(CFLAGS_COMMON) -O2 -Wno-error -w $(LEGACY_AMS_GATE_FLAG) -DECU_HOST_TEST=1 \
 		-Istorage/sdsim_include $(STORAGE_CFLAGS) -include storage/sdsim_include/main.h \
-		$(LOGGER_STORAGE_SRC) -o $(LOGGER_STORAGE_BIN) $(LDLIBS)
+		-DCHIP_SUPPLY_HOST_TEST $(LOGGER_STORAGE_SRC) -o $(LOGGER_STORAGE_BIN) $(LDLIBS)
 	$(LOGGER_STORAGE_BIN)
 
 calibration-artifact: make-build-dir

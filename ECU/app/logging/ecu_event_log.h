@@ -5,7 +5,7 @@
  * Information only: reads the state of the other tasks, changes nothing. The error
  * task samples at 100 Hz; the logger writes the rows to EVT###.CSV. Also keeps what
  * the AMS reports for the log: 0x6C3 what blocks BMS_OK, 0x6C4 noise counters,
- * 0x6C5 its last crash.
+ * 0x6C5 its last crash, 0x6C6 supplies and chip temperatures.
  */
 #ifndef ECU_EVENT_LOG_H
 #define ECU_EVENT_LOG_H
@@ -39,6 +39,15 @@ typedef struct
     uint32_t frames, bus_off, bad_reply[4], spi_error, bad_current;
 } ecu_ams_noise_t;
 
+/* From 0x6C6. Pages 0 to 3: the cell chips, page 4: the AMS processor. */
+#define ECU_AMS_CELL_CHIPS 4u
+typedef struct
+{
+    bool valid;
+    int32_t supply_mv, temp_deci_c;
+    int32_t last;               /* cell chip: digital supply, processor: supply dips */
+} ecu_ams_supply_t;
+
 void ecu_event_log_init(void);
 void ecu_event_log_sample(const app_data_t *app, uint32_t stuck_tasks, uint32_t now_ms);
 /* Oldest row not yet written; ecu_event_log_done() drops it. */
@@ -54,6 +63,10 @@ void ecu_event_detail(const ecu_event_row_t *row, char *out, size_t size);
 /* Every frame, from the CAN receive interrupt. */
 void ecu_event_log_can_isr(uint32_t id, const uint8_t data[8], uint32_t now_ms);
 ecu_ams_noise_t ecu_event_log_noise(void);
+/* Not valid: not known, or the AMS does not send 0x6C6. */
+ecu_ams_supply_t ecu_event_log_supply(uint8_t page, uint32_t now_ms);
+/* chip_reset_t of the AMS's last start. */
+uint8_t ecu_event_log_ams_reset(void);
 /* From 0x6C4. The last setup register of the AMS that changed, 0: none; and its
  * reg_brownout_code(). */
 uint8_t ecu_event_log_ams_register(void);

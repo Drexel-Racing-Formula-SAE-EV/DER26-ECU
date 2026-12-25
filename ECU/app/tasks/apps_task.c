@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "logic/pedals/ecu_pedal_curve.h"
+#include "drivers/chip_supply.h"
 #include "logic/pedals/ecu_pedal_event.h"
 #include "main.h"
 #include "app/tasks/apps_task.h"
@@ -109,6 +110,9 @@ static int pedal_percent(const poten_t *apps1, const poten_t *apps2)
  * nor hide one, and an out-of-range sample is simply left out of the average. */
 static bool wait_for_cycle(app_data_t *data, uint32_t entry, const ecu_pedal_event_t *last)
 {
+    /* The torque command is out, and this task owns ADC1. */
+    static uint8_t supply_cycle;
+    if((++supply_cycle % (APPS_FREQ / 10u)) == 0u) chip_supply_sample();
 #if ECU_PEDAL_EVENTS
     poten_t *const apps1 = &data->board.apps1;
     poten_t *const apps2 = &data->board.apps2;

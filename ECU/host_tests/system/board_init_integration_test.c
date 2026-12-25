@@ -20,6 +20,7 @@ static TIM_HandleTypeDef tim4 = {.Instance=&host_tim4};
 static TIM_HandleTypeDef tim5 = {.Instance=&host_tim5};
 static UART_HandleTypeDef uart3, uart7;
 
+void chip_supply_init(void) { }
 void stm32f767_init(stm32f767_t *dev)
 {
     if(dev == NULL) return;

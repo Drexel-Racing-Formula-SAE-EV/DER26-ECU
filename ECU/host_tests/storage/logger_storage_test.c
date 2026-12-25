@@ -52,6 +52,11 @@ TaskHandle_t xTaskCreateStatic(void (*fn)(void *), const char *name, uint32_t de
 /* The registers themselves are in unit/reg_check_test.c. */
 uint8_t ecu_brownout_code(void) { return 4u; }
 static bool register_flip;
+chip_supply_t chip_supply_get(void)
+{
+    return (chip_supply_t){ .valid = true, .supply_mv = 3287u, .temp_deci_c = 365,
+                            .dips = (sd_sim_ms >= 5000u) ? 1u : 0u };
+}
 void ecu_reg_check_poll(uint32_t now, reg_report_t report)
 {
     if(register_flip && now >= 6000u) { register_flip = false; report(NULL, 15u, "SPI6_CR1", 0x344u, 0x345u); }
@@ -98,6 +103,10 @@ void osDelay(uint32_t ms)
         if((sd_sim_ms / 1000u) != ((sd_sim_ms - ms) / 1000u))
         {
             ecu_data_logger_can_rx_isr(0x6C4u, true, false, 8u, noise, true, false, true);
+            const uint8_t chip3[8] = {0x02u, 1u, 0x13u, 0x88u, 0xFFu, 0xCEu, 0x0Cu, 0x80u};
+            const uint8_t cpu[8] = {0x04u, 0x21u, 0x0Cu, 0xDAu, 0x01u, 0x9Cu, 0u, (sd_sim_ms >= 6000u) ? 3u : 0u};
+            ecu_data_logger_can_rx_isr(0x6C6u, true, false, 8u, chip3, true, false, true);
+            ecu_data_logger_can_rx_isr(0x6C6u, true, false, 8u, cpu, true, false, true);
             uint8_t part[8];
             crash_frame_encode(&ams_crash, (uint8_t)((sd_sim_ms / 1000u) % CRASH_FRAME_PARTS), 0u, part);
             ecu_data_logger_can_rx_isr(0x6C5u, true, false, 8u, part, true, false, true);
@@ -284,6 +293,9 @@ int main(void)
     CHECK((strstr(meta, "ECU_CRASH number=7") != NULL) && (strstr(meta, "AMS_CRASH number=4660") != NULL),
           "%s", meta);
     CHECK(strstr(evt, ",IMD,0,start,0,1\r\n") != NULL, "%s", evt);
+    CHECK(strstr(evt, ",ECU_SUPPLY_DIP,1,start,") != NULL, "%s", evt);
+    CHECK(strstr(evt, ",AMS_SUPPLY_DIP,3,start,") != NULL, "%s", evt);
+    CHECK(strstr(evt, ",AMS_RESET_REASON,2,brown_out") != NULL, "%s", evt);
     const char *row = strstr(evt, ",IMD,0,end,");
     unsigned duration = 0u, shut_down = 0u;
     CHECK(row != NULL && sscanf(row, ",IMD,0,end,%u,%u", &duration, &shut_down) == 2 &&

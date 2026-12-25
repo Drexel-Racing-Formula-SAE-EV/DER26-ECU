@@ -65,6 +65,8 @@ A block that fails is tried up to three more times. If a file still has an error
 - From `0x6C3`: `ams_blockers` (bits of what holds or would hold BMS_OK low) and `ams_limit_reason`. `-1` means not known.
 - From `0x6C4`, counted since the ECU started: `noise_frames`, `noise_bus_off`, `noise_bad_seg1` to `noise_bad_seg4` (bad replies of the cell chips), `noise_spi`, `noise_bad_current`.
 - `sd_retries`: blocks written or read again. `sd_restarts`: sessions closed after an error.
+- Supplies and chip temperatures, `-1000` means not known: `ecu_3v3_mV`, `ecu_chip_0p1C`, `ecu_supply_dips` (3.3 V below about 2.9 V, counted since the start) and the same for the AMS from `0x6C6`. `seg1_chip_mV` to `seg4_chip_0p1C`: analog and digital supply and temperature of the cell chips. Nothing is corrected with them.
+- A supply dip is also an event, `ECU_SUPPLY_DIP` or `AMS_SUPPLY_DIP`. `reset_reason` in `META###.TXT` and `AMS_RESET_REASON` in `EVT###.CSV` tell a brown-out from a power-up, a watchdog reset and a software reset.
 
 The AMS sends its image CRC, CAN contract and bootloader version, but not its version text.
 

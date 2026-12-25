@@ -22,6 +22,10 @@ assert (f["feed_count"], f["block_count"], f["since_last_feed_0p1s"]) == (258, 5
 f = decode.decode_fields(0x6C3, bytes((0xB3, 0x01, 0x01, 0x10, 0x81, 0x12, 14, 9)))
 assert f["blockers"] == ["voltage", "temperature", "hard fault"] and f["place"] == "cell"
 assert f["segment"] == 2 and f["index"] == 14 and f["bms_ok"] == 1 and f["limit_held"] == 1
+f = decode.decode_fields(0x6C6, bytes((0x32, 1, 0x13, 0x88, 0xFF, 0xCE, 0x0C, 0x80)))
+assert f == {"sequence": 3, "chip": "segment 3", "supply_mV": 5000, "temp_0p1C": -50, "digital_mV": 3200}, f
+f = decode.decode_fields(0x6C6, bytes((0x34, 0x20, 0, 0, 0, 0, 0, 7)))
+assert f["supply_mV"] is None and f["dips"] == 7 and f["reset_reason"] == "brown-out", f
 f = decode.decode_fields(0x6C4, bytes((0x12, 5, 255, 0, 2, 4, 7, 0x8D)))
 assert f == {"sequence": 1, "bus_off": 2, "bad_replies": [5, 255, 0, 2], "spi_errors": 4, "bad_current": 7,
              "changed_register": 13, "brownout_level": "level 3"}

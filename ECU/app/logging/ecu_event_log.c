@@ -6,6 +6,7 @@
 
 #include "app/logging/ecu_data_logger.h"
 #include "config/ecu_config.h"
+#include "drivers/chip_supply.h"
 #include "logic/faults/ecu_safety.h"
 #include "task.h"
 
@@ -18,6 +19,8 @@
 #define AMS_REASON_ID 0x6C3u
 #define AMS_NOISE_ID 0x6C4u
 #define AMS_CRASH_ID 0x6C5u
+#define AMS_SUPPLY_ID 0x6C6u
+#define AMS_SUPPLY_TIMEOUT_MS 5000u
 #define AMS_REASON_TIMEOUT_MS 3000u
 #define AMS_BLOCKERS 21u
 
@@ -30,6 +33,7 @@ typedef enum
     EV_AMS_BACKUP_LIMIT, EV_APPS, EV_BSE, EV_BRAKE_THROTTLE, EV_APPS_WARNING,
     EV_BSE_WARNING, EV_CURRENT_TRIP, EV_TORQUE_LOOP_LATE, EV_COOLANT, EV_TASK_STUCK,
     EV_HV_WHILE_BMS_LOW, EV_SD_CARD, EV_ACCELEROMETER, EV_ACC_BUS_FREED, EV_READY_TO_DRIVE,
+    EV_ECU_SUPPLY_DIP, EV_AMS_SUPPLY_DIP,
     EV_AMS_BLOCKER, /* and one for each bit */
     EV_COUNT = EV_AMS_BLOCKER + AMS_BLOCKERS
 } event_id_t;
@@ -69,6 +73,8 @@ static const struct { const char *name; uint32_t shut_down_ms; } event[EV_AMS_BL
     [EV_ACCELEROMETER] = {"ACCELEROMETER", NEVER},
     [EV_ACC_BUS_FREED] = {"ACCELEROMETER_BUS_FREED", NEVER},
     [EV_READY_TO_DRIVE] = {"READY_TO_DRIVE", NEVER},
+    [EV_ECU_SUPPLY_DIP] = {"ECU_SUPPLY_DIP", NEVER},
+    [EV_AMS_SUPPLY_DIP] = {"AMS_SUPPLY_DIP", NEVER},
 };
 
 /* AMS_BMS_BLOCK_* of the AMS, from bit 0. */
@@ -91,7 +97,8 @@ typedef struct
 static event_state_t state[EV_COUNT];
 static ecu_event_row_t row[ROWS];
 static volatile uint32_t head, tail, lost;
-static uint32_t restarts_seen, echoes_seen, bus_freed_seen;
+static uint32_t restarts_seen, echoes_seen, bus_freed_seen, ecu_dips_seen;
+static int32_t ams_dips_seen;
 static bool firmware_ok_seen;
 
 /* Written by the CAN receive interrupt. */
@@ -100,6 +107,9 @@ static uint32_t reason_ms, blockers_seen;
 static bool reason_known;
 static ecu_ams_noise_t noise;
 static volatile uint8_t ams_setup;      /* byte 7 of 0x6C4 */
+static ecu_ams_supply_t supply[ECU_AMS_CELL_CHIPS + 1u];
+static uint32_t supply_ms[ECU_AMS_CELL_CHIPS + 1u];
+static uint8_t ams_reset;
 static crash_record_t ams_crash, ams_crash_parts;
 static uint8_t ams_crash_have;
 static bool ams_crash_new;
@@ -108,7 +118,10 @@ void ecu_event_log_init(void)
 {
     memset(state, 0, sizeof(state));
     head = tail = lost = 0u;
-    restarts_seen = echoes_seen = bus_freed_seen = 0u;
+    restarts_seen = echoes_seen = bus_freed_seen = ecu_dips_seen = 0u;
+    ams_dips_seen = 0;
+    memset(supply, 0, sizeof(supply));
+    ams_reset = 0u;
     firmware_ok_seen = false;
     reason_known = false;
     ams_setup = 0u;
@@ -219,6 +232,13 @@ void ecu_event_log_sample(const app_data_t *app, uint32_t stuck_tasks, uint32_t 
     update(EV_ACC_BUS_FREED, app->acc_bus_freed != bus_freed_seen, (int32_t)app->acc_bus_freed, now);
     bus_freed_seen = app->acc_bus_freed;
     update(EV_READY_TO_DRIVE, app->rtd_mode == RTD_ENABLED, 0, now);
+    const chip_supply_t own = chip_supply_get();
+    update(EV_ECU_SUPPLY_DIP, own.dips != ecu_dips_seen, (int32_t)own.dips, now);
+    ecu_dips_seen = own.dips;
+    const ecu_ams_supply_t ams = ecu_event_log_supply(ECU_AMS_CELL_CHIPS, now);
+    const int32_t dips = ams.valid ? ams.last : 0;
+    update(EV_AMS_SUPPLY_DIP, dips > ams_dips_seen, dips, now);
+    ams_dips_seen = dips;
     for(uint8_t bit = 0u; bit < AMS_BLOCKERS; bit++)
     {
         /* Place and number of the cell, thermistor or chip, then the AMS's reason. */
@@ -286,6 +306,17 @@ void ecu_event_log_can_isr(uint32_t id, const uint8_t d[8], uint32_t now)
         noise.bad_current += d[6];
         ams_setup = d[7];
     }
+    else if((id == AMS_SUPPLY_ID) && ((d[0] & 0x0Fu) <= ECU_AMS_CELL_CHIPS))
+    {
+        const uint8_t page = d[0] & 0x0Fu;
+        supply[page] = (ecu_ams_supply_t){
+            .valid = (d[1] & 1u) != 0u,
+            .supply_mv = (int16_t)(((uint16_t)d[2] << 8u) | d[3]),
+            .temp_deci_c = (int16_t)(((uint16_t)d[4] << 8u) | d[5]),
+            .last = (int16_t)(((uint16_t)d[6] << 8u) | d[7]) };
+        supply_ms[page] = now;
+        if(page == ECU_AMS_CELL_CHIPS) ams_reset = (d[1] >> 4u) & 7u;
+    }
     else if((id == AMS_CRASH_ID) && crash_frame_decode(&ams_crash_parts, &ams_crash_have, d))
     {
         ams_crash_have = 0u;
@@ -322,6 +353,18 @@ ecu_ams_noise_t ecu_event_log_noise(void)
     taskEXIT_CRITICAL();
     return copy;
 }
+
+ecu_ams_supply_t ecu_event_log_supply(uint8_t page, uint32_t now)
+{
+    ecu_ams_supply_t copy = {0};
+    if(page > ECU_AMS_CELL_CHIPS) return copy;
+    taskENTER_CRITICAL();
+    if((uint32_t)(now - supply_ms[page]) <= AMS_SUPPLY_TIMEOUT_MS) copy = supply[page];
+    taskEXIT_CRITICAL();
+    return copy;
+}
+
+uint8_t ecu_event_log_ams_reset(void) { return ams_reset; }
 
 int32_t ecu_event_log_blockers(uint32_t now)
 {

@@ -160,6 +160,11 @@ with tempfile.TemporaryDirectory() as td:
     source = (ROOT / "ECU/app/logging/ecu_data_logger.c").read_text()
     text = source.split("decoded_header[] =", 1)[1].split(";", 1)[0]
     names = "".join(re.findall(r'"([^"]*)"', text)).replace("\\r\\n", "").split(",")
+    newest = names[-18:]
+    assert newest[:6] == ["ecu_3v3_mV", "ecu_chip_0p1C", "ecu_supply_dips",
+                          "ams_3v3_mV", "ams_chip_0p1C", "ams_supply_dips"]
+    assert newest[6:] == [f"seg{n}_chip_{x}" for n in range(1, 5) for x in ("mV", "dig_mV", "0p1C")]
+    names = names[:-18]
     assert names[-12:] == ["ams_blockers", "ams_limit_reason", "noise_frames", "noise_bus_off",
                            "noise_bad_seg1", "noise_bad_seg2", "noise_bad_seg3", "noise_bad_seg4",
                            "noise_spi", "noise_bad_current", "sd_retries", "sd_restarts"]
@@ -199,6 +204,14 @@ with tempfile.TemporaryDirectory() as td:
                    "ams_quiet_recoveries: 6 at the start, 6 at the end",
                    "chip 2 reset: quiet, 260 ms, BMS_OK stayed"):
         assert wanted in shown, (wanted, shown)
+
+    # With the supply columns.
+    supply = [newest, ["3301", "300", "0"] + ["-1000"] * 15, ["3275", "310", "2", "3290", "400", "1"] + ["5000", "3200", "250"] * 4]
+    session.write_text("\r\n".join(",".join(a + b) for a, b in zip(lines, supply)) + "\r\n")
+    more = subprocess.run([sys.executable, str(DECODER), str(session)], check=True,
+                          capture_output=True, text=True).stdout
+    assert "ECU 3.3 V supply: 3275 to 3301 mV, dips below 2.9 V: 2" in more, more
+    assert "AMS 3.3 V supply: 3290 to 3290 mV, dips below 2.9 V: 1" in more, more
 
     # Logs from older ECUs lack the newest columns, and an older AMS leaves -1.
     session.write_text("\r\n".join(",".join(line[:-19]) for line in lines) + "\r\n")

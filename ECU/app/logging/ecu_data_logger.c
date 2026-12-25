@@ -17,6 +17,7 @@
 #include "cmsis_os.h"
 #include "app/logging/ecu_crash.h"
 #include "app/logging/ecu_event_log.h"
+#include "drivers/chip_supply.h"
 #include "app/logging/ecu_reg_table.h"
 #include "app/update/ecu_ams_link.h"
 #include "app/update/ecu_dfu.h"
@@ -110,6 +111,7 @@ typedef struct
     bool crash_logged;
     uint8_t last_reported_ams_register;
     uint8_t last_reported_ams_brownout;
+    uint8_t last_reported_ams_reset;
     int32_t last_reported_ams_relaxed;  /* in this file, -1: not yet */
 } logger_state_t;
 
@@ -129,6 +131,8 @@ static void saturating_increment_u32(uint32_t *value)
         (*value)++;
     }
 }
+
+#define NOT_KNOWN (-1000)
 
 static const char decoded_header[] =
     "ms,row,throttle_pct,brake_pct,rtd,hard_fault,soft_fault,startup_fault,"
@@ -171,7 +175,11 @@ static const char decoded_header[] =
     /* -1: not known, or the AMS is older than 0x6C3. Counts since the ECU started. */
     "ams_blockers,ams_limit_reason,noise_frames,noise_bus_off,noise_bad_seg1,"
     "noise_bad_seg2,noise_bad_seg3,noise_bad_seg4,noise_spi,noise_bad_current,"
-    "sd_retries,sd_restarts\r\n";
+    "sd_retries,sd_restarts,"
+    /* -1000: not known, or the AMS is older than 0x6C6. */
+    "ecu_3v3_mV,ecu_chip_0p1C,ecu_supply_dips,ams_3v3_mV,ams_chip_0p1C,ams_supply_dips,"
+    "seg1_chip_mV,seg1_chip_dig_mV,seg1_chip_0p1C,seg2_chip_mV,seg2_chip_dig_mV,seg2_chip_0p1C,"
+    "seg3_chip_mV,seg3_chip_dig_mV,seg3_chip_0p1C,seg4_chip_mV,seg4_chip_dig_mV,seg4_chip_0p1C\r\n";
 
 static void compiler_barrier(void)
 {
@@ -488,7 +496,7 @@ static bool open_session(const app_data_t *app)
         "DER26 ECU SD/CAN logger\r\n"
         "schema=%u\r\nfirmware=%u.%u.%u\r\nprofile=%s\r\n"
         "ecu_image=%s\r\nams_image=%s\r\nreset_cause=0x%08lX\r\n"
-        "brownout_level=%s\r\n"
+        "reset_reason=%s\r\nbrownout_level=%s\r\n"
         "test_relaxed=%u\r\nsource_revision=%s\r\nconfig_fingerprint=0x%08lX\r\n"
         "can_contract=%s\r\nlogger_schema=%s\r\nbuild_date=%s\r\nbuild_time=%s\r\n"
         "session=%u\r\ndecoded=%s\r\nraw=%s\r\nevents=%s\r\n"
@@ -498,6 +506,7 @@ static bool open_session(const app_data_t *app)
         LOGGER_FILE_SCHEMA, VER_MAJOR, VER_MINOR, VER_BUG,
         ECU_BUILD_PROFILE_NAME,
         ecu_fw, ams_fw, (unsigned long)app->reset_cause,
+        chip_reset_name(chip_reset_reason((uint8_t)(app->reset_cause >> 24u))),
         reg_brownout_name(ecu_brownout_code()),
         (unsigned)ECU_TEST_RELAXED, ECU_BUILD_SOURCE_REVISION,
         (unsigned long)ECU_BUILD_CONFIG_FINGERPRINT,
@@ -544,6 +553,7 @@ static bool open_session(const app_data_t *app)
     ecu_event_log_repeat_active();
     g_logger.last_reported_ams_relaxed = -1;
     g_logger.last_reported_ams_brownout = 0u;
+    g_logger.last_reported_ams_reset = 0u;
     g_logger.ams_fw_reported = false;
     if(logger_sync_locked() && !g_logger.file_failed) g_logger.crash_logged = true;
     sdcard_service_unlock();
@@ -884,6 +894,21 @@ static void write_decoded_locked(const app_data_t *app)
     for(size_t i = 0u; i < 4u; i++) U(noise.bad_reply[i]);
     U(noise.spi_error); U(noise.bad_current);
     U(card.retries); U(g_logger.diag.auto_stop_count);
+    const chip_supply_t own = chip_supply_get();
+    I(own.valid ? (int32_t)own.supply_mv : NOT_KNOWN);
+    I(own.valid ? (int32_t)own.temp_deci_c : NOT_KNOWN);
+    U(own.dips);
+    const ecu_ams_supply_t ams_chip = ecu_event_log_supply(ECU_AMS_CELL_CHIPS, HAL_GetTick());
+    I(ams_chip.valid ? ams_chip.supply_mv : NOT_KNOWN);
+    I(ams_chip.valid ? ams_chip.temp_deci_c : NOT_KNOWN);
+    I(ams_chip.valid ? ams_chip.last : NOT_KNOWN);
+    for(uint8_t i = 0u; i < ECU_AMS_CELL_CHIPS; i++)
+    {
+        const ecu_ams_supply_t chip = ecu_event_log_supply(i, HAL_GetTick());
+        I(chip.valid ? chip.supply_mv : NOT_KNOWN);
+        I(chip.valid ? chip.last : NOT_KNOWN);
+        I(chip.valid ? chip.temp_deci_c : NOT_KNOWN);
+    }
     FMT("\r\n");
 #undef I
 #undef U
@@ -1012,6 +1037,12 @@ static void logger_task_fn(void *arg)
             {
                 g_logger.last_reported_ams_brownout = ams_brownout;
                 event_locked("AMS_BROWNOUT_LEVEL", ams_brownout, reg_brownout_name(ams_brownout));
+            }
+            const uint8_t ams_reset = ecu_event_log_ams_reset();
+            if(ams_reset != g_logger.last_reported_ams_reset)
+            {
+                g_logger.last_reported_ams_reset = ams_reset;
+                event_locked("AMS_RESET_REASON", ams_reset, chip_reset_name((chip_reset_t)ams_reset));
             }
 
             if(g_logger.ring.dropped != g_logger.last_reported_drop)
