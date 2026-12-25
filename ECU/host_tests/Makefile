@@ -83,6 +83,17 @@ SDCARD_SERVICE_SRC := storage/sdcard_service_test.c storage/fake_storage.c \
 	$(ECU_ROOT)/drivers/storage/sdcard_service.c
 SDCARD_SERVICE_BIN := $(BUILD_DIR)/sdcard_service_tests
 
+FATFS_ROOT := $(ECU_ROOT)/board/Middlewares/Third_Party/FatFs/src
+LOGGER_STORAGE_SRC := storage/logger_storage_test.c storage/sd_card_sim.c \
+	$(ECU_ROOT)/app/logging/ecu_event_log.c $(ECU_ROOT)/logic/faults/crash_log.c \
+	$(ECU_ROOT)/drivers/storage/sdcard_service.c \
+	$(ECU_ROOT)/board/FATFS/Target/user_diskio_spi.c \
+	$(ECU_ROOT)/board/FATFS/Target/user_diskio.c \
+	$(ECU_ROOT)/drivers/ams_link/ams.c $(ECU_ROOT)/drivers/ams_link/ams_power_consumer.c \
+	$(FATFS_ROOT)/ff.c $(FATFS_ROOT)/diskio.c $(FATFS_ROOT)/ff_gen_drv.c \
+	$(FATFS_ROOT)/option/syscall.c
+LOGGER_STORAGE_BIN := $(BUILD_DIR)/logger_storage_test
+
 CALIBRATION_ARTIFACT_SRC := power/calibration_artifact_test.c \
 	$(ECU_ROOT)/logic/torque/ecu_pack_current_calibration.c \
 	$(ECU_ROOT)/logic/torque/ecu_pack_current_model.c
@@ -185,6 +196,19 @@ sdcard-service: make-build-dir
 	$(CC) $(CFLAGS_COMMON) $(STORAGE_CFLAGS) $(SDCARD_SERVICE_SRC) \
 		-o $(SDCARD_SERVICE_BIN) $(LDLIBS)
 	$(SDCARD_SERVICE_BIN)
+
+# Crash record through a reset and a power-off.
+ecu-crash-test: make-build-dir
+	$(CC) $(CFLAGS_COMMON) $(HOST_STUB_CFLAGS) unit/ecu_crash_test.c \
+		$(ECU_ROOT)/logic/faults/crash_log.c -o $(BUILD_DIR)/ecu_crash_test $(LDLIBS)
+	$(BUILD_DIR)/ecu_crash_test
+
+# The real logger, FatFs and SD driver on a simulated card.
+logger-storage-test: make-build-dir
+	$(CC) $(CFLAGS_COMMON) -O2 -Wno-error -w $(LEGACY_AMS_GATE_FLAG) -DECU_HOST_TEST=1 \
+		-Istorage/sdsim_include $(STORAGE_CFLAGS) -include storage/sdsim_include/main.h \
+		$(LOGGER_STORAGE_SRC) -o $(LOGGER_STORAGE_BIN) $(LDLIBS)
+	$(LOGGER_STORAGE_BIN)
 
 calibration-artifact: make-build-dir
 	$(CC) $(CFLAGS_COMMON) $(CALIBRATION_ARTIFACT_SRC) \
@@ -545,6 +569,7 @@ can-clock-contract-gate:
 	$(PYTHON) tools/check_can_clock_contract.py $(ECU_ROOT)
 	$(PYTHON) -m py_compile $(REPO_ROOT)/Tools/logs/decode_can_log.py
 	$(PYTHON) tools/test_can_log_decoder.py $(REPO_ROOT)
+	$(PYTHON) -B tools/test_log_tools.py $(REPO_ROOT)
 	$(PYTHON) tools/test_inverter_restart.py $(REPO_ROOT)
 	$(PYTHON) tools/test_torque_step_lag.py $(REPO_ROOT)
 
@@ -565,9 +590,9 @@ static-allocation-gate:
 		(echo "ERROR: FreeRTOS dynamic allocation remains enabled"; exit 1)
 	@echo "PASS ECU application RTOS objects are statically allocated"
 
-ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test analyze
+ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test analyze
 
-clang-ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test clang-analyze
+clang-ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test clang-analyze
 
 prevehicle-ci: ci asan ubsan stress-long
 	@echo "PASS ECU pre-vehicle CI, sanitizers and long stress"

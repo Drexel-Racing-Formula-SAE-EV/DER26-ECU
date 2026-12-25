@@ -48,7 +48,7 @@ int sdcard(int argc, char *argv[])
     else if(strcmp(sub,"status")) { cli_printline(cli,"usage: sdcard status|init|mount|write|read|soak N|unmount"); return 1; }
     sdcard_service_get(&d);
     snprintf(outline,CLI_LINESZ,"SD linked:%u init:%u mounted:%u dstat:0x%02X result:%s last_error:%s",(unsigned)d.linked,(unsigned)d.initialized,(unsigned)d.mounted,(unsigned)d.disk_status,sdcard_fresult_name(d.last_fresult),sdcard_fresult_name(d.last_error)); cli_printline(cli,outline);
-    snprintf(outline,CLI_LINESZ,"SD proto stage:%s cmd0:%02X cmd8:%02X acmd:%02X cmd58/16:%02X type:0x%02X csd:%u",USER_SPI_stage_name(d.protocol.stage),(unsigned)d.protocol.cmd0_r1,(unsigned)d.protocol.cmd8_r1,(unsigned)d.protocol.acmd41_or_cmd1_r1,(unsigned)d.protocol.cmd58_or_cmd16_r1,(unsigned)d.protocol.card_type,(unsigned)d.protocol.csd_valid); cli_printline(cli,outline);
+    snprintf(outline,CLI_LINESZ,"SD proto stage:%s cmd0:%02X cmd8:%02X acmd:%02X cmd58/16:%02X type:0x%02X csd:%u crc:%u retries:%lu",USER_SPI_stage_name(d.protocol.stage),(unsigned)d.protocol.cmd0_r1,(unsigned)d.protocol.cmd8_r1,(unsigned)d.protocol.acmd41_or_cmd1_r1,(unsigned)d.protocol.cmd58_or_cmd16_r1,(unsigned)d.protocol.card_type,(unsigned)d.protocol.csd_valid,(unsigned)d.protocol.crc_on,(unsigned long)d.protocol.retries); cli_printline(cli,outline);
     snprintf(outline,CLI_LINESZ,"SD sectors:%lu ssize:%u eraseblk:%lu pass W/R:%lu/%lu fail:%lu",(unsigned long)d.sector_count,(unsigned)d.sector_size,(unsigned long)d.block_size,(unsigned long)d.write_pass,(unsigned long)d.read_pass,(unsigned long)d.failures); cli_printline(cli,outline);
     return (r==FR_OK)?0:1;
 }
@@ -119,13 +119,13 @@ int log_cmd(int argc, char *argv[])
              (unsigned long)d.raw_high_water, (unsigned long)d.raw_dropped);
     cli_printline(cli, outline);
     snprintf(outline, CLI_LINESZ,
-             "LOG writes_err:%lu err_streak:%u autostop:%lu sync:%lu last_err:%s last_write_ms:%lu",
+             "LOG writes_err:%lu restarts:%lu sync:%lu last_err:%s last_write_ms:%lu last_good_ms:%lu",
              (unsigned long)d.write_errors,
-             (unsigned)d.consecutive_error_cycles,
              (unsigned long)d.auto_stop_count,
              (unsigned long)d.sync_count,
              sdcard_fresult_name((FRESULT)d.last_error),
-             (unsigned long)d.last_write_tick);
+             (unsigned long)d.last_write_tick,
+             (unsigned long)d.last_good_tick);
     cli_printline(cli, outline);
     return 0;
 }

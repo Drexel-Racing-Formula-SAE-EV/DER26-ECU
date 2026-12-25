@@ -2,6 +2,7 @@
 #include "cmsis_os.h"
 #include "fatfs.h"
 #include "diskio.h"
+#include "ff_gen_drv.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -11,6 +12,8 @@
 static StaticSemaphore_t fs_mutex_buffer;
 static SemaphoreHandle_t fs_mutex;
 #endif
+
+extern Disk_drvTypeDef disk; /* ff_gen_drv.c */
 
 static sdcard_diag_t g;
 static FATFS fs;
@@ -108,6 +111,9 @@ FRESULT sdcard_service_card_init(void)
         goto out;
     }
 
+    /* The ST wrapper starts a card only once per power-up. Without this a card
+     * that failed or was pulled never came back. */
+    disk.is_initialized[0] = 0u;
     g.disk_status = disk_initialize(0u);
     refresh_protocol();
     if ((g.disk_status & STA_NOINIT) != 0u) {

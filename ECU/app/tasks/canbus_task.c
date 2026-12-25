@@ -16,10 +16,13 @@
 #include "logic/faults/ecu_safety.h"
 #include "board/stm32f767.h"
 #include "drivers/ams_link/ams.h"
+#include "app/logging/ecu_crash.h"
 #include "app/logging/ecu_data_logger.h"
 #include "logic/torque/ecu_pack_current_calibration.h"
 
 #define CANBUS_COMMAND_WAIT_MS 25u
+#define ECU_CRASH_SEND_MS 3000u
+#define ECU_CRASH_FRAME_PERIOD_MS 50u
 
 static const ecu_current_residual_config_t current_residual_config = {
     .trip_samples = 3u,
@@ -564,6 +567,29 @@ static void restart_can(app_data_t *data, canbus_t *canbus)
     osDelay(CANBUS_RESTART_PERIOD_MS);
 }
 
+/* The crash that ended the last run, once. Never waits for a mailbox. */
+static void try_send_crash(canbus_t *canbus, uint32_t now_ms)
+{
+    static uint8_t part;
+    static uint32_t sent_ms;
+    crash_record_t crash;
+    bool is_new = false;
+    if((part >= CRASH_FRAME_PARTS) || (now_ms < ECU_CRASH_SEND_MS) ||
+       ((uint32_t)(now_ms - sent_ms) < ECU_CRASH_FRAME_PERIOD_MS) ||
+       !ecu_crash_last(&crash, &is_new) || !is_new ||
+       (HAL_CAN_GetTxMailboxesFreeLevel(canbus->hcan) == 0u))
+    {
+        return;
+    }
+    canbus_packet_t packet = { .id = ECU_CRASH_CAN_ID };
+    crash_frame_encode(&crash, part, 0u, packet.data);
+    if(canbus_transmit_ready(canbus, &packet) == HAL_OK)
+    {
+        part++;
+        sent_ms = now_ms;
+    }
+}
+
 void canbus_task_fn(void *arg)
 {
     app_data_t *data = (app_data_t *)arg;
@@ -918,6 +944,7 @@ void canbus_task_fn(void *arg)
 
         canbus_try_send_ams_feedback(data, canbus, HAL_GetTick());
         ecu_ams_link_tx_poll(canbus);
+        try_send_crash(canbus, HAL_GetTick());
         update_current_residual_monitor(data, HAL_GetTick());
     }
 }

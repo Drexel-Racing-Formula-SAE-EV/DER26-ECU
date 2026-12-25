@@ -12,6 +12,7 @@
 #include <stdio.h>
 
 #include "app/tasks/dashboard_task.h"
+#include "app/logging/ecu_data_logger.h"
 #include "main.h"
 
 #define NEWLINE "\r\n"
@@ -71,6 +72,10 @@ void dashboard_task_fn(void *arg)
 		snprintf(dash->line, DASH_LINESZ, "imd_fail %d" NEWLINE, data->imd_fail);
 		ret |= dashboard_write(dash, dash->line);
 		snprintf(dash->line, DASH_LINESZ, "ecu_fault %d" NEWLINE, data->hard_fault);
+		ret |= dashboard_write(dash, dash->line);
+		/* 1: nothing reached the SD card for 3 s. The car drives on. */
+		snprintf(dash->line, DASH_LINESZ, "sd_warn %d" NEWLINE,
+		         ecu_data_logger_card_ok(HAL_GetTick()) ? 0 : 1);
 		ret |= dashboard_write(dash, dash->line);
 		// TODO: add rest of metrics after testing
 		data->dashboard_fault = (ret != HAL_OK);

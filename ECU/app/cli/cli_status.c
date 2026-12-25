@@ -11,6 +11,7 @@
 */
 
 #include "app/cli/cli_internal.h"
+#include "app/logging/ecu_crash.h"
 #include "cmsis_os.h"
 #include <stdio.h>
 #include "board/stm32f767.h"
@@ -271,6 +272,31 @@ int get_faults(int argc, char *argv[])
 	cli_printline(cli, outline);
 	snprintf(outline, CLI_LINESZ, "  mq:      %d", data->mq_fault);
 	cli_printline(cli, outline);
+	return 0;
+}
+
+/* Tools/logs/read_crash.py turns pc and lr into a file and line. */
+int crash(int argc, char *argv[])
+{
+	crash_record_t record;
+	uint32_t shown = 0u;
+	bool is_new;
+	(void)argc;
+	(void)argv;
+	while((shown < CRASH_LOG_SHOWN) && crash_log_read(crash_flash(), shown, &record))
+	{
+		ecu_crash_text(&record, outline, CLI_LINESZ);
+		cli_printline(cli, outline);
+		shown++;
+	}
+	/* A build without the bootloader keeps only the last one, until power-off. */
+	if((shown == 0u) && ecu_crash_last(&record, &is_new))
+	{
+		ecu_crash_text(&record, outline, CLI_LINESZ);
+		cli_printline(cli, outline);
+		shown++;
+	}
+	if(shown == 0u) cli_printline(cli, "no crash saved");
 	return 0;
 }
 

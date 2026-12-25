@@ -27,10 +27,10 @@ typedef struct
     uint32_t raw_high_water;
     uint32_t write_errors;
     uint32_t auto_stop_count;
-    uint16_t consecutive_error_cycles;
     uint32_t sync_count;
     uint32_t last_sync_tick;
     uint32_t last_write_tick;
+    uint32_t last_good_tick;    /* all files on the card without an error */
     uint32_t last_error;
     uint16_t ring_used;
 } ecu_data_logger_diag_t;
@@ -53,5 +53,7 @@ bool ecu_data_logger_request_new_session(void);
 bool ecu_data_logger_set_rate(uint16_t hz);
 void ecu_data_logger_set_raw(bool enabled);
 void ecu_data_logger_mark(uint32_t marker);
+/* False: no good write to the SD card for LOGGER_CARD_LATE_MS. Not a fault. */
+bool ecu_data_logger_card_ok(uint32_t now_ms);
 
 #endif

@@ -42,10 +42,17 @@
     "target": "core-host-syntax/headless-build",
     "rationale": "CLI commands for the SD card and data logger."
   },
+  "app/logging/ecu_crash.c": {
+    "status": "host-executed",
+    "target": "ecu-crash-test"
+  },
   "app/logging/ecu_data_logger.c": {
-    "status": "target-and-static",
-    "target": "task-contract-gate/core-host-syntax/headless-build",
-    "rationale": "Best-effort FatFs writer plus ISR/task lock-free CAN ring; target HAL/RTOS and filesystem ownership are syntax/static checked."
+    "status": "host-executed",
+    "target": "logger-storage-test"
+  },
+  "app/logging/ecu_event_log.c": {
+    "status": "host-executed",
+    "target": "logger-storage-test"
   },
   "app/tasks/acc_task.c": {
     "status": "target-and-static",
@@ -96,6 +103,11 @@
     "status": "target-and-static",
     "target": "task-contract-gate/core-host-syntax/headless-build",
     "rationale": "RTOS ready-to-drive output sequencing."
+  },
+  "app/update/crash_flash.c": {
+    "status": "target-build",
+    "target": "STM32 build",
+    "rationale": "Flash registers; identical to the AMS file."
   },
   "app/update/dfu_sender.c": {
     "status": "target-and-static",
@@ -217,6 +229,10 @@
   "logic/cooling/cooling_control.c": {
     "status": "host-executed",
     "target": "drivers/board-integration"
+  },
+  "logic/faults/crash_log.c": {
+    "status": "host-executed",
+    "target": "ecu-crash-test"
   },
   "logic/faults/ecu_safety.c": {
     "status": "host-executed",

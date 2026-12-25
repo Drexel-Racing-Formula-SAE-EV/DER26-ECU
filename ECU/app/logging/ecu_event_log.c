@@ -1,0 +1,326 @@
+/* ecu_event_log.c - see ecu_event_log.h. Author: Mahad Faisal* (2026) */
+#include "app/logging/ecu_event_log.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "app/logging/ecu_data_logger.h"
+#include "config/ecu_config.h"
+#include "logic/faults/ecu_safety.h"
+#include "task.h"
+
+#define ROWS 128u               /* power of two */
+#define END_AFTER_MS 100u       /* a flickering signal is one event */
+#define NEVER UINT32_MAX
+/* As they were before ECU_TEST_RELAXED. */
+#define HOLD_BEFORE_MS (ECU_WHEELS_UP_60S ? 5000u : 2000u)
+#define CHECKS_BEFORE (!ECU_WHEELS_UP_60S)
+#define AMS_REASON_ID 0x6C3u
+#define AMS_NOISE_ID 0x6C4u
+#define AMS_CRASH_ID 0x6C5u
+#define AMS_REASON_TIMEOUT_MS 3000u
+#define AMS_BLOCKERS 21u
+
+typedef enum
+{
+    EV_IMD, EV_BMS, EV_BSPD, EV_FIRMWARE_OK_LOW, EV_INVERTER_FAULT_LINE,
+    EV_CM200_LATCHED, EV_CM200_START_TIMEOUT, EV_CM200_LOST, EV_CM200_RESTART,
+    EV_CM200_COUNTER, EV_CM200_TIMER, EV_CM200_TORQUE_ECHO,
+    EV_CAN, EV_CAN_START, EV_AMS_HEALTH, EV_AMS_NO_TORQUE, EV_AMS_LIMIT_HELD,
+    EV_AMS_BACKUP_LIMIT, EV_APPS, EV_BSE, EV_BRAKE_THROTTLE, EV_APPS_WARNING,
+    EV_BSE_WARNING, EV_CURRENT_TRIP, EV_TORQUE_LOOP_LATE, EV_COOLANT, EV_TASK_STUCK,
+    EV_HV_WHILE_BMS_LOW, EV_SD_CARD, EV_READY_TO_DRIVE,
+    EV_AMS_BLOCKER, /* and one for each bit */
+    EV_COUNT = EV_AMS_BLOCKER + AMS_BLOCKERS
+} event_id_t;
+
+/* After how long each one shut the car down (shutdown circuit, or no torque until
+ * the driver or a reset re-arms it) before anything was relaxed. */
+static const struct { const char *name; uint32_t shut_down_ms; } event[EV_AMS_BLOCKER] = {
+    [EV_IMD] = {"IMD", 0u},
+    [EV_BMS] = {"BMS_OK_LOW", 0u},
+    [EV_BSPD] = {"BSPD", 0u},
+    [EV_FIRMWARE_OK_LOW] = {"FIRMWARE_OK_LOW", 0u},
+    [EV_INVERTER_FAULT_LINE] = {"INVERTER_FAULT_LINE", 0u},
+    [EV_CM200_LATCHED] = {"CM200_FAULT", 0u},
+    [EV_CM200_START_TIMEOUT] = {"CM200_START_TIMEOUT", 0u},
+    [EV_CM200_LOST] = {"CM200_LOST", HOLD_BEFORE_MS},
+    [EV_CM200_RESTART] = {"CM200_RESTART", CHECKS_BEFORE ? 0u : NEVER},
+    [EV_CM200_COUNTER] = {"CM200_COUNTER", CHECKS_BEFORE ? 0u : NEVER},
+    [EV_CM200_TIMER] = {"CM200_TIMER", CHECKS_BEFORE ? 0u : NEVER},
+    [EV_CM200_TORQUE_ECHO] = {"CM200_TORQUE_ECHO", CHECKS_BEFORE ? 0u : NEVER},
+    [EV_CAN] = {"CAN_FAULT", HOLD_BEFORE_MS},
+    [EV_CAN_START] = {"CAN_NOT_STARTED", 0u},
+    [EV_AMS_HEALTH] = {"AMS_HEALTH", HOLD_BEFORE_MS},
+    [EV_AMS_NO_TORQUE] = {"AMS_LIMIT_ZERO", NEVER},
+    [EV_AMS_LIMIT_HELD] = {"AMS_LIMIT_HELD", NEVER},
+    [EV_AMS_BACKUP_LIMIT] = {"AMS_BACKUP_LIMIT", NEVER},
+    [EV_APPS] = {"APPS_FAULT", HOLD_BEFORE_MS},
+    [EV_BSE] = {"BSE_FAULT", HOLD_BEFORE_MS},
+    [EV_BRAKE_THROTTLE] = {"BRAKE_THROTTLE", NEVER},
+    [EV_APPS_WARNING] = {"APPS_WARNING", NEVER},
+    [EV_BSE_WARNING] = {"BSE_WARNING", NEVER},
+    [EV_CURRENT_TRIP] = {"PACK_CURRENT_TRIP", 0u},
+    [EV_TORQUE_LOOP_LATE] = {"TORQUE_LOOP_LATE", 0u},
+    [EV_COOLANT] = {"COOLANT", 0u},
+    [EV_TASK_STUCK] = {"TASK_STUCK", 0u},
+    [EV_HV_WHILE_BMS_LOW] = {"HV_WHILE_BMS_LOW", NEVER},
+    [EV_SD_CARD] = {"SD_CARD_NOT_LOGGING", NEVER},
+    [EV_READY_TO_DRIVE] = {"READY_TO_DRIVE", NEVER},
+};
+
+/* AMS_BMS_BLOCK_* of the AMS, from bit 0. */
+static const char *const blocker[AMS_BLOCKERS] = {
+    "AMS_MODE", "AMS_TRANSITION", "AMS_CAN_RECOVERY", "AMS_CURRENT_POLICY", "AMS_VOLTAGE",
+    "AMS_VOLTAGE_OLD", "AMS_CURRENT", "AMS_CURRENT_OLD", "AMS_TEMPERATURE", "AMS_CELL_CHIPS",
+    "AMS_BALANCE", "AMS_HEARTBEAT", "AMS_FUSE", "AMS_CHARGER", "AMS_AIR_FEEDBACK", "AMS_IMD",
+    "AMS_HARD_FAULT", "AMS_WATCHDOG", "AMS_TEMP_STOP", "AMS_VOLTAGE_STOP", "AMS_CHARGE_DIAG",
+};
+
+typedef struct
+{
+    bool on;
+    bool repeat;
+    uint32_t start_ms;
+    uint32_t last_ms;           /* last sample it was active in */
+    int32_t value;
+} event_state_t;
+
+static event_state_t state[EV_COUNT];
+static ecu_event_row_t row[ROWS];
+static volatile uint32_t head, tail, lost;
+static uint32_t restarts_seen, echoes_seen;
+static bool firmware_ok_seen;
+
+/* Written by the CAN receive interrupt. */
+static uint8_t reason[8];
+static uint32_t reason_ms, blockers_seen;
+static bool reason_known;
+static ecu_ams_noise_t noise;
+static crash_record_t ams_crash, ams_crash_parts;
+static uint8_t ams_crash_have;
+static bool ams_crash_new;
+
+void ecu_event_log_init(void)
+{
+    memset(state, 0, sizeof(state));
+    head = tail = lost = 0u;
+    restarts_seen = echoes_seen = 0u;
+    firmware_ok_seen = false;
+    reason_known = false;
+    blockers_seen = 0u;
+    memset(&noise, 0, sizeof(noise));
+    memset(&ams_crash, 0, sizeof(ams_crash));
+    ams_crash_have = 0u;
+    ams_crash_new = false;
+}
+
+static uint32_t shut_down_after(uint8_t id)
+{
+    return (id < (uint8_t)EV_AMS_BLOCKER) ? event[id].shut_down_ms : 0u;
+}
+
+static void add_row(uint8_t id, ecu_event_edge_t edge, uint32_t ms, uint32_t duration, int32_t value)
+{
+    if((head - tail) >= ROWS)
+    {
+        lost++;
+        return;
+    }
+    const uint32_t limit = shut_down_after(id);
+    row[head % ROWS] = (ecu_event_row_t){
+        .ms = ms, .duration_ms = duration, .value = value, .id = id, .edge = (uint8_t)edge,
+        .shut_down = (limit != NEVER) && (duration >= limit),
+    };
+    head++;
+}
+
+static void update(uint8_t id, bool active, int32_t value, uint32_t now)
+{
+    event_state_t *const s = &state[id];
+    if(active)
+    {
+        s->last_ms = now;
+        if(!s->on)
+        {
+            s->on = true;
+            s->start_ms = now;
+            s->value = value;
+            add_row(id, ECU_EVENT_START, now, 0u, value);
+        }
+        s->value = value;
+    }
+    else if(s->on && ((uint32_t)(now - s->last_ms) >= END_AFTER_MS))
+    {
+        s->on = false;
+        add_row(id, ECU_EVENT_END, now, s->last_ms - s->start_ms, s->value);
+    }
+    if(s->repeat)
+    {
+        s->repeat = false;
+        if(s->on) add_row(id, ECU_EVENT_ACTIVE, now, now - s->start_ms, s->value);
+    }
+}
+
+void ecu_event_log_sample(const app_data_t *app, uint32_t stuck_tasks, uint32_t now)
+{
+    uint8_t why[8];
+    uint32_t blockers;
+    taskENTER_CRITICAL();
+    const cm200_t *const inv = &app->board.cm200;
+    const uint32_t restarts = inv->restart_count;
+    const uint32_t echoes = inv->torque_echo_mismatch_total;
+    const int32_t asked = app->cm200_command_torque_0p1nm;
+    const int32_t given = inv->torque_feedback_0p1nm;
+    memcpy(why, reason, sizeof(why));
+    const bool known = reason_known && ((uint32_t)(now - reason_ms) <= AMS_REASON_TIMEOUT_MS);
+    blockers = blockers_seen;
+    blockers_seen = known ? (((uint32_t)why[1] << 16u) | ((uint32_t)why[2] << 8u) | why[3]) : 0u;
+    blockers |= blockers_seen;
+    taskEXIT_CRITICAL();
+
+    firmware_ok_seen = firmware_ok_seen || app->fw_state;
+    update(EV_IMD, app->imd_fail, 0, now);
+    update(EV_BMS, app->bms_fail, 0, now);
+    update(EV_BSPD, app->bspd_fail, 0, now);
+    update(EV_FIRMWARE_OK_LOW, firmware_ok_seen && !app->fw_state, 0, now);
+    update(EV_INVERTER_FAULT_LINE, app->cascadia_error, (int32_t)inv->run_faults, now);
+    update(EV_CM200_LATCHED, app->cm200_runtime_fault_latched, (int32_t)inv->run_faults, now);
+    update(EV_CM200_START_TIMEOUT, app->cm200_startup_timeout, 0, now);
+    update(EV_CM200_LOST, app->cascadia_on && app->cm200_feedback_seen && !app->cm200_ready,
+           inv->motor_speed_rpm, now);
+    update(EV_CM200_RESTART, restarts != restarts_seen, (int32_t)restarts, now);
+    update(EV_CM200_COUNTER, inv->counter_warning, inv->counter_mismatch_count, now);
+    update(EV_CM200_TIMER, inv->timer_warning, 0, now);
+    update(EV_CM200_TORQUE_ECHO, echoes != echoes_seen, given - asked, now);
+    update(EV_CAN, app->canbus_fault, (int32_t)app->can_error_code, now);
+    update(EV_CAN_START, app->can_start_pending, 0, now);
+    update(EV_AMS_HEALTH, app->ams_health_fault, app->board.ams.compact_fault_flags, now);
+    update(EV_AMS_NO_TORQUE, app->ams_fault && !app->ams_health_fault, 0, now);
+    update(EV_AMS_LIMIT_HELD, known && ((why[0] & 2u) != 0u), why[4], now);
+    update(EV_AMS_BACKUP_LIMIT, known && ((why[0] & 4u) != 0u), why[4], now);
+    update(EV_APPS, app->apps_fault, app->throttle, now);
+    update(EV_BSE, app->bse_fault, app->brake, now);
+    update(EV_BRAKE_THROTTLE, app->bppc_fault, app->throttle, now);
+    update(EV_APPS_WARNING, app->apps_warning, app->throttle, now);
+    update(EV_BSE_WARNING, app->bse_warning, app->brake, now);
+    update(EV_CURRENT_TRIP, app->current_model_residual_fault,
+           app->board.ams.pack_current_0p1a, now);
+    update(EV_TORQUE_LOOP_LATE, app->torque_clamp_overrun_fault, 0, now);
+    update(EV_COOLANT, app->coolant_fault, app->coolant_fault_flags, now);
+    update(EV_TASK_STUCK, stuck_tasks != 0u, (int32_t)stuck_tasks, now);
+    update(EV_HV_WHILE_BMS_LOW, app->hv_bms_warning, inv->dc_bus_voltage_0p1v, now);
+    update(EV_SD_CARD, !ecu_data_logger_card_ok(now), 0, now);
+    update(EV_READY_TO_DRIVE, app->rtd_mode == RTD_ENABLED, 0, now);
+    for(uint8_t bit = 0u; bit < AMS_BLOCKERS; bit++)
+    {
+        /* Place and number of the cell, thermistor or chip, then the AMS's reason. */
+        update((uint8_t)EV_AMS_BLOCKER + bit, ((blockers >> bit) & 1u) != 0u,
+               (int32_t)(((uint32_t)why[5] << 16u) | ((uint32_t)why[6] << 8u) | why[7]), now);
+    }
+    restarts_seen = restarts;
+    echoes_seen = echoes;
+}
+
+bool ecu_event_log_next(ecu_event_row_t *out)
+{
+    if(tail == head) return false;
+    *out = row[tail % ROWS];
+    return true;
+}
+
+void ecu_event_log_done(void) { tail++; }
+uint32_t ecu_event_log_lost(void) { return lost; }
+
+void ecu_event_log_repeat_active(void)
+{
+    taskENTER_CRITICAL();
+    for(size_t i = 0u; i < (size_t)EV_COUNT; i++) state[i].repeat = true;
+    taskEXIT_CRITICAL();
+}
+
+const char *ecu_event_name(uint8_t id)
+{
+    return (id < (uint8_t)EV_AMS_BLOCKER) ? event[id].name :
+           (id < (uint8_t)EV_COUNT) ? blocker[id - (uint8_t)EV_AMS_BLOCKER] : "?";
+}
+
+void ecu_event_detail(const ecu_event_row_t *r, char *out, size_t size)
+{
+    static const char *const edge[] = {"start", "end", "active"};
+    static const char *const place[] = {"", "cell", "thermistor", "chip"};
+    const uint32_t v = (uint32_t)r->value;
+    const uint32_t kind = (v >> 20u) & 0xFu;
+    if((r->id < (uint8_t)EV_AMS_BLOCKER) || (kind == 0u) || (kind > 3u))
+    {
+        (void)snprintf(out, size, "%s", edge[r->edge % 3u]);
+        return;
+    }
+    (void)snprintf(out, size, "%s;%s segment %lu number %lu;reason %lu", edge[r->edge % 3u],
+                   place[kind], (unsigned long)((v >> 16u) & 0xFu) + 1u,
+                   (unsigned long)((v >> 8u) & 0xFFu) + 1u, (unsigned long)(v & 0xFFu));
+}
+
+void ecu_event_log_can_isr(uint32_t id, const uint8_t d[8], uint32_t now)
+{
+    if(id == AMS_REASON_ID)
+    {
+        memcpy(reason, d, sizeof(reason));
+        blockers_seen |= ((uint32_t)d[1] << 16u) | ((uint32_t)d[2] << 8u) | d[3];
+        reason_ms = now;
+        reason_known = true;
+    }
+    else if(id == AMS_NOISE_ID)
+    {
+        noise.frames++;
+        noise.bus_off += d[0] & 0x0Fu;
+        for(size_t i = 0u; i < 4u; i++) noise.bad_reply[i] += d[1u + i];
+        noise.spi_error += d[5];
+        noise.bad_current += d[6];
+    }
+    else if((id == AMS_CRASH_ID) && crash_frame_decode(&ams_crash_parts, &ams_crash_have, d))
+    {
+        ams_crash_have = 0u;
+        if(memcmp(&ams_crash, &ams_crash_parts, sizeof(ams_crash)) != 0)
+        {
+            ams_crash = ams_crash_parts;
+            ams_crash_new = true;
+        }
+    }
+}
+
+ecu_ams_noise_t ecu_event_log_noise(void)
+{
+    taskENTER_CRITICAL();
+    const ecu_ams_noise_t copy = noise;
+    taskEXIT_CRITICAL();
+    return copy;
+}
+
+int32_t ecu_event_log_blockers(uint32_t now)
+{
+    taskENTER_CRITICAL();
+    const bool known = reason_known && ((uint32_t)(now - reason_ms) <= AMS_REASON_TIMEOUT_MS);
+    const int32_t bits = ((int32_t)reason[1] << 16) | ((int32_t)reason[2] << 8) | reason[3];
+    taskEXIT_CRITICAL();
+    return known ? bits : -1;
+}
+
+int32_t ecu_event_log_limit_reason(uint32_t now)
+{
+    taskENTER_CRITICAL();
+    const bool known = reason_known && ((uint32_t)(now - reason_ms) <= AMS_REASON_TIMEOUT_MS);
+    const int32_t why = reason[4];
+    taskEXIT_CRITICAL();
+    return known ? why : -1;
+}
+
+bool ecu_event_log_ams_crash(crash_record_t *out)
+{
+    taskENTER_CRITICAL();
+    const bool is_new = ams_crash_new;
+    *out = ams_crash;
+    ams_crash_new = false;
+    taskEXIT_CRITICAL();
+    return is_new;
+}

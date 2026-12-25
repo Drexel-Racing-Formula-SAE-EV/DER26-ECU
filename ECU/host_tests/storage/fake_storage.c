@@ -50,6 +50,8 @@ void MX_FATFS_Init(void)
     retUSER = fake_storage.link_result;
 }
 
+Disk_drvTypeDef disk;
+
 DSTATUS disk_initialize(BYTE pdrv)
 {
     fake_storage.disk_initialize_calls++;

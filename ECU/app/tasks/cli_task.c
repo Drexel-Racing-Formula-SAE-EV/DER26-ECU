@@ -62,6 +62,7 @@ command_t cmds[] =
 	{"gtime", &get_time, "get the RTC"},
 	{"stime", &set_time, "set the RTC. format: '1/2/24-17:38:50' for Jan. 2, 2024 at 5:38:50PM"},
 	{"fault", &get_faults, "gets the faults of the system"},
+	{"crash", &crash, "last 20 crashes, newest first"},
 	{"ssa", &ssa, "set the SSA light duty cycle"},
 	{"sd", &sd, "print the shutdown circuit states"},
 	{"sdcard", &sdcard, "SD card: status|init|mount|write|read|soak N|unmount"},

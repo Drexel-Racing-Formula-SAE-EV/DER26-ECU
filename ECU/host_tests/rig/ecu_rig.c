@@ -132,6 +132,10 @@ bool ecu_ams_link_tx_poll(canbus_t *c) { (void)c; return false; }
 void ecu_dfu_poll(app_data_t *d) { (void)d; }
 #include "app/logging/ecu_data_logger.h"
 void ecu_data_logger_get_diag(ecu_data_logger_diag_t *out) { memset(out, 0, sizeof *out); }
+#include "app/logging/ecu_crash.h"
+bool ecu_data_logger_card_ok(uint32_t now) { (void)now; return true; }
+void ecu_crash_alive(uint32_t stuck, bool startup, uint32_t now) { (void)stuck; (void)startup; (void)now; }
+bool ecu_crash_last(crash_record_t *out, bool *is_new) { memset(out, 0, sizeof *out); *is_new = false; return false; }
 void ecu_data_logger_can_tx(uint32_t a, const uint8_t *b, bool c) { (void)a; (void)b; (void)c; }
 
 static void rx(uint32_t id, const uint8_t d[8])

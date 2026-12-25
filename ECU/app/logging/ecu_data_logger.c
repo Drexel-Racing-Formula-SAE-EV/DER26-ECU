@@ -15,10 +15,13 @@
 
 #include "app/app.h"
 #include "cmsis_os.h"
+#include "app/logging/ecu_crash.h"
+#include "app/logging/ecu_event_log.h"
 #include "app/update/ecu_ams_link.h"
 #include "app/update/ecu_dfu.h"
 #include "drivers/storage/sdcard_service.h"
 #include "fatfs.h"
+#include "user_diskio_spi.h"
 
 #define LOGGER_RAW_RING_CAPACITY 512u
 #define LOGGER_RAW_RING_MASK (LOGGER_RAW_RING_CAPACITY - 1u)
@@ -26,9 +29,12 @@
 #define LOGGER_SYNC_PERIOD_MS 1000u
 #define LOGGER_AUTOSTART_DELAY_MS 1500u
 #define LOGGER_RETRY_PERIOD_MS 5000u
+#define LOGGER_CLOSE_LIMIT_MS 1000u
 #define LOGGER_TASK_PERIOD_MS 20u
-#define LOGGER_MAX_CONSECUTIVE_ERROR_CYCLES 3u
-#define LOGGER_FILE_SCHEMA 3u
+#define LOGGER_CARD_LATE_MS 3000u       /* the files are synced every second */
+#define LOGGER_CARD_START_MS 10000u
+#define LOGGER_EVENTS_PER_PASS 16u
+#define LOGGER_FILE_SCHEMA 4u
 #define LOGGER_RAW_SCHEMA 1u
 
 _Static_assert((LOGGER_RAW_RING_CAPACITY & LOGGER_RAW_RING_MASK) == 0u,
@@ -90,6 +96,8 @@ typedef struct
     char meta_name[13];
     uint32_t last_decoded_tick;
     uint32_t last_retry_tick;
+    bool file_failed;           /* an open file had an error: it takes no more data */
+    bool reopen;                /* open a new session after LOGGER_RETRY_PERIOD_MS */
     uint32_t last_reported_drop;
     uint32_t last_reported_ams_snapshot_gap;
     uint32_t last_reported_ams_incomplete;
@@ -97,6 +105,8 @@ typedef struct
     uint16_t last_reported_ams_source_deadline;
     bool ams_fw_reported;
     uint32_t last_reported_ams_crc;
+    uint32_t last_reported_event_lost;
+    bool crash_logged;
 } logger_state_t;
 
 static logger_state_t g_logger;
@@ -153,7 +163,11 @@ static const char decoded_header[] =
     "ams_parallel_cell,commit_rejections,last_rejection_reason,"
     /* -1: not known, or the AMS is older than 0x6C2. */
     "ams_reset_seq,ams_reset_chips,ams_reset_full,ams_reset_bms_dropped,"
-    "ams_reset_ms,ams_quiet_recoveries,ams_full_restarts\r\n";
+    "ams_reset_ms,ams_quiet_recoveries,ams_full_restarts,"
+    /* -1: not known, or the AMS is older than 0x6C3. Counts since the ECU started. */
+    "ams_blockers,ams_limit_reason,noise_frames,noise_bus_off,noise_bad_seg1,"
+    "noise_bad_seg2,noise_bad_seg3,noise_bad_seg4,noise_spi,noise_bad_current,"
+    "sd_retries,sd_restarts\r\n";
 
 static void compiler_barrier(void)
 {
@@ -194,6 +208,7 @@ static bool write_bytes(FIL *file, const void *data, UINT len)
     {
         saturating_increment_u32(&g_logger.diag.write_errors);
         g_logger.diag.last_error = (r == FR_OK) ? FR_DISK_ERR : (uint32_t)r;
+        g_logger.file_failed = true;
         return false;
     }
     g_logger.diag.last_write_tick = HAL_GetTick();
@@ -233,7 +248,8 @@ static void make_names(uint16_t index)
 static bool choose_session(void)
 {
     FILINFO info;
-    for(uint16_t i = 0u; i < 1000u; i++)
+    /* After a card error the numbers up to the last session are known to be taken. */
+    for(uint16_t i = g_logger.reopen ? g_logger.diag.session_index : 0u; i < 1000u; i++)
     {
         bool occupied = false;
         make_names(i);
@@ -272,8 +288,27 @@ static bool choose_session(void)
     return false;
 }
 
+/* After an error a file that still works gets its last data out, but a card that
+ * does not answer is not waited for four times. */
 static void close_files_locked(void)
 {
+    const uint32_t start = HAL_GetTick();
+    if(g_logger.file_failed)
+    {
+        FIL *const files[] = {&g_logger.decoded_file, &g_logger.raw_file,
+                              &g_logger.event_file};
+        const bool open[] = {g_logger.decoded_open, g_logger.raw_open,
+                             g_logger.event_open};
+        for(size_t n = 0u; n < (sizeof(files) / sizeof(files[0])); n++)
+        {
+            if(open[n] && ((uint32_t)(HAL_GetTick() - start) < LOGGER_CLOSE_LIMIT_MS))
+            {
+                (void)f_sync(files[n]);
+            }
+        }
+        /* The next session starts the card from the beginning. */
+        USER_SPI_force_not_ready();
+    }
     if(g_logger.decoded_open)
     {
         (void)f_sync(&g_logger.decoded_file);
@@ -312,19 +347,21 @@ static bool logger_sync_locked(void)
         saturating_increment_u32(&g_logger.diag.write_errors);
         g_logger.diag.last_error = (uint32_t)((r1 != FR_OK) ? r1 :
                                   ((r2 != FR_OK) ? r2 : r3));
+        g_logger.file_failed = true;
         return false;
     }
     saturating_increment_u32(&g_logger.diag.sync_count);
     g_logger.diag.last_sync_tick = HAL_GetTick();
+    g_logger.diag.last_good_tick = g_logger.diag.last_sync_tick;
     return true;
 }
 
 static void event_locked(const char *event, uint32_t value, const char *detail)
 {
-    char line[160];
+    char line[360];
     int n;
     if(!g_logger.diag.files_open) return;
-    n = snprintf(line, sizeof(line), "%lu,%s,%lu,%s\r\n",
+    n = snprintf(line, sizeof(line), "%lu,%s,%lu,%s,,\r\n",
                  (unsigned long)HAL_GetTick(), event,
                  (unsigned long)value, (detail != NULL) ? detail : "");
     if((n > 0) && ((size_t)n < sizeof(line)) &&
@@ -334,8 +371,41 @@ static void event_locked(const char *event, uint32_t value, const char *detail)
     }
 }
 
+static void events_locked(void)
+{
+    ecu_event_row_t row;
+    for(uint32_t i = 0u; (i < LOGGER_EVENTS_PER_PASS) && ecu_event_log_next(&row); i++)
+    {
+        char detail[64];
+        char line[160];
+        ecu_event_detail(&row, detail, sizeof(detail));
+        const int n = snprintf(line, sizeof(line), "%lu,%s,%ld,%s,%lu,%u\r\n",
+            (unsigned long)row.ms, ecu_event_name(row.id), (long)row.value, detail,
+            (unsigned long)row.duration_ms, row.shut_down ? 1u : 0u);
+        if((n <= 0) || !write_bytes(&g_logger.event_file, line, (UINT)n)) return;
+        ecu_event_log_done();
+        g_logger.diag.event_rows++;
+    }
+    if(ecu_event_log_lost() != g_logger.last_reported_event_lost)
+    {
+        g_logger.last_reported_event_lost = ecu_event_log_lost();
+        event_locked("EVENT_DROP", g_logger.last_reported_event_lost, "event_ring_overflow");
+    }
+}
+
+static bool crash_locked(const char *event, const crash_record_t *record)
+{
+    char text[280];
+    ecu_crash_text(record, text, sizeof(text));
+    event_locked(event, record->sequence, text);
+    return write_text(&g_logger.meta_file, event) && write_text(&g_logger.meta_file, " ") &&
+           write_text(&g_logger.meta_file, text) && write_text(&g_logger.meta_file, "\r\n") &&
+           (f_sync(&g_logger.meta_file) == FR_OK);
+}
+
 static bool open_session(const app_data_t *app)
 {
+    const uint32_t gap_ms = HAL_GetTick() - g_logger.diag.last_good_tick;
     uint8_t raw_header[32] = {0};
     char meta[1024];
     char ecu_fw[80];
@@ -349,6 +419,7 @@ static bool open_session(const app_data_t *app)
         return false;
     }
 
+    g_logger.file_failed = false;
     r = sdcard_service_mount();
     if((r != FR_OK) || !choose_session())
     {
@@ -382,6 +453,7 @@ static bool open_session(const app_data_t *app)
     if(r != FR_OK)
     {
         g_logger.diag.last_error = (uint32_t)r;
+        g_logger.file_failed = true;
         close_files_locked();
         sdcard_service_unlock();
         return false;
@@ -422,15 +494,16 @@ static bool open_session(const app_data_t *app)
     if((n <= 0) || ((size_t)n >= sizeof(meta)) ||
        !write_text(&g_logger.decoded_file, decoded_header) ||
        !write_bytes(&g_logger.raw_file, raw_header, sizeof(raw_header)) ||
-       !write_text(&g_logger.event_file, "ms,event,value,detail\r\n") ||
+       !write_text(&g_logger.event_file, "ms,event,value,detail,duration_ms,would_shut_down\r\n") ||
        !write_bytes(&g_logger.meta_file, meta, (UINT)n))
     {
+        g_logger.file_failed = true;
         close_files_locked();
         sdcard_service_unlock();
         return false;
     }
 
-    (void)f_sync(&g_logger.meta_file);
+    if(f_sync(&g_logger.meta_file) != FR_OK) g_logger.file_failed = true;
     g_logger.diag.last_error = FR_OK;
     g_logger.diag.active = true;
     g_logger.capture_active = true;
@@ -439,8 +512,21 @@ static bool open_session(const app_data_t *app)
     g_logger.last_decoded_tick = 0u;
     event_locked("START", g_logger.diag.session_index, "logger_active");
     event_locked("ECU_FW", 0u, ecu_fw);
+    if(g_logger.reopen)
+    {
+        /* The session before this one stopped on a card error. */
+        event_locked("LOG_GAP", gap_ms, "ms_lost_after_an_SD_card_error");
+    }
+    g_logger.reopen = false;
+    crash_record_t crash;
+    bool is_new = false;
+    if(!g_logger.crash_logged && ecu_crash_last(&crash, &is_new) && is_new)
+    {
+        (void)crash_locked("ECU_CRASH", &crash);
+    }
+    ecu_event_log_repeat_active();
     g_logger.ams_fw_reported = false;
-    (void)logger_sync_locked();
+    if(logger_sync_locked() && !g_logger.file_failed) g_logger.crash_logged = true;
     sdcard_service_unlock();
     return true;
 }
@@ -458,9 +544,10 @@ static bool stop_session(void)
         return false;
     }
 
+    if(!g_logger.file_failed) events_locked();
     flush_raw_locked();
     event_locked("STOP", g_logger.diag.session_index, "logger_stopped");
-    (void)logger_sync_locked();
+    if(!g_logger.file_failed) (void)logger_sync_locked();
     close_files_locked();
     sdcard_service_unlock();
     g_logger.ring.tail = g_logger.ring.head;
@@ -472,6 +559,7 @@ static void flush_raw_locked(void)
     logger_raw_record_t batch[LOGGER_RAW_BATCH];
     uint16_t count = 0u;
 
+    if(g_logger.file_failed) return;
     while((count < LOGGER_RAW_BATCH) &&
           (g_logger.ring.tail != g_logger.ring.head))
     {
@@ -769,6 +857,14 @@ static void write_decoded_locked(const app_data_t *app)
     U(app->board.canbus.commit_rejections); U(app->board.canbus.last_rejection_reason);
     I(reset.sequence); I(reset.chip_mask); I(reset.full); I(reset.bms_dropped);
     I(reset.duration_ms); I(reset.quiet_count); I(reset.full_count);
+    const ecu_ams_noise_t noise = ecu_event_log_noise();
+    user_spi_sd_diag_t card;
+    USER_SPI_get_diag(&card);
+    I(ecu_event_log_blockers(HAL_GetTick())); I(ecu_event_log_limit_reason(HAL_GetTick()));
+    U(noise.frames); U(noise.bus_off);
+    for(size_t i = 0u; i < 4u; i++) U(noise.bad_reply[i]);
+    U(noise.spi_error); U(noise.bad_current);
+    U(card.retries); U(g_logger.diag.auto_stop_count);
     FMT("\r\n");
 #undef I
 #undef U
@@ -796,6 +892,7 @@ static void handle_request(const app_data_t *app)
         break;
     case LOGGER_REQUEST_STOP:
         g_logger.diag.auto_start = false;
+        g_logger.reopen = false;
         if((g_logger.diag.active || g_logger.diag.files_open) &&
            !stop_session())
         {
@@ -835,13 +932,16 @@ static void logger_task_fn(void *arg)
 {
     app_data_t *app = (app_data_t *)arg;
     uint32_t boot = HAL_GetTick();
+    /* The wait between tries does not apply to the first one. */
+    g_logger.last_retry_tick = boot - LOGGER_RETRY_PERIOD_MS;
 
     for(;;)
     {
         uint32_t now = HAL_GetTick();
         handle_request(app);
 
-        if(g_logger.diag.auto_start && !g_logger.diag.active &&
+        if((g_logger.diag.auto_start || g_logger.reopen) && !g_logger.diag.active &&
+           !g_logger.diag.files_open &&
            ((uint32_t)(now - boot) >= LOGGER_AUTOSTART_DELAY_MS) &&
            ((uint32_t)(now - g_logger.last_retry_tick) >= LOGGER_RETRY_PERIOD_MS))
         {
@@ -849,12 +949,9 @@ static void logger_task_fn(void *arg)
             (void)open_session(app);
         }
 
-        uint32_t write_errors_before = g_logger.diag.write_errors;
-        bool logger_cycle_attempted = false;
         if(g_logger.diag.active && g_logger.diag.files_open &&
            sdcard_service_lock(250u))
         {
-            logger_cycle_attempted = true;
             flush_raw_locked();
             if((g_logger.last_decoded_tick == 0u) ||
                ((uint32_t)(now - g_logger.last_decoded_tick) >=
@@ -873,6 +970,10 @@ static void logger_task_fn(void *arg)
                 taskEXIT_CRITICAL();
                 event_locked("MARK", marker, "operator_marker");
             }
+
+            events_locked();
+            crash_record_t ams_crash;
+            if(ecu_event_log_ams_crash(&ams_crash)) (void)crash_locked("AMS_CRASH", &ams_crash);
 
             if(g_logger.ring.dropped != g_logger.last_reported_drop)
             {
@@ -942,30 +1043,14 @@ static void logger_task_fn(void *arg)
             sdcard_service_unlock();
         }
 
-        if(logger_cycle_attempted)
+        /* FatFs refuses more data on a file after one error, and the other files
+         * may go on as if nothing happened. Close them all, wait, and start a new
+         * session, for as long as the car is on. */
+        if(g_logger.file_failed && g_logger.diag.files_open && stop_session())
         {
-            if(g_logger.diag.write_errors != write_errors_before)
-            {
-                if(g_logger.diag.consecutive_error_cycles != UINT16_MAX)
-                {
-                    g_logger.diag.consecutive_error_cycles++;
-                }
-                if(g_logger.diag.consecutive_error_cycles >=
-                   LOGGER_MAX_CONSECUTIVE_ERROR_CYCLES)
-                {
-                    /* A removed/dead card must not trigger filesystem work
-                     * forever. Disable automatic restart and make one
-                     * best-effort close attempt; logging stays non-safety. */
-                    g_logger.diag.auto_start = false;
-                    saturating_increment_u32(&g_logger.diag.auto_stop_count);
-                    (void)stop_session();
-                    g_logger.diag.consecutive_error_cycles = 0u;
-                }
-            }
-            else
-            {
-                g_logger.diag.consecutive_error_cycles = 0u;
-            }
+            g_logger.reopen = true;
+            g_logger.last_retry_tick = HAL_GetTick();
+            saturating_increment_u32(&g_logger.diag.auto_stop_count);
         }
 
         g_logger.diag.raw_dropped = g_logger.ring.dropped;
@@ -978,6 +1063,7 @@ static void logger_task_fn(void *arg)
 void ecu_data_logger_init(void)
 {
     memset(&g_logger, 0, sizeof(g_logger));
+    ecu_event_log_init();
     g_logger.diag.enabled = (ECU_DATA_LOGGER_ENABLE != 0);
     g_logger.diag.raw_enabled = true;
     g_logger.capture_raw_enabled = true;
@@ -1006,6 +1092,10 @@ void ecu_data_logger_can_rx_isr(uint32_t id,
                                 bool known_cm200,
                                 bool parsed)
 {
+    if(is_standard && !is_remote && (dlc == 8u) && (data != NULL))
+    {
+        ecu_event_log_can_isr(id, data, HAL_GetTick());
+    }
     if(!g_logger.capture_active || !g_logger.capture_raw_enabled ||
        (data == NULL))
         return;
@@ -1092,6 +1182,15 @@ void ecu_data_logger_set_raw(bool enabled)
     g_logger.diag.raw_enabled = enabled;
     if(!enabled) g_logger.ring.tail = g_logger.ring.head;
     taskEXIT_CRITICAL();
+}
+
+bool ecu_data_logger_card_ok(uint32_t now_ms)
+{
+    /* The time of the last good write, not the active flag: a logger that cannot
+     * write any more still counts as active. */
+    return !g_logger.diag.enabled || (now_ms < LOGGER_CARD_START_MS) ||
+           ((uint32_t)(now_ms - g_logger.diag.last_good_tick) <= LOGGER_CARD_LATE_MS) ||
+           ((int32_t)(now_ms - g_logger.diag.last_good_tick) < 0);
 }
 
 void ecu_data_logger_mark(uint32_t marker)

@@ -33,6 +33,7 @@ bool cli_parse_datetime(const char *arg, int *month, int *day, int *year,
 int get_time(int argc, char *argv[]);
 int set_time(int argc, char *argv[]);
 int get_faults(int argc, char *argv[]);
+int crash(int argc, char *argv[]);
 int get_status(int argc, char *argv[]);
 int get_can_status(int argc, char *argv[]);
 int get_task_status(int argc, char *argv[]);

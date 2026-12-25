@@ -1,0 +1,62 @@
+/*
+ * ecu_event_log.h - start and end of every fault, warning and relaxed check.
+ * Author: Mahad Faisal* (2026)
+ *
+ * Information only: reads the state of the other tasks, changes nothing. The error
+ * task samples at 100 Hz; the logger writes the rows to EVT###.CSV. Also keeps what
+ * the AMS reports for the log: 0x6C3 what blocks BMS_OK, 0x6C4 noise counters,
+ * 0x6C5 its last crash.
+ */
+#ifndef ECU_EVENT_LOG_H
+#define ECU_EVENT_LOG_H
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "app/app.h"
+#include "logic/faults/crash_log.h"
+
+typedef enum
+{
+    ECU_EVENT_START,
+    ECU_EVENT_END,
+    ECU_EVENT_ACTIVE,       /* still going on when a new log file starts */
+} ecu_event_edge_t;
+
+typedef struct
+{
+    uint32_t ms;
+    uint32_t duration_ms;
+    int32_t value;
+    uint8_t id;
+    uint8_t edge;           /* ecu_event_edge_t */
+    bool shut_down;         /* would have shut the car down without the changes */
+} ecu_event_row_t;
+
+/* Counts since start, from the AMS's 0x6C4 frames. */
+typedef struct
+{
+    uint32_t frames, bus_off, bad_reply[4], spi_error, bad_current;
+} ecu_ams_noise_t;
+
+void ecu_event_log_init(void);
+void ecu_event_log_sample(const app_data_t *app, uint32_t stuck_tasks, uint32_t now_ms);
+/* Oldest row not yet written; ecu_event_log_done() drops it. */
+bool ecu_event_log_next(ecu_event_row_t *out);
+void ecu_event_log_done(void);
+uint32_t ecu_event_log_lost(void);
+/* A new file starts: repeat what is going on. */
+void ecu_event_log_repeat_active(void);
+const char *ecu_event_name(uint8_t id);
+/* Text for the detail column, no commas. */
+void ecu_event_detail(const ecu_event_row_t *row, char *out, size_t size);
+
+/* Every frame, from the CAN receive interrupt. */
+void ecu_event_log_can_isr(uint32_t id, const uint8_t data[8], uint32_t now_ms);
+ecu_ams_noise_t ecu_event_log_noise(void);
+/* -1: the AMS does not send 0x6C3. */
+int32_t ecu_event_log_blockers(uint32_t now_ms);
+int32_t ecu_event_log_limit_reason(uint32_t now_ms);
+/* The AMS's last crash, once per record. */
+bool ecu_event_log_ams_crash(crash_record_t *out);
+#endif

@@ -42,6 +42,11 @@
 
 /* Private macro -------------------------------------------------------------*/
 /* USER CODE BEGIN PM */
+/* On entry LR holds the CPU's return code, and the main stack pointer still
+ * points at the saved registers if the main stack was in use. */
+#define CRASH_FROM_HANDLER(reason) \
+  ecu_crash_exception((reason), (uintptr_t)__builtin_return_address(0), \
+                      (uintptr_t)__builtin_dwarf_cfa())
 
 /* USER CODE END PM */
 
@@ -98,6 +103,7 @@ void HardFault_Handler(void)
   /* USER CODE BEGIN HardFault_IRQn 0 */
 
   ecu_force_safe_outputs();
+  CRASH_FROM_HANDLER(ECU_CRASH_HARD_FAULT);
   /* USER CODE END HardFault_IRQn 0 */
   while (1)
   {
@@ -114,6 +120,7 @@ void MemManage_Handler(void)
   /* USER CODE BEGIN MemoryManagement_IRQn 0 */
 
   ecu_force_safe_outputs();
+  CRASH_FROM_HANDLER(ECU_CRASH_MEM_MANAGE);
   /* USER CODE END MemoryManagement_IRQn 0 */
   while (1)
   {
@@ -130,6 +137,7 @@ void BusFault_Handler(void)
   /* USER CODE BEGIN BusFault_IRQn 0 */
 
   ecu_force_safe_outputs();
+  CRASH_FROM_HANDLER(ECU_CRASH_BUS_FAULT);
   /* USER CODE END BusFault_IRQn 0 */
   while (1)
   {
@@ -146,6 +154,7 @@ void UsageFault_Handler(void)
   /* USER CODE BEGIN UsageFault_IRQn 0 */
 
   ecu_force_safe_outputs();
+  CRASH_FROM_HANDLER(ECU_CRASH_USAGE_FAULT);
   /* USER CODE END UsageFault_IRQn 0 */
   while (1)
   {

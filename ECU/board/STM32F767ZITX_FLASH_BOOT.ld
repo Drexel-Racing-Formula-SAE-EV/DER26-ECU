@@ -243,6 +243,14 @@ SECTIONS
     __bss_end__ = _ebss;
   } >RAM
 
+  /* Not cleared at start: the crash record, app/logging/ecu_crash.c */
+  .noinit (NOLOAD) :
+  {
+    . = ALIGN(32);
+    KEEP(*(.noinit*))
+    . = ALIGN(32);
+  } >RAM
+
   /* User_heap_stack section, used to check that there is enough "RAM" Ram  type memory left */
   ._user_heap_stack :
   {
