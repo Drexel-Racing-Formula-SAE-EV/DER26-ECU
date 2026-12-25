@@ -18,6 +18,7 @@
 #include "app/tasks/error_task.h"
 #include "config/ecu_config.h"
 #include "logic/faults/ecu_safety.h"
+#include "drivers/task_wait.h"
 
 /**
  * @brief Actual ERROR task function
@@ -86,6 +87,7 @@ void error_task_fn(void *arg)
      * the CM200 off for ECU_CM200_MIN_OFF_MS. The ECU's own power-on flag
      * does not say how long the CM200 has been off (quick LV off/on). */
 
+    TickType_t last_cycle = xTaskGetTickCount();
     for(;;)
     {
         entry = osKernelGetTickCount();
@@ -368,6 +370,6 @@ void error_task_fn(void *arg)
             ecu_watchdog_refresh();
         }
         ecu_dfu_poll(data);
-        osDelayUntil(entry + (1000 / ERR_FREQ));
+        (void)task_wait_next(&last_cycle, pdMS_TO_TICKS(1000u / ERR_FREQ));
     }
 }

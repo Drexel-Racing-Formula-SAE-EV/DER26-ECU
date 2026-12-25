@@ -6,13 +6,8 @@
 
 #include "main.h"
 #include "cmsis_os.h"
-#include "task.h"
+#include "drivers/task_wait.h"
 
-/* What the host headers leave out. */
-typedef int32_t osStatus_t;
-enum { osOK = 0, osErrorParameter = -4 };
-uint32_t osKernelGetTickCount(void);
-osStatus_t osDelayUntil(uint32_t ticks);
 #define xTaskCreateStatic(fn, name, words, arg, prio, stack, tcb) ((void)(fn), (void)(stack), (void)(tcb), (TaskHandle_t)NULL)
 #define vTaskDelete(task) ((void)(task))
 #include "app/tasks/acc_task.c"
@@ -22,14 +17,15 @@ static jmp_buf stop;
 static uint32_t now, reads, slept, shortest_sleep, first_read, last_read;
 static bool bad;
 
-uint32_t osKernelGetTickCount(void) { return now; }
+TickType_t xTaskGetTickCount(void) { return now; }
 
 /* As the real one: no wait when the time has passed. */
-osStatus_t osDelayUntil(uint32_t ticks)
+TickType_t task_wait_next(TickType_t *last, TickType_t period)
 {
-    const uint32_t wait = ticks - now;
-    if((wait != 0u) && ((wait >> 31u) == 0u)) { slept += wait; now = ticks; return osOK; }
-    return osErrorParameter;
+    const uint32_t wait = *last + period - now;
+    *last += period;
+    if((wait != 0u) && ((wait >> 31u) == 0u)) { slept += wait; now = *last; }
+    return 1u;
 }
 void osDelay(uint32_t ticks) { slept += ticks; now += ticks; }
 

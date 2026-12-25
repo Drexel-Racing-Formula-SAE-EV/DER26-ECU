@@ -114,6 +114,16 @@
 #if defined(ECU_CRASH_DUMP) && ECU_CRASH_DUMP && ECU_DRIVE_60S
 #error "ECU_CRASH_DUMP is for the bench"
 #endif
+/* Measures the longest critical section (drivers/interrupts_off.h). */
+#ifndef ECU_BENCH_INTERRUPTS_OFF
+#define ECU_BENCH_INTERRUPTS_OFF 0
+#endif
+#if (ECU_BENCH_INTERRUPTS_OFF != 0) && (ECU_BENCH_INTERRUPTS_OFF != 1)
+#error "ECU_BENCH_INTERRUPTS_OFF must be 0 or 1"
+#endif
+#if ECU_BENCH_INTERRUPTS_OFF && ECU_DRIVE_60S
+#error "ECU_BENCH_INTERRUPTS_OFF is for the bench"
+#endif
 
 #ifndef ECU_PEDAL_SQUARED
 #define ECU_PEDAL_SQUARED 0

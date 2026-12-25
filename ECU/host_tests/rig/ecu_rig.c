@@ -41,6 +41,17 @@ uint32_t osKernelGetTickCount(void) { return T; }
 #define HAL_AHEAD 700u   /* on the board the HAL tick starts before the kernel */
 uint32_t HAL_GetTick(void) { return T + HAL_AHEAD; }
 osStatus_t osDelayUntil(uint32_t t) { if((int32_t)(t - T) > 0) block(t, NULL); return osOK; }
+/* As FreeRTOS 11.3.1. */
+TickType_t xTaskPeriodicDelay(TickType_t *last, TickType_t period)
+{
+    const TickType_t gone = T - *last, periods = gone / period;
+    *last += periods * period;
+    block(T + period - (gone - (periods * period)), NULL);
+    return periods;
+}
+TickType_t xTaskGetTickCount(void) { return T; }
+TaskHandle_t xTaskGetCurrentTaskHandle(void) { return (cur < 0) ? NULL : (TaskHandle_t)&tk[cur]; }
+uint32_t task_wait_job_cycles(void) { return 0u; }
 osStatus_t osDelay(uint32_t ms) { block(T + (ms ? ms : 1u), NULL); return osOK; }
 void taskYIELD(void) { block(T + 1u, NULL); }
 osStatus_t osMutexAcquire(osMutexId_t m, uint32_t t) { (void)m; (void)t; return osOK; }

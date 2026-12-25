@@ -14,7 +14,7 @@
 static struct { volatile bool seen; volatile uint32_t tick; uint8_t d[8]; } s_fw;
 
 static uint8_t s_ring[TEXT_RING];
-static volatile uint32_t s_head, s_tail, s_lost;
+static volatile uint32_t s_head, s_tail, s_lost, s_most, s_lost_total;
 static volatile bool s_listening;
 static bool s_synced;
 static uint8_t s_expected;
@@ -48,6 +48,7 @@ bool ecu_ams_link_rx_isr(uint32_t id, uint8_t dlc, const uint8_t d[8], uint32_t 
     if(s_synced)
     {
         s_lost += (uint8_t)(d[0] - s_expected);
+        s_lost_total += (uint8_t)(d[0] - s_expected);
     }
     s_synced = true;
     s_expected = (uint8_t)(d[0] + 1u);
@@ -57,13 +58,18 @@ bool ecu_ams_link_rx_isr(uint32_t id, uint8_t dlc, const uint8_t d[8], uint32_t 
         if(next == s_tail)
         {
             s_lost++;
+            s_lost_total++;
             break;
         }
         s_ring[s_head] = d[i];
         s_head = next;
+        const uint32_t used = (next + TEXT_RING - s_tail) % TEXT_RING;
+        if(used > s_most) s_most = used;
     }
     return true;
 }
+
+rtos_queue_t ecu_ams_link_queue(void) { return (rtos_queue_t){s_most, TEXT_RING - 1u, s_lost_total}; }
 
 void ecu_ams_link_tx_poll(canbus_t *canbus)
 {

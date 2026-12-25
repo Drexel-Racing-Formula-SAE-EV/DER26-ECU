@@ -6,6 +6,7 @@
 #include "main.h"
 #include "config/ecu_config.h"
 #include "logic/cooling/cooling_control.h"
+#include "drivers/task_wait.h"
 
 #include <math.h>
 
@@ -80,6 +81,7 @@ void cool_task_fn(void *arg)
 #if ECU_COOLANT_TEMP_PRESSURE_SENSORS_INSTALLED
     uint8_t adc_failures = 0u;
 #endif
+    TickType_t last_cycle = xTaskGetTickCount();
     for(;;)
     {
         const uint32_t entry = osKernelGetTickCount();
@@ -88,8 +90,8 @@ void cool_task_fn(void *arg)
         ecu_cooling_sample_t sample = {0};
 #if ECU_COOLANT_TEMP_PRESSURE_SENSORS_INSTALLED
         bool adc_ok = false;
-        if(osMutexAcquire(data->board.stm32f767.adc3_mutex,
-                          ADC3_MUTEX_TIMEOUT_MS) == osOK)
+        if(lock_wait_acquire(&data->adc3_wait, data->board.stm32f767.adc3_mutex,
+                             ADC3_MUTEX_TIMEOUT_MS) == osOK)
         {
             const bool pressure_read =
                 (stm32f767_adc_switch_channel(press->handle, press->channel) == HAL_OK) &&
@@ -211,7 +213,7 @@ void cool_task_fn(void *arg)
         data->coolant_pump_flags = pump_command.flags;
         taskEXIT_CRITICAL();
 
-        osDelayUntil(entry + (1000u / COOL_FREQ));
+        (void)task_wait_next(&last_cycle, pdMS_TO_TICKS(1000u / COOL_FREQ));
     }
 }
 

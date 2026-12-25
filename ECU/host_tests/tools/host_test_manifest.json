@@ -325,5 +325,26 @@
     "status": "target-and-static",
     "target": "core-host-syntax/headless-build",
     "rationale": "Pre-scheduler HAL timebase uses Cortex-M DWT and interrupt mask registers."
+  },
+  "drivers/timeline.c": {
+    "status": "host-executed",
+    "target": "rtos-log-test"
+  },
+  "drivers/task_wait.c": {
+    "status": "host-executed",
+    "target": "rtos-log-test"
+  },
+  "drivers/lock_wait.c": {
+    "status": "host-executed",
+    "target": "rtos-log-test"
+  },
+  "drivers/interrupts_off.c": {
+    "status": "target-and-static",
+    "target": "headless-build",
+    "rationale": "Bench only: wraps the critical sections of the kernel."
+  },
+  "app/logging/ecu_rtos_log.c": {
+    "status": "host-executed",
+    "target": "logger-storage-test"
   }
 }

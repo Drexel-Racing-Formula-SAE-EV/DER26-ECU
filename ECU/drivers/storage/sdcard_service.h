@@ -5,6 +5,7 @@
 #include "ff.h"
 #include "diskio.h"
 #include "user_diskio_spi.h"
+#include "drivers/lock_wait.h"
 
 typedef struct {
     bool linked, initialized, mounted;
@@ -21,6 +22,7 @@ typedef struct {
 void sdcard_service_init(void);
 bool sdcard_service_lock(uint32_t timeout_ms);
 void sdcard_service_unlock(void);
+lock_wait_t sdcard_service_lock_wait(void);
 void sdcard_service_get(sdcard_diag_t *out);
 FRESULT sdcard_service_card_init(void);
 FRESULT sdcard_service_mount(void);

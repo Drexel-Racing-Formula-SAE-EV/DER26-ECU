@@ -31,3 +31,4 @@ This directory is the maintained documentation set for the DER26 ECU firmware.
 - [BSPD interface and test plan](BSPD_INTERFACE_AND_TEST_PLAN.md)
 - [SD/CAN data logger](ECU_SD_CAN_DATA_LOGGER.md)
 - [Crash dump of the ECU, bench only](CRASH_DUMP.md)
+- [Timing log of both boards: late tasks, waits, timeline](TIMING_LOG.md)

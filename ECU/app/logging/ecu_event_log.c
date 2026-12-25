@@ -7,6 +7,7 @@
 #include "app/logging/ecu_data_logger.h"
 #include "config/ecu_config.h"
 #include "drivers/chip_supply.h"
+#include "drivers/timeline.h"
 #include "logic/faults/ecu_safety.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -103,7 +104,7 @@ typedef struct
 
 static event_state_t state[EV_COUNT];
 static ecu_event_row_t row[ROWS];
-static volatile uint32_t head, tail, lost;
+static volatile uint32_t head, tail, lost, most_rows;
 static uint32_t restarts_seen, echoes_seen, bus_freed_seen, ecu_dips_seen;
 static int32_t ams_dips_seen;
 static bool firmware_ok_seen;
@@ -177,7 +178,7 @@ void ecu_event_log_init(void)
 {
     take_kept_rows();
     memset(state, 0, sizeof(state));
-    head = tail = lost = 0u;
+    head = tail = lost = most_rows = 0u;
     restarts_seen = echoes_seen = bus_freed_seen = ecu_dips_seen = 0u;
     ams_dips_seen = 0;
     memset(supply, 0, sizeof(supply));
@@ -198,6 +199,12 @@ static uint32_t shut_down_after(uint8_t id)
     return (id < (uint8_t)EV_AMS_BLOCKER) ? event[id].shut_down_ms : 0u;
 }
 
+static bool cuts_torque(uint8_t id)
+{
+    return (shut_down_after(id) != NEVER) || (id == EV_AMS_NO_TORQUE) ||
+           (id == EV_BRAKE_THROTTLE) || (id == EV_LIFT_PEDAL);
+}
+
 static void add_row(uint8_t id, ecu_event_edge_t edge, uint32_t ms, uint32_t duration, int32_t value)
 {
     if((head - tail) >= ROWS)
@@ -205,6 +212,7 @@ static void add_row(uint8_t id, ecu_event_edge_t edge, uint32_t ms, uint32_t dur
         lost++;
         return;
     }
+    if((head + 1u - tail) > most_rows) most_rows = head + 1u - tail;
     const uint32_t limit = shut_down_after(id);
     row[head % ROWS] = (ecu_event_row_t){
         .ms = ms, .duration_ms = duration, .value = value, .id = id, .edge = (uint8_t)edge,
@@ -226,6 +234,8 @@ static void update(uint8_t id, bool active, int32_t value, uint32_t now)
             s->start_ms = now;
             s->value = value;
             add_row(id, ECU_EVENT_START, now, 0u, value);
+            timeline_add(TIMELINE_MARK, id, 1u);
+            if(cuts_torque(id) && state[EV_READY_TO_DRIVE].on) (void)timeline_freeze(TIMELINE_EVENT, id);
         }
         s->value = value;
     }
@@ -233,6 +243,7 @@ static void update(uint8_t id, bool active, int32_t value, uint32_t now)
     {
         s->on = false;
         add_row(id, ECU_EVENT_END, now, s->last_ms - s->start_ms, s->value);
+        timeline_add(TIMELINE_MARK, id, 0u);
     }
     if(s->repeat)
     {
@@ -332,6 +343,7 @@ bool ecu_event_log_next(ecu_event_row_t *out)
 
 void ecu_event_log_done(void) { tail++; }
 uint32_t ecu_event_log_lost(void) { return lost; }
+rtos_queue_t ecu_event_log_queue(void) { return (rtos_queue_t){most_rows, ROWS, lost}; }
 
 void ecu_event_log_repeat_active(void)
 {

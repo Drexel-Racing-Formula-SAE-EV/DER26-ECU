@@ -79,14 +79,14 @@ BOARD_INTEGRATION_SRC := system/board_init_integration_test.c support/fake_hal.c
 	$(ECU_ROOT)/app/board.c $(DRIVER_PROD_SRC) $(CORE_SRC)
 BOARD_INTEGRATION_BIN := $(BUILD_DIR)/board_init_integration_tests
 
-SDCARD_SERVICE_SRC := storage/sdcard_service_test.c storage/fake_storage.c \
+SDCARD_SERVICE_SRC := storage/sdcard_service_test.c storage/fake_storage.c support/rtos_log_stub.c \
 	$(ECU_ROOT)/drivers/storage/sdcard_service.c
 SDCARD_SERVICE_BIN := $(BUILD_DIR)/sdcard_service_tests
 
 FATFS_ROOT := $(ECU_ROOT)/board/Middlewares/Third_Party/FatFs/src
 LOGGER_STORAGE_SRC := storage/logger_storage_test.c storage/sd_card_sim.c \
 	$(ECU_ROOT)/app/logging/ecu_event_log.c $(ECU_ROOT)/logic/faults/crash_log.c $(ECU_ROOT)/logic/faults/reg_check.c \
-	$(ECU_ROOT)/logic/faults/run_stats.c \
+	$(ECU_ROOT)/logic/faults/run_stats.c $(ECU_ROOT)/app/logging/ecu_rtos_log.c \
 	$(ECU_ROOT)/drivers/chip_supply.c \
 	$(ECU_ROOT)/drivers/storage/sdcard_service.c \
 	$(ECU_ROOT)/board/FATFS/Target/user_diskio_spi.c \
@@ -208,7 +208,7 @@ i2c-bus-test: make-build-dir
 	$(BUILD_DIR)/i2c_bus_test
 
 pin-log-test: make-build-dir
-	$(CC) $(CFLAGS_COMMON) $(HOST_STUB_CFLAGS) unit/pin_log_test.c $(ECU_ROOT)/app/logging/ecu_pin_log.c -o $(BUILD_DIR)/pin_log_test
+	$(CC) $(CFLAGS_COMMON) $(HOST_STUB_CFLAGS) unit/pin_log_test.c support/rtos_log_stub.c $(ECU_ROOT)/app/logging/ecu_pin_log.c -o $(BUILD_DIR)/pin_log_test
 	$(BUILD_DIR)/pin_log_test
 
 # Random CAN frames into the message readers of the receive interrupt, with both
@@ -219,7 +219,8 @@ RTOS_ROOT := $(ECU_ROOT)/board/Middlewares/Third_Party/FreeRTOS/Source
 CAN_FUZZ_SRC := unit/can_fuzz_test.c $(ECU_ROOT)/board/Core/Src/stm32f7xx_it.c \
 	$(ECU_ROOT)/drivers/ams_link/ams.c $(ECU_ROOT)/drivers/ams_link/ams_power_consumer.c $(ECU_ROOT)/drivers/cm200.c \
 	$(ECU_ROOT)/app/logging/ecu_event_log.c $(ECU_ROOT)/app/update/ecu_ams_link.c $(ECU_ROOT)/shared/boot/dfu_shared.c \
-	$(ECU_ROOT)/logic/faults/crash_log.c $(ECU_ROOT)/logic/faults/reg_check.c $(ECU_ROOT)/logic/faults/run_stats.c
+	$(ECU_ROOT)/logic/faults/crash_log.c $(ECU_ROOT)/logic/faults/reg_check.c $(ECU_ROOT)/logic/faults/run_stats.c \
+	support/rtos_log_stub.c
 can-fuzz-test: make-build-dir
 	$(CC) -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-missing-field-initializers \
 		-Wno-pointer-to-int-cast -Wno-int-to-pointer-cast -fsanitize=address,undefined -fno-sanitize-recover=all \
@@ -231,6 +232,13 @@ can-fuzz-test: make-build-dir
 		-I$(RTOS_ROOT)/CMSIS_RTOS_V2 -I$(RTOS_ROOT)/portable/GCC/ARM_CM7/r0p1 -include unit/can_fuzz_host.h \
 		$(CAN_FUZZ_SRC) -Wl,--gc-sections -o $(BUILD_DIR)/can_fuzz_test $(LDLIBS)
 	ASAN_OPTIONS=detect_leaks=0 $(BUILD_DIR)/can_fuzz_test 1 $(CAN_FUZZ_SECONDS)
+
+# Timeline, late cycles and mutex waits, and the tools that show them.
+rtos-log-test: make-build-dir
+	$(CC) -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Iunit/rtos_log_include -I$(ECU_ROOT) \
+		unit/rtos_log_test.c -o $(BUILD_DIR)/rtos_log_test
+	$(BUILD_DIR)/rtos_log_test $(BUILD_DIR)/timeline.bin
+	$(PYTHON) -B tools/test_timeline.py $(REPO_ROOT) $(BUILD_DIR)/timeline.bin
 
 # Crash record through a reset and a power-off.
 ecu-crash-test: make-build-dir
@@ -640,9 +648,9 @@ static-allocation-gate:
 		(echo "ERROR: FreeRTOS dynamic allocation remains enabled"; exit 1)
 	@echo "PASS ECU application RTOS objects are statically allocated"
 
-ci: can-fuzz-test torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test pin-log-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test analyze
+ci: can-fuzz-test torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test rtos-log-test pin-log-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test analyze
 
-clang-ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test clang-analyze
+clang-ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test rtos-log-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test clang-analyze
 
 prevehicle-ci: ci asan ubsan stress-long
 	@echo "PASS ECU pre-vehicle CI, sanitizers and long stress"

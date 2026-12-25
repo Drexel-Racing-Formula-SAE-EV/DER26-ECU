@@ -14,6 +14,7 @@
 #include "main.h"
 #include "config/ecu_config.h"
 #include "logic/faults/ecu_safety.h"
+#include "drivers/task_wait.h"
 
 /**
 * @brief Actual RTD task function
@@ -64,6 +65,7 @@ void rtd_task_fn(void *arg)
     ecu_discrete_filter_init(&motor_ok_filter);
     ecu_discrete_filter_init(&button_filter);
 
+    TickType_t last_cycle = xTaskGetTickCount();
     for(;;)
     {
         entry = osKernelGetTickCount();
@@ -175,6 +177,6 @@ void rtd_task_fn(void *arg)
             data->rtd_trip_pulse_requested = true;
         }
 
-        osDelayUntil(entry + (1000 / RTD_FREQ));
+        (void)task_wait_next(&last_cycle, pdMS_TO_TICKS(1000u / RTD_FREQ));
     }
 }

@@ -13,6 +13,7 @@
 #include "app/tasks/bse_task.h"
 #include "main.h"
 #include "logic/faults/elapsed_fault_timer.h"
+#include "drivers/task_wait.h"
 #include <math.h>
 
 #define ADC3_MUTEX_TIMEOUT_MS 10u
@@ -77,12 +78,14 @@ void bse_task_fn(void *arg)
     uint32_t entry;
     ecu_elapsed_fault_timer_t plausibility_timer = {0};
 
+    TickType_t last_cycle = xTaskGetTickCount();
     for(;;)
     {
         entry = osKernelGetTickCount();
         data->bse_heartbeat_tick = entry;
 
-        if(osMutexAcquire(data->board.stm32f767.adc3_mutex, ADC3_MUTEX_TIMEOUT_MS) == osOK)
+        if(lock_wait_acquire(&data->adc3_wait, data->board.stm32f767.adc3_mutex,
+                             ADC3_MUTEX_TIMEOUT_MS) == osOK)
         {
             adc_ok = ((stm32f767_adc_switch_channel(bse1->handle, bse1->channel) == HAL_OK) &&
                       (stm32f767_adc_read_checked(bse1->handle, &bse1->count) == HAL_OK) &&
@@ -92,14 +95,14 @@ void bse_task_fn(void *arg)
             if(!adc_ok)
             {
                 note_bad_sample(data, &plausibility_timer, entry);
-                osDelayUntil(entry + (1000 / BSE_FREQ));
+                (void)task_wait_next(&last_cycle, pdMS_TO_TICKS(1000u / BSE_FREQ));
                 continue;
             }
         }
         else
         {
             note_bad_sample(data, &plausibility_timer, entry);
-            osDelayUntil(entry + (1000 / BSE_FREQ));
+            (void)task_wait_next(&last_cycle, pdMS_TO_TICKS(1000u / BSE_FREQ));
             continue;
         }
 
@@ -122,7 +125,7 @@ void bse_task_fn(void *arg)
         if(!ok1 && !ok2)
         {
             note_bad_sample(data, &plausibility_timer, entry);
-            osDelayUntil(entry + (1000 / BSE_FREQ));
+            (void)task_wait_next(&last_cycle, pdMS_TO_TICKS(1000u / BSE_FREQ));
             continue;
         }
         (void)ecu_elapsed_fault_timer_update(&plausibility_timer, false, entry,
@@ -145,7 +148,7 @@ void bse_task_fn(void *arg)
         if(!bse_range_ok)
         {
             note_bad_sample(data, &plausibility_timer, entry);
-            osDelayUntil(entry + (1000 / BSE_FREQ));
+            (void)task_wait_next(&last_cycle, pdMS_TO_TICKS(1000u / BSE_FREQ));
             continue;
         }
 
@@ -176,6 +179,6 @@ void bse_task_fn(void *arg)
 
 #endif
 
-        osDelayUntil(entry + (1000 / BSE_FREQ));
+        (void)task_wait_next(&last_cycle, pdMS_TO_TICKS(1000u / BSE_FREQ));
     }
 }

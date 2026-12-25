@@ -183,6 +183,17 @@ standard names. */
 extern void task_time_switch_out(const void *task, volatile uint32_t *top);
 #define traceTASK_SWITCHED_OUT() \
     task_time_switch_out((const void *)pxCurrentTCB, pxCurrentTCB->pxTopOfStack)
+/* drivers/timeline.h; the numbers are timeline_what_t. */
+extern uint32_t timeline_task(const char *name);
+extern void timeline_add(uint32_t what, uint32_t who, uint32_t more);
+extern void timeline_irq_enter(void);
+extern void timeline_irq_exit(void);
+#define traceTASK_CREATE(tcb) ((tcb)->uxTaskNumber = timeline_task((tcb)->pcTaskName))
+#define traceTASK_SWITCHED_IN() timeline_add(1u, pxCurrentTCB->uxTaskNumber, 0u)
+#define traceMOVED_TASK_TO_READY_STATE(tcb) timeline_add(2u, (tcb)->uxTaskNumber, 0u)
+#define traceISR_ENTER() timeline_irq_enter()
+#define traceISR_EXIT() timeline_irq_exit()
+#define traceISR_EXIT_TO_SCHEDULER() timeline_irq_exit()
 /* USER CODE END Defines */
 
 #endif /* FREERTOS_CONFIG_H */

@@ -121,6 +121,13 @@ def signals(can_id: int, d: bytes, decode: Decoder) -> dict[str, float]:
     if can_id in (0x6C8, 0x6F2):
         place = ("ams" if can_id == 0x6C8 else "ecu") + "/tasks/" + fields["task"].replace(" ", "_")
         return _plain(place, fields) | {f"{place}/math_errors": d[1]}
+    if can_id in (0x6CA, 0x6F4):
+        if "about" not in fields:
+            return {}
+        place = f"{'ams' if can_id == 0x6CA else 'ecu'}/rtos/{fields['about']}"
+        if "name" in fields:
+            place += "/" + fields["name"].replace(" ", "_")
+        return _plain(place, fields)
     if can_id in (0x6C9, 0x6F3):
         return _plain(("ams" if can_id == 0x6C9 else "ecu") + "/can_errors", fields)
     if can_id in (0x6C5, 0x6F1):

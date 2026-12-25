@@ -94,11 +94,13 @@ ID_NAMES = {
     0x6C7: "AMS_NOISE_SPECTRUM",
     0x6C8: "AMS_TASK",
     0x6C9: "AMS_CAN_ERRORS",
+    0x6CA: "AMS_RTOS",
     0x6F0: "ECU_AMS_DIAG_FEEDBACK",
     0x6F1: "ECU_CRASH",
     # Written by the ECU into its own log, never on the bus.
     0x6F2: "ECU_TASK",
     0x6F3: "ECU_CAN_ERRORS",
+    0x6F4: "ECU_RTOS",
     # Only logged, the ECU does not use them.
     0x0A8: "CM200_FLUX_ID_IQ",
     0x0AD: "CM200_MODULATION",
@@ -168,6 +170,11 @@ AMS_RUN_TASKS = ("error", "current", "cell chips", "CAN", "estimator", "fan", "I
                  "command line", "idle", "interrupts")
 ECU_RUN_TASKS = ("APPS", "BSE", "BPPC", "RTD", "CAN", "error", "cooling", "accelerometer", "dashboard",
                  "logger", "command line", "idle")
+# Mutexes and queues, 0x6CA and 0x6F4. The order of the boards' rtos pages.
+ECU_LOCKS = ("adc3", "sd_card")
+AMS_LOCKS = ("adbms_spi", "current_window")
+ECU_QUEUES = ("torque_command", "raw_can_log", "event_rows", "ams_text")
+AMS_QUEUES = ("can_receive", "can_send_log", "cli_lines", "cli_output")
 FPU_ERRORS = ("not a number", "division by zero", "too large")
 NOISE_VERDICTS = ("unknown", "real", "pickup")
 
@@ -575,6 +582,26 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
             "cpu_pct": be_u16(data, 2) / 10.0, "longest_ms": be_u16(data, 4) / 100.0,
             "stack_free_words": be_u16(data, 6),
         }
+    if can_id in (0x6CA, 0x6F4):
+        ams = can_id == 0x6CA
+        tasks = AMS_RUN_TASKS if ams else ECU_RUN_TASKS
+        a, b, c = (be_u16(data, i) for i in (2, 4, 6))
+        if data[0] == 0:
+            return {"about": "task", "name": name_of(tasks, data[1]), "late": a, "skipped": b,
+                    "longest_cycle_ms": c / 100.0}
+        if data[0] == 1:
+            return {"about": "interrupts", "cpu_pct": a / 10.0, "longest_ms": b / 100.0, "per_second": c}
+        if data[0] == 2:
+            who = lambda n: "-" if n == 0xFF else name_of(tasks, n)
+            return {"about": "lock", "name": name_of(AMS_LOCKS if ams else ECU_LOCKS, data[1]),
+                    "longest_wait_ms": a / 100.0, "waited": who(b >> 8), "held": who(b & 0xFF),
+                    "waits": c >> 8, "timeouts": c & 0xFF}
+        if data[0] == 3:
+            return {"about": "queue", "name": name_of(AMS_QUEUES if ams else ECU_QUEUES, data[1]),
+                    "most_used": a, "size": b, "lost": c}
+        if data[0] == 4:
+            return {"about": "interrupts_off", "longest_us": a, "code": f"0x{be_u32(data, 4):08X}"}
+        return {}
     if can_id in (0x6C9, 0x6F3):
         return {
             "sequence": data[0], "stuff": data[1], "form": data[2], "ack": data[3], "bit": data[4],
