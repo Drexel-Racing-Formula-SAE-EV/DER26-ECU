@@ -66,12 +66,14 @@ else:
     errors.append("cannot locate decoded snapshot capture function")
 require(logger, "LOGGER_SYNC_PERIOD_MS 1000u", "periodic file sync contract missing")
 require(logger, "FA_CREATE_NEW | FA_WRITE", "session files must never silently overwrite prior logs")
-require(logger, "g_logger.ring.dropped++", "ISR overflow must be counted")
-require(logger, "if(next == g_logger.ring.tail)", "ISR ring must drop on full rather than block")
+require(logger, "raw_ring.dropped++", "ISR overflow must be counted")
+require(logger, "if(next == g_logger.raw_tail)", "ISR ring must drop on full rather than block")
 require(logger, "g_logger.capture_active = false;", "stop path must disable the ISR producer before closing")
 require(logger, "flush_raw_locked();\n    event_locked(\"STOP\"", "stop path must drain raw records before closing")
 require(logger, "sdcard_service_lock", "logger filesystem access must use SD service ownership")
 require(sd, "xSemaphoreCreateRecursiveMutexStatic", "FatFs ownership must use a static recursive mutex")
+if re.search(r"sdcard_service_(card_init|mount|unmount|write_read_test|soak|get)\(|f_(open|write|read|mount)\(", cli):
+    errors.append("only the logger task may touch the SD card: the CLI must use ecu_data_logger_sd()")
 require(cli, "stop the data logger before SD tests or unmount", "CLI must prevent logger/filesystem collisions")
 require(canbus, "0x680u", "CAN range filter for AMS logger frames missing")
 require(canbus, "0x780u", "CAN range filter mask for 0x680-0x6FF missing")
@@ -118,7 +120,7 @@ require(logger, "last_good_tick", "the time of the last good write must be kept 
 m = re.search(r"#define\s+_FS_LOCK\s+(\d+)", ffconf)
 if (m is None) or (int(m.group(1)) < 4):
     errors.append("FatFs _FS_LOCK must be >=4 for the four-file logger session")
-require(logger, "requeue_request_if_none", "logger retries must not overwrite newer operator requests")
+require(logger, r"= g_logger\.retry;.*?if\(count != g_logger\.request_seen\)\s*\{[^}]*request = wanted\.request;", "logger retries must not overwrite newer operator requests", regex=True)
 
 if errors:
     print("ERROR ECU data-logger static contract gate")

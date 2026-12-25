@@ -29,10 +29,10 @@ int sdcard(int argc, char *argv[])
         cli_printline(cli,"ERROR: stop the data logger before SD tests or unmount");
         return 1;
     }
-    if(!strcmp(sub,"init")) r=sdcard_service_card_init();
-    else if(!strcmp(sub,"mount")) r=sdcard_service_mount();
-    else if(!strcmp(sub,"unmount")) r=sdcard_service_unmount();
-    else if(!strcmp(sub,"write") || !strcmp(sub,"read")) r=sdcard_service_write_read_test("sdtest.txt",HAL_GetTick());
+    if(!strcmp(sub,"init")) r=ecu_data_logger_sd(LOGGER_SD_INIT,0u,NULL,NULL);
+    else if(!strcmp(sub,"mount")) r=ecu_data_logger_sd(LOGGER_SD_MOUNT,0u,NULL,NULL);
+    else if(!strcmp(sub,"unmount")) r=ecu_data_logger_sd(LOGGER_SD_UNMOUNT,0u,NULL,NULL);
+    else if(!strcmp(sub,"write") || !strcmp(sub,"read")) r=ecu_data_logger_sd(LOGGER_SD_TEST,0u,NULL,NULL);
     else if(!strcmp(sub,"soak"))
     {
         uint32_t n = 100u;
@@ -41,12 +41,13 @@ int sdcard(int argc, char *argv[])
             cli_printline(cli,"ERROR: SD soak count must be 1..1000");
             return 1;
         }
-        r=sdcard_service_soak(n,&passed);
+        r=ecu_data_logger_sd(LOGGER_SD_SOAK,n,&passed,NULL);
         snprintf(outline,CLI_LINESZ,"SD soak passed:%lu/%lu",(unsigned long)passed,(unsigned long)n);
         cli_printline(cli,outline);
     }
     else if(strcmp(sub,"status")) { cli_printline(cli,"usage: sdcard status|init|mount|write|read|soak N|unmount"); return 1; }
-    sdcard_service_get(&d);
+    memset(&d,0,sizeof(d));
+    if(ecu_data_logger_sd(LOGGER_SD_STATUS,0u,NULL,&d)!=FR_OK) { cli_printline(cli,"ERROR: the data logger is not running"); return 1; }
     snprintf(outline,CLI_LINESZ,"SD linked:%u init:%u mounted:%u dstat:0x%02X result:%s last_error:%s",(unsigned)d.linked,(unsigned)d.initialized,(unsigned)d.mounted,(unsigned)d.disk_status,sdcard_fresult_name(d.last_fresult),sdcard_fresult_name(d.last_error)); cli_printline(cli,outline);
     snprintf(outline,CLI_LINESZ,"SD proto stage:%s cmd0:%02X cmd8:%02X acmd:%02X cmd58/16:%02X type:0x%02X csd:%u crc:%u retries:%lu",USER_SPI_stage_name(d.protocol.stage),(unsigned)d.protocol.cmd0_r1,(unsigned)d.protocol.cmd8_r1,(unsigned)d.protocol.acmd41_or_cmd1_r1,(unsigned)d.protocol.cmd58_or_cmd16_r1,(unsigned)d.protocol.card_type,(unsigned)d.protocol.csd_valid,(unsigned)d.protocol.crc_on,(unsigned long)d.protocol.retries); cli_printline(cli,outline);
     snprintf(outline,CLI_LINESZ,"SD sectors:%lu ssize:%u eraseblk:%lu pass W/R:%lu/%lu fail:%lu",(unsigned long)d.sector_count,(unsigned)d.sector_size,(unsigned long)d.block_size,(unsigned long)d.write_pass,(unsigned long)d.read_pass,(unsigned long)d.failures); cli_printline(cli,outline);

@@ -104,7 +104,10 @@ typedef struct
 
 static event_state_t state[EV_COUNT];
 static ecu_event_row_t row[ROWS];
-static volatile uint32_t head, tail, lost, most_rows;
+static volatile uint32_t head, lost, most_rows;
+/* Written by the logger. */
+static volatile uint32_t tail, repeat_asked, ams_crash_seen;
+static uint32_t repeat_done;
 static uint32_t restarts_seen, echoes_seen, bus_freed_seen, ecu_dips_seen;
 static int32_t ams_dips_seen;
 static bool firmware_ok_seen;
@@ -121,7 +124,7 @@ static uint8_t ams_reset;
 static crash_record_t ams_crash, ams_crash_parts;
 static uint8_t ams_crash_have;
 static crash_calls_t ams_calls, ams_calls_parts;
-static bool ams_crash_new;
+static uint32_t ams_crash_count;
 
 /* The last rows again, in RAM that survives a reset: the SD card gets the rows of the
  * last second only after they happened. */
@@ -179,6 +182,7 @@ void ecu_event_log_init(void)
     take_kept_rows();
     memset(state, 0, sizeof(state));
     head = tail = lost = most_rows = 0u;
+    repeat_asked = repeat_done = ams_crash_seen = ams_crash_count = 0u;
     restarts_seen = echoes_seen = bus_freed_seen = ecu_dips_seen = 0u;
     ams_dips_seen = 0;
     memset(supply, 0, sizeof(supply));
@@ -191,7 +195,6 @@ void ecu_event_log_init(void)
     memset(&ams_crash, 0, sizeof(ams_crash));
     memset(&ams_calls_parts, 0, sizeof(ams_calls_parts));
     ams_crash_have = 0u;
-    ams_crash_new = false;
 }
 
 static uint32_t shut_down_after(uint8_t id)
@@ -256,6 +259,11 @@ void ecu_event_log_sample(const app_data_t *app, uint32_t stuck_tasks, uint32_t 
 {
     uint8_t why[8];
     uint32_t blockers;
+    if(repeat_asked != repeat_done)
+    {
+        repeat_done = repeat_asked;
+        for(size_t i = 0u; i < (size_t)EV_COUNT; i++) state[i].repeat = true;
+    }
     taskENTER_CRITICAL();
     const cm200_t *const inv = &app->board.cm200;
     const uint32_t restarts = inv->restart_count;
@@ -345,11 +353,10 @@ void ecu_event_log_done(void) { tail++; }
 uint32_t ecu_event_log_lost(void) { return lost; }
 rtos_queue_t ecu_event_log_queue(void) { return (rtos_queue_t){most_rows, ROWS, lost}; }
 
+/* The logger only counts, the error task does it: the rows are written by that task. */
 void ecu_event_log_repeat_active(void)
 {
-    taskENTER_CRITICAL();
-    for(size_t i = 0u; i < (size_t)EV_COUNT; i++) state[i].repeat = true;
-    taskEXIT_CRITICAL();
+    repeat_asked++;
 }
 
 const char *ecu_event_name(uint8_t id)
@@ -429,7 +436,7 @@ void ecu_event_log_can_isr(uint32_t id, const uint8_t d[8], uint32_t now)
             {
                 ams_calls.sequence = ams_crash.sequence; /* its frames have the low byte */
             }
-            ams_crash_new = true;
+            ams_crash_count++;
         }
     }
 }
@@ -493,10 +500,11 @@ int32_t ecu_event_log_limit_reason(uint32_t now)
 bool ecu_event_log_ams_crash(crash_record_t *out, crash_calls_t *calls)
 {
     taskENTER_CRITICAL();
-    const bool is_new = ams_crash_new;
+    const uint32_t count = ams_crash_count;
     *out = ams_crash;
     *calls = ams_calls;
-    ams_crash_new = false;
     taskEXIT_CRITICAL();
+    const bool is_new = count != ams_crash_seen;
+    ams_crash_seen = count;
     return is_new;
 }

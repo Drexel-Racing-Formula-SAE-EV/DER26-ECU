@@ -75,25 +75,44 @@ typedef enum
     LOGGER_REQUEST_NEW
 } logger_request_t;
 
-typedef struct
+/* Written by the CAN interrupt, and by the logger for the ECU's own frames. */
+static struct
 {
     volatile uint16_t head;
-    volatile uint16_t tail;
     logger_raw_record_t records[LOGGER_RAW_RING_CAPACITY];
     volatile uint32_t sequence;
     volatile uint32_t dropped;
     volatile uint32_t high_water;
-} logger_raw_ring_t;
+} raw_ring;
 
+/* What other tasks want from the logger. They write it and the logger only reads it: a
+ * new count is a new request, and the logger remembers the last count it has seen. */
+static struct
+{
+    volatile logger_request_t request;
+    volatile uint32_t request_count;
+    volatile uint32_t mark_value;
+    volatile uint32_t mark_count;
+    volatile bool raw_enabled;
+    volatile uint16_t rate_hz;
+    volatile logger_sd_t sd_command;
+    volatile uint32_t sd_number;
+    volatile uint32_t sd_count;
+} wanted;
+
+/* Written by the logger only. */
 typedef struct
 {
     ecu_data_logger_diag_t diag;
-    logger_raw_ring_t ring;
-    volatile logger_request_t request;
+    volatile uint16_t raw_tail;
     volatile bool capture_active;
-    volatile bool capture_raw_enabled;
-    volatile bool mark_pending;
-    volatile uint32_t mark_value;
+    uint32_t request_seen;
+    logger_request_t retry;     /* a request that has to wait for the card */
+    uint32_t mark_seen;
+    volatile uint32_t sd_seen;  /* sd_count of the last command that is done */
+    volatile FRESULT sd_result;
+    uint32_t sd_passed;
+    sdcard_diag_t sd_diag;
     FIL decoded_file;
     FIL raw_file;
     FIL event_file;
@@ -141,7 +160,6 @@ static TaskHandle_t logger_task_handle;
 
 static void flush_raw_locked(void);
 static bool set_request(logger_request_t request);
-static bool requeue_request_if_none(logger_request_t request);
 
 static void saturating_increment_u32(uint32_t *value)
 {
@@ -211,7 +229,7 @@ static void compiler_barrier(void)
 
 static uint16_t ring_used(void)
 {
-    return (uint16_t)((g_logger.ring.head - g_logger.ring.tail) &
+    return (uint16_t)((raw_ring.head - g_logger.raw_tail) &
                       LOGGER_RAW_RING_MASK);
 }
 
@@ -633,7 +651,7 @@ static bool stop_session(void)
     if(!g_logger.file_failed) (void)logger_sync_locked();
     close_files_locked();
     sdcard_service_unlock();
-    g_logger.ring.tail = g_logger.ring.head;
+    g_logger.raw_tail = raw_ring.head;
     return true;
 }
 
@@ -642,13 +660,14 @@ static void flush_raw_locked(void)
     logger_raw_record_t batch[LOGGER_RAW_BATCH];
     uint16_t count = 0u;
 
+    if(!wanted.raw_enabled) g_logger.raw_tail = raw_ring.head;
     if(g_logger.file_failed) return;
     while((count < LOGGER_RAW_BATCH) &&
-          (g_logger.ring.tail != g_logger.ring.head))
+          (g_logger.raw_tail != raw_ring.head))
     {
         compiler_barrier();
-        batch[count] = g_logger.ring.records[g_logger.ring.tail];
-        g_logger.ring.tail = (uint16_t)((g_logger.ring.tail + 1u) &
+        batch[count] = raw_ring.records[g_logger.raw_tail];
+        g_logger.raw_tail = (uint16_t)((g_logger.raw_tail + 1u) &
                                         LOGGER_RAW_RING_MASK);
         count++;
     }
@@ -976,11 +995,15 @@ static void write_decoded_locked(const app_data_t *app)
 
 static void handle_request(const app_data_t *app)
 {
-    logger_request_t request;
-    taskENTER_CRITICAL();
-    request = g_logger.request;
-    g_logger.request = LOGGER_REQUEST_NONE;
-    taskEXIT_CRITICAL();
+    logger_request_t request = g_logger.retry;
+    const uint32_t count = wanted.request_count;
+    g_logger.retry = LOGGER_REQUEST_NONE;
+    if(count != g_logger.request_seen)
+    {
+        compiler_barrier();
+        request = wanted.request;
+        g_logger.request_seen = count;
+    }
 
     switch(request)
     {
@@ -996,7 +1019,7 @@ static void handle_request(const app_data_t *app)
         {
             /* A filesystem operation may briefly own the recursive mutex.
              * Retry instead of leaving open files with no close request. */
-            (void)requeue_request_if_none(LOGGER_REQUEST_STOP);
+            g_logger.retry = LOGGER_REQUEST_STOP;
         }
         break;
     case LOGGER_REQUEST_FLUSH:
@@ -1013,7 +1036,7 @@ static void handle_request(const app_data_t *app)
         {
             if(!stop_session())
             {
-                (void)requeue_request_if_none(LOGGER_REQUEST_NEW);
+                g_logger.retry = LOGGER_REQUEST_NEW;
                 break;
             }
         }
@@ -1024,6 +1047,50 @@ static void handle_request(const app_data_t *app)
         (void)app;
         break;
     }
+}
+
+/* The card commands of the command line. The logger is the only task that touches the
+ * card, so they run here and the command line waits. */
+static void handle_sd_command(void)
+{
+    const uint32_t count = wanted.sd_count;
+    if(count == g_logger.sd_seen) return;
+    compiler_barrier();
+    g_logger.sd_passed = 0u;
+    switch(wanted.sd_command)
+    {
+    case LOGGER_SD_INIT:    g_logger.sd_result = sdcard_service_card_init(); break;
+    case LOGGER_SD_MOUNT:   g_logger.sd_result = sdcard_service_mount(); break;
+    case LOGGER_SD_UNMOUNT: g_logger.sd_result = sdcard_service_unmount(); break;
+    case LOGGER_SD_TEST:
+        g_logger.sd_result = sdcard_service_write_read_test("sdtest.txt", HAL_GetTick());
+        break;
+    case LOGGER_SD_SOAK:
+        g_logger.sd_result = sdcard_service_soak(wanted.sd_number, &g_logger.sd_passed);
+        break;
+    case LOGGER_SD_STATUS:
+    default:
+        g_logger.sd_result = FR_OK;
+        break;
+    }
+    sdcard_service_get(&g_logger.sd_diag);
+    compiler_barrier();
+    g_logger.sd_seen = count;
+}
+
+FRESULT ecu_data_logger_sd(logger_sd_t command, uint32_t number, uint32_t *passed, sdcard_diag_t *diag)
+{
+    if(logger_task_handle == NULL) return FR_NOT_ENABLED;
+    taskENTER_CRITICAL();
+    wanted.sd_command = command;
+    wanted.sd_number = number;
+    const uint32_t count = ++wanted.sd_count;
+    taskEXIT_CRITICAL();
+    while(g_logger.sd_seen != count) osDelay(10u);
+    compiler_barrier();
+    if(passed != NULL) *passed = g_logger.sd_passed;
+    if(diag != NULL) *diag = g_logger.sd_diag;
+    return g_logger.sd_result;
 }
 
 /* The ECU's own numbers, in the same form as the AMS sends its own in 0x6C8 and 0x6C9.
@@ -1052,7 +1119,7 @@ static void run_stats_to_ring(const app_data_t *app, uint32_t now)
     static can_errors_t sent;
     uint8_t payload[8];
 
-    const rtos_queue_t raw = {g_logger.ring.high_water, LOGGER_RAW_RING_CAPACITY - 1u, g_logger.ring.dropped};
+    const rtos_queue_t raw = {raw_ring.high_water, LOGGER_RAW_RING_CAPACITY - 1u, raw_ring.dropped};
     if(ecu_rtos_log_next(app, &raw, now, payload)) to_ring(ECU_RTOS_LOG_ID, payload);
     if((uint32_t)(now - errors_ms) >= ECU_CAN_ERRORS_PERIOD_MS)
     {
@@ -1171,6 +1238,7 @@ static void logger_task_fn(void *arg)
         task_wait_count(&counted, pdMS_TO_TICKS(LOGGER_LATE_MS));
         uint32_t now = HAL_GetTick();
         handle_request(app);
+        handle_sd_command();
 
         if((g_logger.diag.auto_start || g_logger.reopen) && !g_logger.diag.active &&
            !g_logger.diag.files_open &&
@@ -1188,20 +1256,17 @@ static void logger_task_fn(void *arg)
             flush_raw_locked();
             if((g_logger.last_decoded_tick == 0u) ||
                ((uint32_t)(now - g_logger.last_decoded_tick) >=
-                (1000u / g_logger.diag.rate_hz)))
+                (1000u / wanted.rate_hz)))
             {
                 g_logger.last_decoded_tick = now;
                 write_decoded_locked(app);
             }
 
-            if(g_logger.mark_pending)
+            if(wanted.mark_count != g_logger.mark_seen)
             {
-                uint32_t marker;
-                taskENTER_CRITICAL();
-                marker = g_logger.mark_value;
-                g_logger.mark_pending = false;
-                taskEXIT_CRITICAL();
-                event_locked("MARK", marker, "operator_marker");
+                g_logger.mark_seen = wanted.mark_count;
+                compiler_barrier();
+                event_locked("MARK", wanted.mark_value, "operator_marker");
             }
 
             events_locked();
@@ -1239,9 +1304,9 @@ static void logger_task_fn(void *arg)
                 event_locked("AMS_RESET_REASON", ams_reset, chip_reset_name((chip_reset_t)ams_reset));
             }
 
-            if(g_logger.ring.dropped != g_logger.last_reported_drop)
+            if(raw_ring.dropped != g_logger.last_reported_drop)
             {
-                g_logger.last_reported_drop = g_logger.ring.dropped;
+                g_logger.last_reported_drop = raw_ring.dropped;
                 event_locked("RAW_DROP", g_logger.last_reported_drop,
                              "ISR_ring_overflow");
             }
@@ -1317,8 +1382,8 @@ static void logger_task_fn(void *arg)
             saturating_increment_u32(&g_logger.diag.auto_stop_count);
         }
 
-        g_logger.diag.raw_dropped = g_logger.ring.dropped;
-        g_logger.diag.raw_high_water = g_logger.ring.high_water;
+        g_logger.diag.raw_dropped = raw_ring.dropped;
+        g_logger.diag.raw_high_water = raw_ring.high_water;
         g_logger.diag.ring_used = ring_used();
         osDelay(LOGGER_TASK_PERIOD_MS);
     }
@@ -1329,10 +1394,11 @@ void ecu_data_logger_init(void)
     memset(&g_logger, 0, sizeof(g_logger));
     ecu_event_log_init();
     g_logger.diag.enabled = (ECU_DATA_LOGGER_ENABLE != 0);
-    g_logger.diag.raw_enabled = true;
-    g_logger.capture_raw_enabled = true;
+    memset(&raw_ring, 0, sizeof(raw_ring));
+    memset(&wanted, 0, sizeof(wanted));
+    wanted.raw_enabled = true;
     g_logger.diag.auto_start = (ECU_DATA_LOGGER_AUTOSTART != 0);
-    g_logger.diag.rate_hz = ECU_DATA_LOGGER_DEFAULT_HZ;
+    wanted.rate_hz = ECU_DATA_LOGGER_DEFAULT_HZ;
 }
 
 TaskHandle_t ecu_data_logger_task_start(void *app_data)
@@ -1360,21 +1426,21 @@ void ecu_data_logger_can_rx_isr(uint32_t id,
     {
         ecu_event_log_can_isr(id, data, HAL_GetTick());
     }
-    if(!g_logger.capture_active || !g_logger.capture_raw_enabled ||
+    if(!g_logger.capture_active || !wanted.raw_enabled ||
        (data == NULL))
         return;
 
-    uint16_t head = g_logger.ring.head;
+    uint16_t head = raw_ring.head;
     uint16_t next = (uint16_t)((head + 1u) & LOGGER_RAW_RING_MASK);
-    if(next == g_logger.ring.tail)
+    if(next == g_logger.raw_tail)
     {
-        g_logger.ring.dropped++;
+        raw_ring.dropped++;
         return;
     }
 
-    logger_raw_record_t *r = &g_logger.ring.records[head];
+    logger_raw_record_t *r = &raw_ring.records[head];
     r->timestamp_ms = HAL_GetTick();
-    r->sequence = ++g_logger.ring.sequence;
+    r->sequence = ++raw_ring.sequence;
     r->id = id;
     r->dlc = (dlc <= 8u) ? dlc : 8u;
     r->flags = (is_standard ? (1u << 0u) : 0u) |
@@ -1385,10 +1451,10 @@ void ecu_data_logger_can_rx_isr(uint32_t id,
     memcpy(r->data, data, 8u);
     r->reserved = 0u;
     compiler_barrier();
-    g_logger.ring.head = next;
-    uint32_t used = (uint32_t)((next - g_logger.ring.tail) &
+    raw_ring.head = next;
+    uint32_t used = (uint32_t)((next - g_logger.raw_tail) &
                                LOGGER_RAW_RING_MASK);
-    if(used > g_logger.ring.high_water) g_logger.ring.high_water = used;
+    if(used > raw_ring.high_water) raw_ring.high_water = used;
 }
 
 void ecu_data_logger_get_diag(ecu_data_logger_diag_t *out)
@@ -1396,8 +1462,10 @@ void ecu_data_logger_get_diag(ecu_data_logger_diag_t *out)
     if(out == NULL) return;
     taskENTER_CRITICAL();
     *out = g_logger.diag;
-    out->raw_dropped = g_logger.ring.dropped;
-    out->raw_high_water = g_logger.ring.high_water;
+    out->raw_enabled = wanted.raw_enabled;
+    out->rate_hz = wanted.rate_hz;
+    out->raw_dropped = raw_ring.dropped;
+    out->raw_high_water = raw_ring.high_water;
     out->ring_used = ring_used();
     taskEXIT_CRITICAL();
 }
@@ -1406,23 +1474,10 @@ static bool set_request(logger_request_t request)
 {
     if(!g_logger.diag.enabled) return false;
     taskENTER_CRITICAL();
-    g_logger.request = request;
+    wanted.request = request;
+    wanted.request_count++;
     taskEXIT_CRITICAL();
     return true;
-}
-
-static bool requeue_request_if_none(logger_request_t request)
-{
-    bool queued = false;
-    if(!g_logger.diag.enabled) return false;
-    taskENTER_CRITICAL();
-    if(g_logger.request == LOGGER_REQUEST_NONE)
-    {
-        g_logger.request = request;
-        queued = true;
-    }
-    taskEXIT_CRITICAL();
-    return queued;
 }
 
 bool ecu_data_logger_request_start(void) { return set_request(LOGGER_REQUEST_START); }
@@ -1433,19 +1488,13 @@ bool ecu_data_logger_request_new_session(void) { return set_request(LOGGER_REQUE
 bool ecu_data_logger_set_rate(uint16_t hz)
 {
     if((hz < 1u) || (hz > 100u)) return false;
-    taskENTER_CRITICAL();
-    g_logger.diag.rate_hz = hz;
-    taskEXIT_CRITICAL();
+    wanted.rate_hz = hz;
     return true;
 }
 
 void ecu_data_logger_set_raw(bool enabled)
 {
-    taskENTER_CRITICAL();
-    g_logger.capture_raw_enabled = enabled;
-    g_logger.diag.raw_enabled = enabled;
-    if(!enabled) g_logger.ring.tail = g_logger.ring.head;
-    taskEXIT_CRITICAL();
+    wanted.raw_enabled = enabled;   /* the logger drops what is in the ring */
 }
 
 bool ecu_data_logger_card_ok(uint32_t now_ms)
@@ -1460,7 +1509,7 @@ bool ecu_data_logger_card_ok(uint32_t now_ms)
 void ecu_data_logger_mark(uint32_t marker)
 {
     taskENTER_CRITICAL();
-    g_logger.mark_value = marker;
-    g_logger.mark_pending = true;
+    wanted.mark_value = marker;
+    wanted.mark_count++;
     taskEXIT_CRITICAL();
 }
