@@ -101,6 +101,7 @@ int main(void)
    * DMA and turns the D-cache off first (dfu/ecu_ams_flash.c). */
   SCB_EnableICache();
   SCB_EnableDCache();
+  logger_guard_load();
 
   /* USER CODE END 1 */
 

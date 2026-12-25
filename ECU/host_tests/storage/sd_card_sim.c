@@ -161,7 +161,7 @@ void sd_sim_reset(void)
     multi = reading = selected = app_cmd = ready = false;
 }
 
-HAL_StatusTypeDef HAL_SPI_TransmitReceive(SPI_HandleTypeDef *hspi, uint8_t *tx,
+HAL_StatusTypeDef HAL_SPI_TransmitReceive(SPI_HandleTypeDef *hspi, const uint8_t *tx,
                                           uint8_t *rx, uint16_t size, uint32_t timeout)
 {
     (void)hspi; (void)timeout;
@@ -169,7 +169,7 @@ HAL_StatusTypeDef HAL_SPI_TransmitReceive(SPI_HandleTypeDef *hspi, uint8_t *tx,
     return HAL_OK;
 }
 
-HAL_StatusTypeDef HAL_SPI_Transmit(SPI_HandleTypeDef *hspi, uint8_t *tx,
+HAL_StatusTypeDef HAL_SPI_Transmit(SPI_HandleTypeDef *hspi, const uint8_t *tx,
                                    uint16_t size, uint32_t timeout)
 {
     (void)hspi; (void)timeout;
@@ -184,5 +184,7 @@ void HAL_GPIO_WritePin(GPIO_TypeDef *port, uint16_t pin, GPIO_PinState on)
     if(!selected) cmd_n = 0u;
 }
 
+#ifndef SD_SIM_REAL_CLOCK
 void HAL_Delay(uint32_t ms) { sd_sim_ms += ms; }
 uint32_t HAL_GetTick(void) { return sd_sim_ms; }
+#endif

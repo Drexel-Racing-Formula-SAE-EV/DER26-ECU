@@ -263,5 +263,34 @@ void log_feed_step(const app_data_t *app, uint32_t now)
     ecu_reg_check_poll(now, register_changed);
 }
 
+#if ECU_LOGGER_CONTAINED
+/* Two copies: the logger reads the last one while the next is made. */
+static log_feed_t published[2];
+static volatile uint32_t published_count;
+static volatile uint32_t fattime;
+
+void log_feed_publish(const app_data_t *app)
+{
+    static uint32_t passes;
+    if((passes++ % 50u) == 0u) fattime = read_fattime();
+    capture(app, &published[(published_count + 1u) & 1u]);
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    published_count++;
+}
+
+void log_feed_read(const app_data_t *app, log_feed_t *out)
+{
+    uint32_t count;
+    (void)app;
+    do
+    {
+        count = published_count;
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+        *out = published[count & 1u];
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    } while((published_count - count) > 1u);
+}
+uint32_t log_feed_fattime(void) { return fattime; }
+#else
 void log_feed_read(const app_data_t *app, log_feed_t *out) { capture(app, out); }
-uint32_t log_feed_fattime(void) { return get_fattime(); }
+#endif

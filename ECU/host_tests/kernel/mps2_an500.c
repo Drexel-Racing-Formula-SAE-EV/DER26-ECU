@@ -18,7 +18,7 @@ kernel_test_clock_t *kernel_test_clock(void)
     clock.CYCCNT = ~TIMER[1];
     return &clock;
 }
-uint32_t HAL_GetTick(void) { return xTaskGetTickCountFromISR(); }
+__attribute__((weak)) uint32_t HAL_GetTick(void) { return xTaskGetTickCountFromISR(); }
 
 static int semihost(int operation, const void *argument)
 {
@@ -82,6 +82,9 @@ void vApplicationIdleHook(void) {}
 void vApplicationTickHook(void) {}
 
 __attribute__((weak)) void fault_handler(void) { kernel_test_fail("fault", 0, "HardFault, MemManage, BusFault or UsageFault"); }
+__attribute__((weak, alias("fault_handler"))) void MemManage_Handler(void);
+__attribute__((weak, alias("fault_handler"))) void BusFault_Handler(void);
+__attribute__((weak, alias("fault_handler"))) void UsageFault_Handler(void);
 void SVC_Handler(void);
 void PendSV_Handler(void);
 void SysTick_Handler(void);
@@ -107,7 +110,7 @@ void Reset_Handler(void)
 #define HIGH_IRQ 31
 __attribute__((section(".isr_vector"), used)) void (*const vectors[16 + 32])(void) = {
     [0] = (void (*)(void))&_estack, [1] = Reset_Handler,
-    [3] = fault_handler, [4] = fault_handler, [5] = fault_handler, [6] = fault_handler,
+    [3] = fault_handler, [4] = MemManage_Handler, [5] = BusFault_Handler, [6] = UsageFault_Handler,
     [11] = SVC_Handler, [14] = PendSV_Handler, [15] = SysTick_Handler,
     [16 + LOW_IRQ] = test_irq_low, [16 + HIGH_IRQ] = test_irq_high,
 };

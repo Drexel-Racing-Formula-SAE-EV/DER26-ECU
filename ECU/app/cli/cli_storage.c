@@ -16,6 +16,7 @@
 #include "drivers/storage/sdcard_service.h"
 #include "app/logging/ecu_data_logger.h"
 #include "app/logging/ecu_sd_command.h"
+#include "app/logging/logger_guard.h"
 
 int sdcard(int argc, char *argv[])
 {
@@ -96,6 +97,20 @@ int log_cmd(int argc, char *argv[])
             ecu_data_logger_mark(marker);
         }
     }
+#if ECU_LOGGER_CONTAINED
+    else if(!strcmp(sub, "crash"))
+    {
+        static const char *const how[LOGGER_CRASHES] = {"write", "fwok", "mtren", "stack", "suspend", "delete", "hang"};
+        uint32_t n = 0u;
+        while((argc == 3) && (n < (uint32_t)LOGGER_CRASHES) && strcmp(argv[2], how[n])) n++;
+        if((argc != 3) || (n >= (uint32_t)LOGGER_CRASHES) || (data->rtd_mode == RTD_ENABLED) ||
+           !ecu_data_logger_crash((logger_crash_t)n))
+        {
+            cli_printline(cli, "usage: log crash write|fwok|mtren|stack|suspend|delete|hang, not while ready to drive");
+            return 1;
+        }
+    }
+#endif
     else if(strcmp(sub, "status"))
     {
         ok = false;
@@ -129,5 +144,13 @@ int log_cmd(int argc, char *argv[])
              (unsigned long)d.last_write_tick,
              (unsigned long)d.last_good_tick);
     cli_printline(cli, outline);
+    logger_guard_fault_t crash;
+    if(logger_guard_fault(&crash))
+    {
+        snprintf(outline, CLI_LINESZ, "LOG crashes:%lu%s pc:0x%08lX address:0x%08lX cfsr:0x%08lX",
+                 (unsigned long)crash.faults, logger_guard_off() ? " (stays off)" : "",
+                 (unsigned long)crash.pc, (unsigned long)crash.address, (unsigned long)crash.cfsr);
+        cli_printline(cli, outline);
+    }
     return 0;
 }

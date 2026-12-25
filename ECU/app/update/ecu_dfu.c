@@ -19,6 +19,12 @@ static void confirm_image(void)
     }
     /* One word, once per update (about 16 us of flash stall). */
     __disable_irq();
+#if ECU_LOGGER_CONTAINED
+    const uint32_t regions = MPU->CTRL;     /* the flash is read-only in them */
+    MPU->CTRL = 0u;
+    __DSB();
+    __ISB();
+#endif
     FLASH->KEYR = 0x45670123u;
     FLASH->KEYR = 0xCDEF89ABu;
     FLASH->SR = FLASH_SR_EOP | FLASH_SR_OPERR | FLASH_SR_WRPERR | FLASH_SR_PGAERR |
@@ -29,6 +35,11 @@ static void confirm_image(void)
     while((FLASH->SR & FLASH_SR_BSY) != 0u) { }
     FLASH->CR = FLASH_CR_LOCK;
     SCB_InvalidateDCache_by_Addr((uint32_t *)(DFU_APP_SLOT + DFU_CONFIRM_OFFSET), 32);
+#if ECU_LOGGER_CONTAINED
+    MPU->CTRL = regions;
+    __DSB();
+    __ISB();
+#endif
     __enable_irq();
 }
 #endif

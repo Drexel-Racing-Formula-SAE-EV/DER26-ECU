@@ -20,10 +20,14 @@
 #include "app/logging/ecu_event_log.h"
 #include "app/logging/ecu_sd_command.h"
 #include "app/logging/log_feed.h"
+#include "app/logging/logger_guard.h"
 #include "app/logging/crash_dump.h"
 #include "drivers/task_wait.h"
 #include "drivers/timeline.h"
 #include "task.h"
+#if ECU_LOGGER_CONTAINED
+#include "semphr.h"
+#endif
 #include "app/logging/ecu_reg_table.h"
 #include "app/update/ecu_dfu.h"
 #include "drivers/storage/sdcard_service.h"
@@ -95,6 +99,10 @@ static struct
     volatile logger_sd_t sd_command;
     volatile uint32_t sd_number;
     volatile uint32_t sd_count;
+#if ECU_LOGGER_CONTAINED
+    volatile logger_crash_t crash;
+    volatile uint32_t crash_count;
+#endif
 } wanted;
 
 /* Written by the logger only. */
@@ -153,10 +161,16 @@ typedef struct
 #endif
 } logger_state_t;
 
-static logger_state_t g_logger;
+static logger_state_t g_logger LOGGER_OWN;
+#if ECU_LOGGER_CONTAINED
+static LOGGER_OWN uint32_t crash_seen;
+#endif
+#if !ECU_LOGGER_CONTAINED
 static StaticTask_t logger_task_tcb;
 static StackType_t logger_task_stack[ECU_STACK_LOGGER_WORDS];
+#endif
 static TaskHandle_t logger_task_handle;
+static const app_data_t *logger_app;
 
 static void flush_raw_locked(void);
 static bool set_request(logger_request_t request);
@@ -878,7 +892,11 @@ FRESULT ecu_data_logger_sd(logger_sd_t command, uint32_t number, uint32_t *passe
     wanted.sd_number = number;
     const uint32_t count = ++wanted.sd_count;
     taskEXIT_CRITICAL();
-    while(g_logger.sd_seen != count) osDelay(10u);
+    while(g_logger.sd_seen != count)
+    {
+        if(logger_guard_off()) return FR_NOT_ENABLED;
+        osDelay(10u);
+    }
     compiler_barrier();
     if(passed != NULL) *passed = g_logger.sd_passed;
     if(diag != NULL) *diag = g_logger.sd_diag;
@@ -963,12 +981,16 @@ static void logger_task_fn(void *arg)
     /* The wait between tries does not apply to the first one. */
     g_logger.last_retry_tick = boot - LOGGER_RETRY_PERIOD_MS;
 
+#if !ECU_LOGGER_CONTAINED
     TickType_t counted = xTaskGetTickCount();
+#endif
     for(;;)
     {
+#if !ECU_LOGGER_CONTAINED   /* else the "Log feed" task does it */
         task_wait_count(&counted, pdMS_TO_TICKS(LOGGER_LATE_MS));
+        log_feed_step(app, HAL_GetTick());
+#endif
         uint32_t now = HAL_GetTick();
-        log_feed_step(app, now);
         handle_request(app);
         handle_sd_command();
 
@@ -1117,7 +1139,11 @@ static void logger_task_fn(void *arg)
         g_logger.diag.raw_dropped = raw_ring.dropped;
         g_logger.diag.raw_high_water = raw_ring.high_water;
         g_logger.diag.ring_used = ring_used();
+#if ECU_LOGGER_CONTAINED    /* cmsis_os2.c does not know a task without privileges */
+        vTaskDelay(pdMS_TO_TICKS(LOGGER_TASK_PERIOD_MS));
+#else
         osDelay(LOGGER_TASK_PERIOD_MS);
+#endif
     }
 }
 
@@ -1133,6 +1159,67 @@ static void start_clean(void)
     g_logger.sd_seen = wanted.sd_count;
     g_logger.timelines_saved = log_feed_timelines_released();
 }
+
+#if ECU_LOGGER_CONTAINED
+bool ecu_data_logger_crash(logger_crash_t how)
+{
+    if((logger_task_handle == NULL) || logger_guard_off()) return false;
+    wanted.crash = how;
+    compiler_barrier();
+    wanted.crash_count++;
+    return true;
+}
+
+static __attribute__((noinline)) uint32_t eat_stack(uint32_t depth)
+{
+    volatile uint32_t block[64];
+    block[0] = depth;
+    if(depth == UINT32_MAX) return 0u;
+    return eat_stack(depth + 1u) + block[0];
+}
+
+/* In the middle of a block for the card, user_diskio_spi.c. The outputs are only ever
+ * written to 0, should the protection not work. */
+void USER_SPI_bench_crash(void)
+{
+    if((crash_seen == wanted.crash_count) || ((__get_CONTROL() & 1u) == 0u)) return;
+    crash_seen = wanted.crash_count;
+    switch(wanted.crash)
+    {
+    case LOGGER_CRASH_WRITE:       wanted.mark_value = 0u; break;
+    case LOGGER_CRASH_FIRMWARE_OK: Firmware_Ok_GPIO_Port->BSRR = (uint32_t)Firmware_Ok_Pin << 16u; break;
+    case LOGGER_CRASH_MTR_EN:      MTR_EN_GPIO_Port->BSRR = (uint32_t)MTR_EN_Pin << 16u; break;
+    case LOGGER_CRASH_STACK:       (void)eat_stack(0u); break;
+    case LOGGER_CRASH_SUSPEND:
+        /* Refused, and no crash: the pedal task runs on. */
+        vTaskSuspend(logger_app->apps_task);
+        (void)xSemaphoreTake((SemaphoreHandle_t)logger_app->board.stm32f767.adc3_mutex, 0u);
+        break;
+    case LOGGER_CRASH_DELETE:      vTaskDelete(logger_app->apps_task); break;
+    case LOGGER_CRASH_HANG:        for(;;) {}
+    default: break;
+    }
+}
+
+/* After a crash of the logger, in the "Log feed" task: its memory is as after a reset. */
+static void restarted(void)
+{
+    extern SPI_HandleTypeDef SD_SPI_HANDLE;
+    static const uint8_t idle[8] = {0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu};
+    CLEAR_BIT(SPI6->CR1, SPI_CR1_SPE);
+    HAL_GPIO_WritePin(SPI6_NSS_GPIO_Port, SPI6_NSS_Pin, GPIO_PIN_SET);
+    MX_SPI6_Init();
+    /* The card may still wait for the rest of a block. It gets one with a wrong CRC, which
+     * it refuses, and then listens to commands again. */
+    HAL_GPIO_WritePin(SPI6_NSS_GPIO_Port, SPI6_NSS_Pin, GPIO_PIN_RESET);
+    for(uint32_t i = 0u; i < 66u; i++) (void)HAL_SPI_Transmit(&SD_SPI_HANDLE, idle, sizeof(idle), 5u);
+    HAL_GPIO_WritePin(SPI6_NSS_GPIO_Port, SPI6_NSS_Pin, GPIO_PIN_SET);
+    sdcard_service_init();
+    start_clean();
+    ecu_event_log_taken_up();
+    crash_seen = wanted.crash_count;
+}
+#endif
 
 void ecu_data_logger_init(void)
 {
@@ -1150,9 +1237,14 @@ TaskHandle_t ecu_data_logger_task_start(void *app_data)
     if((app_data == NULL) || !g_logger.diag.enabled) return NULL;
     if(logger_task_handle == NULL)
     {
+        logger_app = app_data;
+#if ECU_LOGGER_CONTAINED
+        logger_task_handle = logger_guard_start(logger_task_fn, restarted, app_data);
+#else
         logger_task_handle = xTaskCreateStatic(logger_task_fn, "SD logger",
             ECU_STACK_LOGGER_WORDS, app_data, LOGGER_PRIO,
             logger_task_stack, &logger_task_tcb);
+#endif
     }
     return logger_task_handle;
 }

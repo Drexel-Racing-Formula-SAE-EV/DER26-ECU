@@ -143,6 +143,7 @@ CFLAGS=(
   "-DECU_DRIVE_60S=${ECU_DRIVE_60S}"
   "-DECU_TEST_RELAXED=${ECU_TEST_RELAXED:-0}"
   "-DECU_CRASH_DUMP=${ECU_CRASH_DUMP:-0}" # bench only: memory at a crash to the SD card
+  "-DECU_LOGGER_CONTAINED=${ECU_LOGGER_CONTAINED:-0}" # bench only: app/logging/logger_guard.h
   "-DECU_BENCH_INTERRUPTS_OFF=${ECU_BENCH_INTERRUPTS_OFF:-0}" # bench only: longest critical section
   "-DECU_AMS_SEGMENT_COUNT=${ECU_AMS_SEGMENT_COUNT}"
   "-DECU_BSPD_INTERFACE_3V3_VALIDATED=${ECU_BSPD_INTERFACE_3V3_VALIDATED}"
@@ -225,6 +226,16 @@ FREERTOS_SOURCES=(
   "$FW_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM7/r0p1/port.c"
 )
 
+if [[ "${ECU_LOGGER_CONTAINED:-0}" == 1 ]]; then
+  # The kernel port with memory protection instead of the normal one.
+  P="$FW_DIR/board/Middlewares/Third_Party/FreeRTOS/Source/portable"
+  FREERTOS_SOURCES=("${FREERTOS_SOURCES[@]/%GCC\/ARM_CM7\/r0p1\/port.c/GCC/ARM_CM4_MPU/port.c}"
+    "$P/GCC/ARM_CM4_MPU/mpu_wrappers_v2_asm.c" "$P/Common/mpu_wrappers_v2.c")
+  INCLUDES=("${INCLUDES[@]/ARM_CM7\/r0p1/ARM_CM4_MPU}")
+  python3 "$ROOT_DIR/ci/stm32/logger_contained_ld.py" "$linker_script" "$BUILD_DIR/logger_contained.ld"
+  linker_script="$BUILD_DIR/logger_contained.ld"
+fi
+
 FREERTOS_CONFIG="$FW_DIR/board/Core/Inc/FreeRTOSConfig.h"
 if grep -Eq '^[[:space:]]*#define[[:space:]]+configSUPPORT_DYNAMIC_ALLOCATION[[:space:]]+1([[:space:]]|$)' \
     "$FREERTOS_CONFIG"; then
@@ -254,7 +265,9 @@ for src in "${SOURCES[@]}"; do
   rel="${src#$FW_DIR/}"
   obj="$BUILD_DIR/${rel//\//_}.o"
   quiet=(); [[ "$src" != */CmBacktrace/* && "$src" != */CrashCatcher/* ]] || quiet=(-w) # unchanged library file
-  arm-none-eabi-gcc "${CFLAGS[@]}" "${quiet[@]}" "${INCLUDES[@]}" -c "$src" -o "$obj"
+  # What runs as the contained logger calls the kernel through its wrappers.
+  own=(); [[ "$src" != */app/logging/ecu_data_logger.c && "$src" != */drivers/storage/sdcard_service.c ]] || own=(-DLOGGER_KERNEL_CALLS)
+  arm-none-eabi-gcc "${CFLAGS[@]}" "${quiet[@]}" "${own[@]}" "${INCLUDES[@]}" -c "$src" -o "$obj"
   OBJECTS+=("$obj")
 done
 

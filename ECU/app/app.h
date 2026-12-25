@@ -19,6 +19,7 @@
 #include "main.h"
 #include "app/board.h"
 #include "app/logging/ecu_crash.h"
+#include "app/logging/logger_guard.h"
 #include "config/ecu_config.h"
 #include "drivers/lock_wait.h"
 #include "drivers/storage/rtc.h"

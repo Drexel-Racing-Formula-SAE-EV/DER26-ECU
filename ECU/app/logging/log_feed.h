@@ -125,8 +125,10 @@ void log_feed_read(const app_data_t *app, log_feed_t *out);
 bool log_feed_register(uint32_t *seen, log_register_t *out);
 /* Timelines given back so far, see ecu_data_logger_timelines_saved(). */
 uint32_t log_feed_timelines_released(void);
-uint32_t log_feed_fattime(void);
 
 /* Once per pass of the logger, before it. */
 void log_feed_step(const app_data_t *app, uint32_t now_ms);
+
+/* ECU_LOGGER_CONTAINED only: the "Log feed" task, and the time for a file of the card. */
+void log_feed_publish(const app_data_t *app);
 #endif

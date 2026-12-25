@@ -39,7 +39,7 @@ TaskHandle_t dashboard_task_start(app_data_t *data)
     if(dashboard_task_handle == NULL)
     {
         dashboard_task_handle = xTaskCreateStatic(dashboard_task_fn,
-            "Dashboard task", ECU_STACK_DASH_WORDS, (void *)data, DASH_PRIO,
+            "Dashboard task", ECU_STACK_DASH_WORDS, (void *)data, DASH_PRIO | portPRIVILEGE_BIT,
             dashboard_task_stack, &dashboard_task_tcb);
     }
     return dashboard_task_handle;

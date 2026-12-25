@@ -31,7 +31,7 @@ TaskHandle_t cool_task_start(app_data_t *data)
     if(cool_task_handle == NULL)
     {
         cool_task_handle = xTaskCreateStatic(cool_task_fn,
-            "COOL task", ECU_STACK_COOL_WORDS, (void *)data, COOL_PRIO,
+            "COOL task", ECU_STACK_COOL_WORDS, (void *)data, COOL_PRIO | portPRIVILEGE_BIT,
             cool_task_stack, &cool_task_tcb);
     }
     return cool_task_handle;

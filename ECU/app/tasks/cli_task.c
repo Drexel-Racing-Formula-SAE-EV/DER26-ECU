@@ -80,7 +80,7 @@ TaskHandle_t cli_task_start(app_data_t *app_data)
     if(cli_task_handle == NULL)
     {
         cli_task_handle = xTaskCreateStatic(cli_task_fn,
-            "CLI task", ECU_STACK_CLI_WORDS, (void *)app_data, CLI_PRIO,
+            "CLI task", ECU_STACK_CLI_WORDS, (void *)app_data, CLI_PRIO | portPRIVILEGE_BIT,
             cli_task_stack, &cli_task_tcb);
     }
     return cli_task_handle;

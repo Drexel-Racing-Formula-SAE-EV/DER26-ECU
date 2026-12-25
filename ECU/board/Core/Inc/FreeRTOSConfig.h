@@ -117,7 +117,9 @@ to exclude the API function. */
 
 /* Needed by the kernel and the CMSIS wrapper since version 11. */
 #define CMSIS_device_header "stm32f7xx.h"
-#define configKERNEL_PROVIDED_STATIC_MEMORY      1  /* idle and timer task */
+#if !defined(ECU_LOGGER_CONTAINED) || !ECU_LOGGER_CONTAINED
+#define configKERNEL_PROVIDED_STATIC_MEMORY      1  /* idle and timer task; else in logger_guard.c */
+#endif
 #define configUSE_OS2_THREAD_ENUMERATE           0  /* it wants a heap */
 
 /*
@@ -181,8 +183,37 @@ standard names. */
 #define configINCLUDE_FREERTOS_TASK_C_ADDITIONS_H 1 /* the scheduler's lists for a crash dump */
 #endif
 extern void task_time_switch_out(const void *task, volatile uint32_t *top);
+#if defined(ECU_LOGGER_CONTAINED) && ECU_LOGGER_CONTAINED
+/* This kernel port leaves out the stack check (configCHECK_FOR_STACK_OVERFLOW) of all tasks.
+ * The same check here, but for the logger: its stack ends at a protected region. */
+#define traceTASK_SWITCHED_OUT() do { \
+    if(((pxCurrentTCB->xMPUSettings.ulTaskFlags & portTASK_IS_PRIVILEGED_FLAG) != 0u) && \
+       ((pxCurrentTCB->pxStack[0] != 0xA5A5A5A5u) || (pxCurrentTCB->pxStack[1] != 0xA5A5A5A5u) || \
+        (pxCurrentTCB->pxStack[2] != 0xA5A5A5A5u) || (pxCurrentTCB->pxStack[3] != 0xA5A5A5A5u))) \
+        vApplicationStackOverflowHook((TaskHandle_t)pxCurrentTCB, pxCurrentTCB->pcTaskName); \
+    task_time_switch_out((const void *)pxCurrentTCB, pxCurrentTCB->pxTopOfStack); } while(0)
+#else
 #define traceTASK_SWITCHED_OUT() \
     task_time_switch_out((const void *)pxCurrentTCB, pxCurrentTCB->pxTopOfStack)
+#endif
+#if defined(ECU_LOGGER_CONTAINED) && ECU_LOGGER_CONTAINED
+/* The kernel port with memory protection, app/logging/logger_guard.h. Only the files that
+ * run as the logger (LOGGER_KERNEL_CALLS, set by the build script) call the kernel through
+ * its wrappers. All others call it directly, as in the normal build. */
+#define configTOTAL_MPU_REGIONS                       8
+#define configUSE_MPU_WRAPPERS_V1                     0
+#define configENABLE_ACCESS_CONTROL_LIST              1
+#define configPROTECTED_KERNEL_OBJECT_POOL_SIZE       8   /* 1 used: the logger itself */
+#define configSYSTEM_CALL_STACK_SIZE                  128
+#define configENFORCE_SYSTEM_CALLS_FROM_KERNEL_ONLY   1
+#define configALLOW_UNPRIVILEGED_CRITICAL_SECTIONS    0
+/* RAM and flash cached as without the regions; the kernel's default switches it off. */
+#define configTEX_S_C_B_SRAM                          0x0BUL
+#define configTEX_S_C_B_FLASH                         0x02UL
+#ifndef LOGGER_KERNEL_CALLS
+#define MPU_WRAPPERS_INCLUDED_FROM_API_FILE
+#endif
+#endif
 /* drivers/timeline.h; the numbers are timeline_what_t. */
 extern uint32_t timeline_task(const char *name);
 extern void timeline_add(uint32_t what, uint32_t who, uint32_t more);

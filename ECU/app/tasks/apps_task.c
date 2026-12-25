@@ -65,7 +65,7 @@ TaskHandle_t apps_task_start(app_data_t *data)
     if(apps_task_handle == NULL)
     {
         apps_task_handle = xTaskCreateStatic(apps_task_fn,
-            "APPS task", ECU_STACK_APPS_WORDS, (void *)data, APPS_PRIO,
+            "APPS task", ECU_STACK_APPS_WORDS, (void *)data, APPS_PRIO | portPRIVILEGE_BIT,
             apps_task_stack, &apps_task_tcb);
     }
     return apps_task_handle;

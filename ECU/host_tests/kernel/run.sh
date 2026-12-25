@@ -35,4 +35,44 @@ build rtos_log "$here/rtos_log_kernel_test.c" "${kernel[@]}" "$K/portable/GCC/AR
   "$root"/drivers/{timeline,task_wait,lock_wait,late_timer,interrupts_off,fpu_flags}.c \
   -Wl,--wrap=vPortEnterCritical -Wl,--wrap=vPortExitCritical
 run rtos_log
+# ECU: the SD logger without privileges and its crashes, on the kernel port with memory
+# protection (ECU_LOGGER_CONTAINED=1).
+if [[ -f "$here/logger_guard_kernel_test.c" ]]; then
+  F="$root/board/Middlewares/Third_Party/FatFs/src"; P="$K/portable"
+  guarded() { # name, more flags: builds and runs one program with the contained logger
+    local name="$1" dir="$out/$1.obj" src objs=(); shift; rm -rf "$dir"; mkdir -p "$dir"
+    for src in "$here"/{mps2_an500,logger_guard_kernel_test}.c "$here/../storage/sd_card_sim.c" "${kernel[@]}" \
+      "$P"/GCC/ARM_CM4_MPU/{port,mpu_wrappers_v2_asm}.c "$P/Common/mpu_wrappers_v2.c" "$F"/{ff,diskio,ff_gen_drv,option/syscall}.c \
+      "$root"/board/FATFS/Target/{user_diskio,user_diskio_spi}.c "$root"/drivers/storage/sdcard_service.c \
+      "$root"/app/logging/{logger_guard,ecu_data_logger,ecu_event_log,ecu_rtos_log,log_feed}.c \
+      "$root"/logic/faults/{crash_log,reg_check,run_stats}.c "$root"/drivers/ams_link/{ams,ams_power_consumer}.c \
+      "$root"/drivers/{timeline,task_wait,lock_wait,fpu_flags,task_time,interrupts_off,chip_supply,late_timer}.c; do
+      local more=(); [[ "$src" != *ecu_data_logger.c && "$src" != *sdcard_service.c ]] || more=(-DLOGGER_KERNEL_CALLS)
+      objs+=("$dir/$(basename "$src").o")
+      arm-none-eabi-gcc "${flags[@]}" -w -O2 -UECU_BENCH_INTERRUPTS_OFF -DCHIP_SUPPLY_HOST_TEST -DECU_LOGGER_CONTAINED=1 -DKERNEL_TEST_BOARD_MAIN \
+        -DLOGGER_GUARD_SPI_BASE=0x60000000u -DLOGGER_GUARD_SPI_BYTES=0x1000000u -DLOGGER_GUARD_CS_BASE=0x20100000u \
+        -DSD_SIM_BLOCKS=24576u -DSD_SIM_REAL_CLOCK -I"$here/.." -I"$root/board/FATFS/App" -I"$root/board/FATFS/Target" -I"$F" \
+        "${more[@]}" "$@" -c "$src" -o "${objs[-1]}"
+    done
+    arm-none-eabi-gcc "${flags[@]}" "${objs[@]}" -T "$here/mps2_an500_mpu.ld" -nostartfiles -specs=nano.specs -u _printf_float \
+      -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,--wrap=HAL_SPI_Transmit -Wl,--wrap=vTaskDelay \
+      -Wl,--wrap=xTaskIncrementTick -Wl,--wrap=SysTick_Handler -lm -o "$out/$name.elf"
+    run "$name"
+  }
+  # What the port with memory protection costs, against the normal one.
+  switch_time() { # name, linker script, more flags and sources
+    local name="$1" ld="$2"; shift 2
+    arm-none-eabi-gcc "${flags[@]}" "$@" -UECU_BENCH_INTERRUPTS_OFF -O2 "$here"/{mps2_an500,switch_time_kernel_test}.c "${kernel[@]}" \
+      "$root"/drivers/{timeline,fpu_flags,task_time}.c -T "$here/$ld" -nostartfiles -specs=nano.specs \
+      -Wl,--gc-sections -Wl,--no-warn-rwx-segments -o "$out/$name.elf"
+    echo "$name"; run "$name"
+  }
+  switch_time normal_kernel_port mps2_an500.ld "$P/GCC/ARM_CM7/r0p1/port.c"
+  flags=("${flags[@]/ARM_CM7\/r0p1/ARM_CM4_MPU}")
+  switch_time kernel_port_with_memory_protection mps2_an500_mpu.ld -DECU_LOGGER_CONTAINED=1 -w \
+    "$P"/GCC/ARM_CM4_MPU/{port,mpu_wrappers_v2_asm}.c "$P/Common/mpu_wrappers_v2.c"
+  guarded logger_guard_1 -DLOGGER_TEST_PART=1
+  guarded logger_guard_2 -DLOGGER_TEST_PART=2
+  guarded logger_guard_many -DLOGGER_GUARD_RESTARTS=20u
+fi
 echo "PASS real FreeRTOS kernel on an emulated Cortex-M7"
