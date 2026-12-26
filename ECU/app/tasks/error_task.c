@@ -175,14 +175,19 @@ void error_task_fn(void *arg)
                                                      ECU_DISCRETE_ASSERT_SAMPLES,
                                                      ECU_DISCRETE_CLEAR_SAMPLES);
 
+        /* The CAN interrupt stores frames. Read the time, age and voltage
+         * together so a frame arriving in between cannot make the age wrap. */
+        taskENTER_CRITICAL();
+        const uint32_t hv_age_ms = cm200_frame_age_ms(&data->board.cm200, CM200_FRAME_VOLTAGE,
+                                                      HAL_GetTick());
+        const int16_t hv_bus_0p1v = data->board.cm200.dc_bus_voltage_0p1v;
+        taskEXIT_CRITICAL();
         data->hv_bms_warning = ecu_hv_bms_warning(&hv_bms_filter, data->bms_fail,
-            data->board.cm200.dc_bus_voltage_0p1v,
-            cm200_frame_age_ms(&data->board.cm200, CM200_FRAME_VOLTAGE, comms_now_ms),
-            entry);
+            hv_bus_0p1v, hv_age_ms, entry);
 
 		/* No recent bus voltage is not proof that HV is off. */
 		if(!data->tsal &&
-		   (cm200_frame_age_ms(&data->board.cm200, CM200_FRAME_VOLTAGE, comms_now_ms) <= ECU_HV_MAX_AGE_MS) &&
+		   (hv_age_ms <= ECU_HV_MAX_AGE_MS) &&
 		   !data->imd_fail && !data->bms_fail && !data->bspd_fail) set_ssa(100);
 		else set_ssa(0);
 

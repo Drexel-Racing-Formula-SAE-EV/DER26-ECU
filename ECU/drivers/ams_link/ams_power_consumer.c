@@ -553,6 +553,20 @@ bool der26_power_consumer_ingest(der26_power_consumer_t *consumer,
     const uint8_t counter = payload[0] & 0x0Fu;
     const uint8_t slot = frame_slot(can_id);
     const uint8_t slot_mask = (uint8_t)(1u << slot);
+    /* The same message again, also just after its bundle completed: count it and
+     * change nothing, so an old limit looks no fresher. The age bound keeps a
+     * counter that has wrapped round from passing as a repeat. */
+    const bool held = (consumer->stage_active != 0u) ?
+        ((consumer->stage_mask & slot_mask) != 0u) :
+        ((consumer->complete_seen != 0u) &&
+         (consumer->last_complete_counter == counter));
+    if(held && (counter == consumer->stage_counter) &&
+       (memcmp(consumer->payload[slot], payload, 8u) == 0) &&
+       ((uint32_t)(now_ms - consumer->stage_started_ms) <= DER26_POWER_MAX_AGE_MS))
+    {
+        consumer->duplicate_count++;
+        return true;
+    }
     if((consumer->stage_active == 0u) ||
        (counter != consumer->stage_counter))
     {

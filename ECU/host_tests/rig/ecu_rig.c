@@ -39,7 +39,8 @@ static uint32_t rig_late(void);
 static void block(uint32_t t, QueueHandle_t q) { if(chance(rig_jitter())) t += 1u + (uint32_t)rand() % rig_late(); tk[cur].wake = t; tk[cur].q = q; swapcontext(&tk[cur].c, &sched); }
 uint32_t osKernelGetTickCount(void) { return T; }
 #define HAL_AHEAD 700u   /* on the board the HAL tick starts before the kernel */
-uint32_t HAL_GetTick(void) { return T + HAL_AHEAD; }
+static uint32_t hal_skew;   /* milliseconds that passed inside a task */
+uint32_t HAL_GetTick(void) { return T + HAL_AHEAD + hal_skew; }
 osStatus_t osDelayUntil(uint32_t t) { if((int32_t)(t - T) > 0) block(t, NULL); return osOK; }
 /* As FreeRTOS 11.3.1. */
 TickType_t xTaskPeriodicDelay(TickType_t *last, TickType_t period)
@@ -69,16 +70,20 @@ static void run_tasks(void)
 
 /* ------------------------------------------------------------ the faults */
 static struct { double ecu_tx_loss, ams_loss, cm_loss; bool ecu_tx_dead, ams_dead, cm_dead, bus_dead;
-  bool bms_fail, bms_real, imd_fail, bspd_fail, mtr_fault, tsal_off, mtr_nok; int apps1, apps2, bse1; bool ams_vinvalid, ams_iinvalid, ams_warn, cm_reset, cm_odd, cm_fault, cm_trip; double amps_add; bool ams_stuck, cm_dup, tx_mute, ams_zero; } F;
+  bool bms_fail, bms_real, imd_fail, bspd_fail, mtr_fault, tsal_off, mtr_nok; int apps1, apps2, bse1; bool ams_vinvalid, ams_iinvalid, ams_warn, cm_reset, cm_odd, cm_fault, cm_trip; double amps_add; bool ams_stuck, cm_dup, tx_mute, ams_zero; uint32_t ams_rep; } F;
+static bool rep_done; static unsigned late_frames; static void rx(uint32_t id, const uint8_t d[8]);
 static uint32_t can_free_at;   /* the bus is stuck until then */
 static double throttle_pct, brake_pct; static bool rtd_button;
 /* How this run differs from a normal drive (set before boot). */
-static struct { double rest; uint32_t zero_until, ams_delay; bool drift, blip_arming, lossy_arming, free_wheels, pedal_down, rearm; double jitter; double noise; uint32_t late_max; bool explore; bool pin_arming; uint32_t pin_ms; } G;
+static struct { double rest; uint32_t zero_until, ams_delay; bool drift, blip_arming, lossy_arming, free_wheels, pedal_down, rearm; double jitter; double noise; uint32_t late_max; bool explore; bool pin_arming; uint32_t pin_ms; bool late_frame; } G;
 
 /* --------------------------------------------------------- pins and ADCs */
 static bool fw_ok, mtr_en, cas_on, air_closed;
 GPIO_PinState HAL_GPIO_ReadPin(GPIO_TypeDef *p, uint16_t pin)
 {
+  if(G.late_frame && pin == BSPD_OK_Pin && p == BSPD_OK_GPIO_Port && T > 2000u && T < 8900u && T % 100u < 20u)
+  { const uint8_t zero[8] = {0}; hal_skew++; rx(CM200_VOLTAGE_CAN_ID, zero); late_frames++; }
+
 #define IS(x) (p == x##_GPIO_Port && pin == x##_Pin)
   if(IS(MTR_Fault)) return F.mtr_fault == (bool)ECU_MTR_FAULT_ACTIVE_HIGH;
   if(IS(IMD_Fail)) return F.imd_fail == (bool)ECU_IMD_FAIL_ACTIVE_HIGH;
@@ -95,7 +100,11 @@ void set_buzzer(bool s) { (void)s; }
 void set_cascadia_enable(bool s) { app.cascadia_en = s; mtr_en = s; }
 void set_cascadia_on(bool s) { app.cascadia_on = s; cas_on = s; }
 void set_brakelight(bool s) { app.brakelight = s; }
-void set_ssa(int d) { (void)d; }
+static void rule(const char *n, bool broken);
+void set_ssa(int d)   /* the HV-safe light */
+{ static bool lit; if(!G.late_frame || T >= 9000u) return; if(d > 0) lit = true;
+  if(late_frames && !app.tsal && !app.bms_fail && !app.imd_fail && !app.bspd_fail) rule("HV-safe light off after a message arrived mid-cycle", d == 0);
+  if(T >= 8900u) rule("HV-safe light never came on", !lit); }
 void ecu_force_safe_outputs(void) { }
 void ecu_watchdog_init(void) { }
 void ecu_watchdog_refresh(void) { }
@@ -220,7 +229,7 @@ static void ams_step(void)
   static uint8_t seq, fseq, ctr; uint8_t d[8]; const uint32_t up = T < G.ams_delay ? 0u : T - (ams_boot > G.ams_delay ? ams_boot : G.ams_delay); ams_bms_ok = up > 2000u && !F.bms_real;
   const bool q = F.ams_dead || F.bus_dead || up < 300u;
 static uint8_t last[2048][8];                        /* stuck AMS: repeats its last frames */
-#define ASEND(id) do { if(F.ams_stuck) memcpy(d, last[id], 8); else memcpy(last[id], d, 8); if(!q && !chance(F.ams_loss)) rx(id, d); } while(0)
+#define ASEND(id) do { if(F.ams_stuck) memcpy(d, last[id], 8); else memcpy(last[id], d, 8); if(!q && !chance(F.ams_loss)) { rx(id, d); if(F.ams_rep == (id)) { rx(id, d); F.ams_rep = 0u; rep_done = true; } } } while(0)
   if(T % 20u == 7u) { acc += amps_seen; nacc++; memset(d, 0, 8); be(d, (int)lrint(amps_seen * 10)); d[2] = !F.ams_iinvalid; d[3] = fseq++; if(!no_fast) ASEND(0x68Cu); }
   if(T % 100u == 8u) { const double avg = nacc ? acc / nacc : 0; acc = 0; nacc = 0;
     const bool v = !F.ams_vinvalid; memset(d, 0, 8); d[0] = AMS_ECU_COMPACT_PROTOCOL_VERSION; d[1] = seq++; d[2] = 1; d[3] = (uint8_t)((ams_bms_ok ? 1 : 0) | (v ? 0x10 : 0) | (F.ams_iinvalid ? 0 : 0x20) | (F.ams_warn ? 8 : 0) | 0x40); ASEND(0x680u);
@@ -299,6 +308,8 @@ S(bus4s) { F.bus_dead = WIN(4000); }
 S(emi) { static const uint32_t every = 7; amps_noise = 40; F.ecu_tx_loss = F.ams_loss = F.cm_loss = .03; if(t % every == 0) { F.mtr_fault = chance(.3); F.mtr_nok = chance(.05); }
   F.cm_odd = chance(.01); F.bse1 = 0; F.apps1 = 0; if(t % 1000u < 60u) F.bus_dead = chance(.5); else F.bus_dead = false; }
 #define P(n) static void n(void)
+S(amsrep) { if(t == 100u) F.ams_rep = DER26_POWER_DCL_ID; if(t == 600u) F.ams_rep = DER26_POWER_CCL_ID; if(t == 1100u) F.ams_rep = DER26_POWER_SOH_ID; }
+P(lateframe) { G.late_frame = true; }
 P(zeroarm) { G.zero_until = 14000; }
 P(rest3) { G.rest = 3; }
 P(rest7) { G.rest = 7; }
@@ -334,7 +345,8 @@ static const scen_t sc[] = { {"nothing wrong", none},
  {"REAL: cell voltages invalid 8 s", cells8s}, {"AMS silent 8 s", ams8s},
  {"CM200 restart 0.6 s, commands lost 0.7 s", cmrestart600}, {"CM200 trips until switched off", cmtrip, rearm}, {"CM200 fault 0.15 s, three times", cmfault3, rearm},
  {"CM200 fault 0.15 s, four times", cmfault4, rearm}, {"motor-fault pin 0.4 s", mtrpin2, rearm}, {"CAN dead 4 s, pedal held", bus4s},
- {"fault pin 150 ms while arming", none, pinarm}, {"fault pin 460 ms while arming", none, pinlong}, {"inverter noise on everything", emi} };
+ {"fault pin 150 ms while arming", none, pinarm}, {"fault pin 460 ms while arming", none, pinlong}, {"inverter noise on everything", emi},
+ {"AMS limit messages each repeated once", amsrep}, {"inverter voltage arrives mid-cycle", none, lateframe} };
 
 /* Random mode: three short faults at random times on top of each other, and
  * rules that must hold whatever happens. */
@@ -366,6 +378,7 @@ static void check_rules(void)
   rule("ECU needs a reset for the inverter before the tries are used up", app.cm200_startup_timeout);
 #endif
  static uint32_t rtd_off, air_off, pin_since, zero_since, lifted; const bool on = cm.cmd != 0 && cm.last_ms == T;   /* a torque command arrived now */
+  rule("torque cut by a repeated AMS limit message", rep_done && cm.cmd == 0);
   if(app.rtd_mode == RTD_ENABLED) rtd_off = T; if(air_closed) air_off = T; if(!F.bms_fail) pin_since = T; if(throttle_pct < 5) lifted = T;
   rule("torque without ready-to-drive", on && T - rtd_off > 100u);
   rule("torque with the AIRs open", on && T - air_off > 400u);

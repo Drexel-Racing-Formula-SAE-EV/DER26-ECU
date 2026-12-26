@@ -182,12 +182,60 @@ int main(void)
     }
     der26_power_consumer_init(&consumer);
 
+    /* An identical repeat of any frame, inside its bundle or right after it,
+     * is counted and changes nothing. */
+    for(uint8_t slot = 0u; slot < DER26_POWER_CORE_FRAME_COUNT; slot++)
+    {
+        der26_power_consumer_init(&consumer);
+        make_bundle(1u, payload, valid_flags, valid_flags);
+        ingest_bundle(&consumer, payload, 100u);
+        make_bundle(2u, payload, valid_flags, valid_flags);
+        ingest_bundle(&consumer, payload, 200u);
+        make_bundle(3u, payload, valid_flags, valid_flags);
+        for(uint8_t index = 0u; index < DER26_POWER_CORE_FRAME_COUNT; index++)
+        {
+            CHECK(der26_power_consumer_ingest(
+                &consumer, (uint16_t)(DER26_POWER_DCL_ID + index), false, false,
+                8u, payload[index], 300u + index));
+            if(index == slot)
+            {
+                CHECK(der26_power_consumer_ingest(
+                    &consumer, (uint16_t)(DER26_POWER_DCL_ID + index), false,
+                    false, 8u, payload[index], 300u + index));
+            }
+            CHECK(der26_power_consumer_get_immediate_authority(
+                &consumer, 300u + index, &authority));
+        }
+        CHECK(consumer.duplicate_count == 1u);
+        make_bundle(4u, payload, valid_flags, valid_flags);
+        ingest_bundle(&consumer, payload, 400u);
+        CHECK(consumer.counter_error_count == 0u);
+        CHECK(consumer.good_bundle_streak == 4u);
+    }
+
+    /* A repeat does not make the limit look fresher. */
+    for(uint8_t slot = 0u; slot < DER26_POWER_CORE_FRAME_COUNT; slot++)
+    {
+        CHECK(der26_power_consumer_ingest(
+            &consumer, (uint16_t)(DER26_POWER_DCL_ID + slot), false, false, 8u,
+            payload[slot], 900u));
+    }
+    CHECK(consumer.active_immediate.received_ms == 403u);
+    CHECK(der26_power_consumer_get_immediate_authority(&consumer, 1403u,
+                                                       &authority));
+    CHECK(!der26_power_consumer_get_immediate_authority(&consumer, 1404u,
+                                                        &authority));
+
     /* Duplicate, skew, and malformed core traffic fail closed. */
+    uint8_t changed[DER26_POWER_CORE_FRAME_COUNT][8];
+    der26_power_consumer_init(&consumer);
+    make_zero_bundle(1u, changed);
     make_bundle(1u, payload, valid_flags, valid_flags);
     CHECK(der26_power_consumer_ingest(&consumer, DER26_POWER_DCL_ID, false,
                                       false, 8u, payload[0], 40u));
+    /* Same counter, different data. */
     CHECK(!der26_power_consumer_ingest(&consumer, DER26_POWER_DCL_ID, false,
-                                       false, 8u, payload[0], 41u));
+                                       false, 8u, changed[0], 41u));
     CHECK(consumer.duplicate_count == 1u);
     CHECK(!der26_power_consumer_get_immediate_authority(&consumer, 41u,
                                                         &authority));
