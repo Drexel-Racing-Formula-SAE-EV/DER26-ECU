@@ -402,14 +402,14 @@ static void test_canbus_contract(void)
         }
         else if(i == 8u)
         {
-            /* 0x0A8 and 0x0AD: FIFO1, for the raw log. */
+            /* 0x0A8 and 0x0AD for the raw log and 0x7D0 of a laptop: FIFO1. */
             EXPECT_EQ_U32(f->FilterMode, CAN_FILTERMODE_IDLIST);
             EXPECT_EQ_U32(f->FilterScale, CAN_FILTERSCALE_16BIT);
             EXPECT_EQ_U32(f->FilterFIFOAssignment, CAN_RX_FIFO1);
             EXPECT_EQ_U32(f->FilterIdHigh, 0x0A8u << 5u);
             EXPECT_EQ_U32(f->FilterIdLow, 0x0ADu << 5u);
-            EXPECT_EQ_U32(f->FilterMaskIdHigh, 0x0A8u << 5u);
-            EXPECT_EQ_U32(f->FilterMaskIdLow, 0x0ADu << 5u);
+            EXPECT_EQ_U32(f->FilterMaskIdHigh, 0x7D0u << 5u);
+            EXPECT_EQ_U32(f->FilterMaskIdLow, 0x7D0u << 5u);
         }
         else
         {

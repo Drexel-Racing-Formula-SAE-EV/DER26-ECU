@@ -494,6 +494,11 @@ static uint8_t ecu_can_drain_fifo(CAN_HandleTypeDef *hcan, uint32_t fifo,
         {
             continue;
         }
+        if(is_standard && is_data && (std_id == CANBUS_REQUEST_ID))
+        {
+            canbus_request_isr(canbus, (uint8_t)rx_header.DLC, rx_data);
+            continue;
+        }
         known_ams = (is_standard && ams_is_known_can_id(std_id));
         known_cm200 = (is_standard && cm200_is_known_can_id(std_id));
 

@@ -334,6 +334,10 @@
     "target": "core-host-syntax/headless-build",
     "rationale": "Pre-scheduler HAL timebase uses Cortex-M DWT and interrupt mask registers."
   },
+  "app/values_table.c": {
+    "status": "host-executed",
+    "target": "values-rig-test/can-fuzz-test"
+  },
   "shared/values/values.c": {
     "status": "host-executed",
     "target": "values-test"

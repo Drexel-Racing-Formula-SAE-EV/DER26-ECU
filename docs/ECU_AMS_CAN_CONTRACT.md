@@ -214,6 +214,8 @@ The ECU owns CAN1 filter banks `0..13`; CAN2 begins at bank 14.
   frames `0x680..0x6FF`. It must stay 16-bit: bxCAN gives 32-bit filters
   priority over 16-bit ones, and at equal scale ID-list beats ID-mask, so this
   is what keeps `0x680..0x68B` in FIFO0 even though they match the range.
+  Bank 8 lists `0x0A8` and `0x0AD` of the CM200, only for the raw log, and `0x7D0`, the
+  requests of a laptop (`app/values_table.h`).
 
 Remote frames are rejected in software even when a hardware filter should
 already exclude them. Both RX ISRs parse in interrupt context (the AMS/CM200

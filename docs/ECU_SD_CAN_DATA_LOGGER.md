@@ -175,6 +175,20 @@ logger that only listens (a Raspberry Pi, for example). It is off in every prese
   sent again, is no CAN error and sets no fault. `ecu_can_other` counts the lost and dropped ones.
 - The fault bits of `ecu_faults` cover the time since the last message, so a short fault shows too.
 
+## Values for a laptop
+
+`der list`, `der get` and `der watch` (`Tools/live`) read 90 values of the ECU by name: pedals, faults,
+the torque after each step, inverter, limit, CAN errors, timing, free stack and firmware commit. They are
+in `ECU/app/values_table.c`, and in every build. The way they are asked for is in `ECU/shared/values/values.h`,
+request 0x7D0, reply 0x7D1. The AMS has its own table on 0x7D2 and 0x7D3.
+
+- Read only. The ECU sends nothing unless a laptop asks.
+- Requests come in through FIFO1, whose overflow is no fault. One waits; more are dropped and counted
+  (`live_dropped`), and so is what goes over 100 a second.
+- At most one reply after each torque command, behind everything else of the car. After a late or repeated
+  command there is none, since the next one can come at once. A lost reply is not sent again and is no CAN error.
+- With `ECU_PI_BROADCAST` a reply takes the place of one broadcast message.
+
 ## Bench acceptance test
 
 1. Insert the validated FAT32 card with power off.

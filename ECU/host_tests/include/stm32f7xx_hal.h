@@ -14,7 +14,12 @@ typedef enum {
 typedef struct { uintptr_t tag; } ADC_HandleTypeDef;
 typedef struct { uintptr_t tag; volatile uint16_t TxXferCount; } UART_HandleTypeDef;
 typedef struct { uintptr_t tag; } I2C_HandleTypeDef;
-typedef struct { uintptr_t tag; } CAN_HandleTypeDef;
+typedef struct { uint32_t ESR; } CAN_TypeDef;
+#define CAN_ESR_TEC_Pos 16u
+#define CAN_ESR_TEC 0x00FF0000u
+#define CAN_ESR_REC_Pos 24u
+#define CAN_ESR_REC 0xFF000000u
+typedef struct { uintptr_t tag; CAN_TypeDef *Instance; } CAN_HandleTypeDef;
 typedef struct { uintptr_t tag; } RTC_HandleTypeDef;
 typedef struct { uintptr_t tag; } SPI_HandleTypeDef;
 

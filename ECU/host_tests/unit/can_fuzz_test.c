@@ -10,6 +10,7 @@
 #include "app/logging/ecu_data_logger.c"
 #include "app/logging/ecu_event_log.h"
 #include "app/update/ecu_ams_link.h"
+#include "app/values_table.h"
 #include "shared/boot/dfu_shared.h"
 
 #define CHECK(x) do { if(!(x)) { \
@@ -63,7 +64,7 @@ HAL_StatusTypeDef HAL_CAN_GetRxMessage(CAN_HandleTypeDef *can, uint32_t fifo, CA
         case 0u: header->StdId = 0x0A0u + rnd(0x30u); break;
         case 1u: header->StdId = 0x680u + rnd(0x80u); break;
         case 2u: header->StdId = (rnd(2u) != 0u) ? DFU_CAN_ID_FW : DFU_CAN_ID_CLI_OUT; break;
-        default: header->StdId = rnd(0x800u); break;
+        default: header->StdId = (rnd(4u) == 0u) ? DER_ID_TO_ECU : rnd(0x800u); break;
     }
     header->ExtId = rnd(0x20000000u);
     header->DLC = (rnd(4u) != 0u) ? 8u : rnd(9u);
@@ -95,6 +96,17 @@ static void random_frames(uint32_t burst)
     }
 }
 
+/* What the CAN task answers to the requests among them. */
+static uint32_t replies;
+UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task) { CHECK(task != NULL); return 100u; }
+HAL_StatusTypeDef canbus_send_after_torque(canbus_t *dev, const canbus_packet_t *packet, bool quiet)
+{
+    (void)dev;
+    CHECK(quiet && (packet->id == DER_ID_FROM_ECU) && ((packet->data[0] & 0x80u) != 0u) && (packet->data[3] <= DER_BAD_PART));
+    replies++;
+    return HAL_OK;
+}
+
 /* `ams ...` on the ECU's serial port: frames arrive while it waits. */
 static uint32_t lines;
 int cli_printline(cli_t *cli, char *line)
@@ -119,6 +131,14 @@ int main(int argc, char **argv)
     canbus_t *const canbus = &app.board.canbus;
     hcan.Instance = &regs;
     canbus->hcan = &hcan;
+    canbus->after.limit = 1u;
+    app.apps_task = app.canbus_task = (TaskHandle_t)&hcan;
+    for(uint32_t i = 0u; i < ecu_values.count; i++)
+    {
+        const der_value_t *const v = &ecu_values.table[i];
+        CHECK((v->name[0] != 0) && (v->name[DER_NAME_CHARS] == 0) && (v->unit[DER_UNIT_CHARS] == 0));
+        for(uint32_t k = 0u; k < i; k++) CHECK(strcmp(v->name, ecu_values.table[k].name) != 0);
+    }
     ecu_event_log_init();
     g_logger.capture_active = true;
     wanted.raw_enabled = true;
@@ -127,6 +147,7 @@ int main(int argc, char **argv)
     while((frames < 1000000ul) || (((double)(clock() - start) / CLOCKS_PER_SEC) < seconds))
     {
         random_frames(rnd(100u) + 1u);
+        ecu_values_answer(canbus, tick, rnd(4u) != 0u);
         if(rnd(500u) == 0u)
         {
             app.board.cli.msg_pending = false;
@@ -154,9 +175,10 @@ int main(int argc, char **argv)
         (void)ecu_ams_register_name(ecu_event_log_ams_register());
     }
     CHECK((canbus->rx_accepted_count > 10000u) && (canbus->rx_malformed_count > 1000u) && (rows > 100u) &&
-          (crashes > 10u) && (lines > 100u));
-    printf("PASS CAN fuzz: %lu random frames, seed %u, %.0f s; %lu accepted, %lu refused, %u event rows, %u AMS crash records, %u lines from the AMS\n",
+          (crashes > 10u) && (lines > 100u) &&
+          (replies > 1000u) && (ecu_values.dropped > 100u));
+    printf("PASS CAN fuzz: %lu random frames, seed %u, %.0f s; %lu accepted, %lu refused, %u event rows, %u AMS crash records, %u lines from the AMS, %u replies to a laptop\n",
            frames, seed, (double)(clock() - start) / CLOCKS_PER_SEC, (unsigned long)canbus->rx_accepted_count,
-           (unsigned long)canbus->rx_malformed_count, (unsigned)rows, (unsigned)crashes, (unsigned)lines);
+           (unsigned long)canbus->rx_malformed_count, (unsigned)rows, (unsigned)crashes, (unsigned)lines, (unsigned)replies);
     return 0;
 }

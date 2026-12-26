@@ -14,6 +14,7 @@
 | Torque chain | `torque-chain` | `logic/torque/torque_chain.c` | Same result as the frozen code it came from on millions of random inputs, invalid numbers and values at a limit, in the wheels-up, drive and model builds |
 | Torque log | `torque-log` | the same tasks as the fault rig | Every torque cut of every fault scenario has the right name in the log, and none is without one, in the wheels-up and drive builds |
 | Broadcast | `broadcast` | the same tasks as the fault rig, `ECU_PI_BROADCAST=1` | Every message for the logger comes at its rate with the right values, at most seven after a torque command and none in the 2 ms before one, in the wheels-up and drive builds |
+| Values for a laptop | `values-rig-test`, `can-fuzz-test` | `values_table.c`, `values.c`, the tasks of the fault rig, the receive interrupt | Every value is answered, at most one reply after each torque command, random requests cause no crash. `rig/compare_builds.py` with an `-asked` build: no inverter message changes with 1,000 requests a second |
 | Cross-module stress | `cross-stress`, `stress-long` | analog/PWM/flow/CLI/CAN/AMS/CM200/safety combination | Deterministic randomized invariants across 200k normal or 2M long cycles |
 | Sanitizers | `asan`, `ubsan` | all major host-executed groups | Address, bounds, lifetime, integer/undefined behavior; includes 25k cross-module cycles |
 | Static analyzers | `analyze`, `clang-analyze` | host-testable production and tests | GCC analyzer plus Clang analyzer with bounded path-node budget |

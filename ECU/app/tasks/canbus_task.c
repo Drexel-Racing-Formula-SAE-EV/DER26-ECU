@@ -13,6 +13,7 @@
 #include "app/update/ecu_ams_link.h"
 #include "app/tasks/canbus_task.h"
 #include "app/fault_flags.h"
+#include "app/values_table.h"
 #include "drivers/canbus.h"
 #include "drivers/cm200.h"
 #include "logic/faults/ecu_safety.h"
@@ -875,6 +876,7 @@ void canbus_task_fn(void *arg)
         const bool on_time = ((uint32_t)(HAL_GetTick() - request_ms) < CANBUS_ON_TIME_MS) &&
                              ((uint32_t)(request_ms - last_request_ms) <= CANBUS_ON_TIME_PERIOD_MS) &&
                              (uxQueueMessagesWaiting(canbus->tx_queue) == 0u);
+        ecu_values_answer(canbus, HAL_GetTick(), on_time);
         if(ECU_PI_BROADCAST) ecu_broadcast_send(data, canbus, HAL_GetTick(), on_time);
         update_current_residual_monitor(data, HAL_GetTick());
     }

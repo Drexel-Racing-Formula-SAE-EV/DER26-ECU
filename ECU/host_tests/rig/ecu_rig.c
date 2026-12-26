@@ -71,6 +71,7 @@ osStatus_t osDelay(uint32_t ms) { block(T + (ms ? ms : 1u), NULL); return osOK; 
 void taskYIELD(void) { block(T + 1u, NULL); }
 osStatus_t osMutexAcquire(osMutexId_t m, uint32_t t) { (void)m; (void)t; return osOK; }
 osStatus_t osMutexRelease(osMutexId_t m) { (void)m; return osOK; }
+UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t t) { (void)t; return 100u; }
 void vTaskDelete(TaskHandle_t t) { (void)t; abort(); }
 bool xPortIsInsideInterrupt(void) { return false; }
 QueueHandle_t xQueueCreateStatic(UBaseType_t l, UBaseType_t s, uint8_t *b, StaticQueue_t *q) { q->storage = b; q->item_size = s; q->length = l; q->messages = 0; return q; }
@@ -149,7 +150,7 @@ static void record_state(void)
 static double rig_jitter(void) { return G.jitter; }
 static uint32_t rig_late(void) { return G.late_max ? G.late_max : 3u; }
 static bool chance(double p) { return p > 0 && (rand() / (double)RAND_MAX) < p; }
-static CAN_HandleTypeDef hcan; static CAN_TxHeaderTypeDef hdr;
+static CAN_TypeDef can_regs; static CAN_HandleTypeDef hcan = { .Instance = &can_regs }; static CAN_TxHeaderTypeDef hdr;
 static struct { bool busy; uint32_t id; uint8_t d[8]; } mb;
 /* Each enable restarts the inverter: for this long it sits in VSM 5 and gives
  * and echoes 0 Nm whatever it is asked for. Not measured on the car, and the
@@ -193,6 +194,18 @@ void ecu_crash_alive(uint32_t stuck, bool startup, uint32_t now) { (void)stuck; 
 bool ecu_crash_last_calls(crash_calls_t *out) { memset(out, 0, sizeof *out); return false; }
 bool ecu_crash_last(crash_record_t *out, bool *is_new) { memset(out, 0, sizeof *out); *is_new = false; return false; }
 void ecu_data_logger_can_tx(uint32_t a, const uint8_t *b, bool c) { (void)a; (void)b; (void)c; }
+
+/* RIG_ASK=1: a laptop asks for values every millisecond, ten times as often as is answered, and
+ * every fifth request is nonsense. compare_builds.py also builds versions without the table. */
+#if __has_include("app/values_table.h")
+#include "app/values_table.h"
+static void ask(void)
+{ static int on = -1; static uint32_t n, r = 1u; if(on < 0) on = getenv("RIG_ASK") != NULL; if(!on) return; n++; r = r * 1664525u + 1013904223u;
+  uint8_t d[8] = { DER_OP_READ, (uint8_t)((r >> 8) % (ecu_values.count + 2u)) }; if(n % 7u == 0u) { d[0] = DER_OP_INFO; d[3] = (uint8_t)(n % 9u); } if(n % 1009u == 0u) d[0] = DER_OP_TABLE;
+  if(n % 5u == 0u) for(int i = 0; i < 8; i++) d[i] = (uint8_t)(r >> (3 * i)); canbus_request_isr(&app.board.canbus, n % 11u ? 8u : (uint8_t)(r >> 28), d); }
+#else
+static void ask(void) { }
+#endif
 
 static void rx(uint32_t id, const uint8_t d[8])
 { bool ok = false; if(ams_is_known_can_id(id)) ok = ams_parse_can_frame(&app.board.ams, id, true, 8, d, HAL_GetTick());
@@ -523,7 +536,7 @@ int RIG_MAIN(int argc, char **argv)
     if(G.lossy_arming && T < INJ) F.ams_loss = F.cm_loss = F.ecu_tx_loss = armed_at ? 0 : .05;
     if(xp && T >= INJ && app.rtd_mode == RTD_ENABLED && T > armed_at + 1500u) explore_driver(T - INJ);
     if(T >= INJ) s->f(T - INJ);
-    bus_step(); ams_step();
+    ask(); bus_step(); ams_step();
     static uint32_t open_at = 0; if(!air_closed && T >= 9000u && T - open_at > 1500u && fw_ok && ams_bms_ok && (!open_at || G.rearm)) air_closed = true;
     if(air_closed && (!fw_ok || !ams_bms_ok)) { air_closed = false; open_at = T; if(T >= INJ) air_open++; if(trace) printf("%u AIRs open fw=%d bms=%d\n", T, fw_ok, ams_bms_ok); }
     static rtd_state_t pr; if(app.rtd_mode != pr) { if(pr == RTD_ENABLED && T >= INJ) rtd_lost++; if(trace) printf("%u rtd %d->%d\n", T, pr, app.rtd_mode); pr = app.rtd_mode; }

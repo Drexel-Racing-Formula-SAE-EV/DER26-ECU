@@ -26,9 +26,5 @@ typedef struct { uint32_t ESR; } host_can_t;
 extern host_can_t host_can1;
 #undef CAN1
 #define CAN1 (&host_can1)
-#define CAN_ESR_TEC_Pos 16u
-#define CAN_ESR_TEC 0x00FF0000u
-#define CAN_ESR_REC_Pos 24u
-#define CAN_ESR_REC 0xFF000000u
 extern uint32_t SystemCoreClock;
 #endif
