@@ -12,6 +12,7 @@
 | System SIL | `system-sil`, `stress-system` | AMS/CM200/safety state logic | RTD sequencing, BSPD/discretes, heartbeat, random frames, wraparound, immediate disable and torque slew |
 | Fault rig and torque compare | `fault-rig`, `torque-compare OLD=<ECU folder>`, `torque-compare-test` | pedal, CAN, error, RTD and brake tasks on a simulated clock | Every inverter message (time, torque, enable, counter) and its reason match another version, in 5 builds |
 | Torque chain | `torque-chain` | `logic/torque/torque_chain.c` | Same result as the frozen code it came from on millions of random inputs, invalid numbers and values at a limit, in the wheels-up, drive and model builds |
+| Torque log | `torque-log` | the same tasks as the fault rig | Every torque cut of every fault scenario has the right name in the log, and none is without one, in the wheels-up and drive builds |
 | Cross-module stress | `cross-stress`, `stress-long` | analog/PWM/flow/CLI/CAN/AMS/CM200/safety combination | Deterministic randomized invariants across 200k normal or 2M long cycles |
 | Sanitizers | `asan`, `ubsan` | all major host-executed groups | Address, bounds, lifetime, integer/undefined behavior; includes 25k cross-module cycles |
 | Static analyzers | `analyze`, `clang-analyze` | host-testable production and tests | GCC analyzer plus Clang analyzer with bounded path-node budget |

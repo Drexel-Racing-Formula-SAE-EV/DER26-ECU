@@ -88,6 +88,7 @@ _Static_assert(sizeof(decoded_snapshot_t) <= 256u,
 typedef struct
 {
     decoded_snapshot_t row;
+    torque_log_t torque;
     ams_cell_info_t cells;
     ams_chip_reset_t reset;
     ecu_ams_noise_t noise;

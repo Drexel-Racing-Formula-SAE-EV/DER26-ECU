@@ -355,6 +355,59 @@ static bool last_check_same(const torque_in_t *in, const ecu_torque_clamp_output
     return new_nm > 0.0f;
 }
 
+/* The name for the log. A step really set the torque if taking away only that one limit
+ * gives more. before: the state in which the run started. */
+static void check_name(const torque_in_t *in, const torque_state_t *before, const torque_out_t *out,
+                       bool late, uint32_t named[TORQUE_BY_COUNT])
+{
+    uint32_t lowered;
+    const bool fault = odds(2u);
+    const torque_by_t by = torque_chain_explain(in, out, fault, &lowered);
+    named[by]++;
+    bool ok = (by < TORQUE_BY_CHANGED_BEFORE_SEND);
+    if(!out->gate_open)
+    {
+        ok = by == ((!in->torque_ok && fault) ? TORQUE_BY_FAULT :
+                    (in->torque_ok && in->lift_pedal_first) ? TORQUE_BY_LIFT_PEDAL : TORQUE_BY_NOT_READY);
+    }
+    else if(late && (out->ramp_0p1nm > 0) && out->too_late)
+    {
+        ok = by == TORQUE_BY_TOO_LATE;
+    }
+    else if(by == TORQUE_BY_PEDAL)
+    {
+        ok = (out->command_0p1nm == out->pedal_0p1nm) && (lowered == 0u);
+    }
+#if ECU_MEASURED_CURRENT_LIMITER
+    else if((by == TORQUE_BY_BATTERY_LIMIT) || (out->command_0p1nm < out->ramp_0p1nm))
+    {
+        torque_in_t free = *in;
+        torque_state_t state = *before;
+        torque_out_t more;
+        ecu_char_limiter_init(&free.limiter);
+        free.limiter.torque_limit_nm = 1000.0f;
+        free.current_fresh = free.ams_limit_valid = free.discharge_authorized = true;
+        free.discharge_limit_a = 100.0f;
+        torque_chain_run(&free, &state, &more);
+        ok = (by == TORQUE_BY_BATTERY_LIMIT) == (more.command_0p1nm > out->command_0p1nm);
+        if(by == TORQUE_BY_INVERTER_LIMIT)
+        {
+            free.available_0p1nm = 2000;
+            state = *before;
+            torque_chain_run(&free, &state, &more);
+            ok = ok && (more.command_0p1nm > out->command_0p1nm);
+        }
+    }
+#endif
+    if(!ok)
+    {
+        printf("FAIL name of the step: %d for %d %d %d %d %d (0.1 Nm), inverter limit %d\n", by,
+               out->pedal_0p1nm, out->inverter_0p1nm, out->target_0p1nm, out->ramp_0p1nm,
+               out->command_0p1nm, in->available_0p1nm);
+        exit(1);
+    }
+}
+
 int main(int argc, char **argv)
 {
     const uint32_t runs = (argc > 1) ? (uint32_t)strtoul(argv[1], NULL, 0) : 1000000u;
@@ -371,7 +424,7 @@ int main(int argc, char **argv)
     torque_state_t state;
     torque_chain_init(&state);
     old_state_t old_state = {0, ECU_CM200_DISABLE_UNLOCK_CYCLES};
-    uint32_t driving = 0u, held_above = 0u, late_runs = 0u, invalid = 0u, sent = 0u;
+    uint32_t driving = 0u, held_above = 0u, late_runs = 0u, invalid = 0u, sent = 0u, named[TORQUE_BY_COUNT] = {0};
     for(uint32_t i = 0u; i < runs; i++)
     {
         torque_in_t in;
@@ -385,6 +438,7 @@ int main(int argc, char **argv)
         random_input(&in, state.ramp_0p1nm, odds(200u) ? &bad : &good);
         const bool late = odds(50u);
         old_run(&in, &old_state, late, &old);
+        const torque_state_t before = state;
         torque_chain_run(&in, &state, &out);
         if(late && out.gate_open) torque_chain_too_late(&in, &state, &out);
 
@@ -411,12 +465,18 @@ int main(int argc, char **argv)
                    out.command_0p1nm, b->reason);
             return 1;
         }
+        check_name(&in, &before, &out, late, named);
         sent += out.valid && last_check_same(&in, &out.contract.candidate);
         driving += (out.command_0p1nm > 0);
         held_above += (state.ramp_0p1nm > out.target_0p1nm);
         late_runs += late && out.gate_open;
         invalid += out.gate_open && !out.valid;
         assert(out.command_0p1nm <= PEDAL_FULL_TORQUE_0P1NM && out.command_0p1nm >= 0);
+    }
+    for(uint32_t i = 0u; i < TORQUE_BY_CHANGED_BEFORE_SEND; i++)
+    {
+        /* The pedal curve ends at the ceiling, so step 4 never lowers anything today. */
+        assert((named[i] > 0u) || (i == TORQUE_BY_CEILING));
     }
     assert(driving > runs / 100u && held_above > runs / 1000u && late_runs > runs / 1000u && sent > runs / 1000u);
     printf("PASS torque chain, %s: %u runs like the old code, %u with torque, %u after the "

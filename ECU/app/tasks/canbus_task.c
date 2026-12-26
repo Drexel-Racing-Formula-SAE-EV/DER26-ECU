@@ -223,6 +223,20 @@ static bool last_check(app_data_t *data, const canbus_tx_request_t *request, boo
     return true;
 }
 
+/* For the log: the torque that was sent, and whether it is less than the pedal task gave. */
+static void note_sent_locked(app_data_t *data, const canbus_tx_request_t *request, bool no_request,
+                             int16_t sent_0p1nm)
+{
+    const ecu_torque_command_contract_t *contract = &request->torque_contract;
+    const int16_t asked_0p1nm = no_request ? data->torque_log.sent_0p1nm :
+        (request->torque_contract_valid && contract->valid) ?
+            torque_nm_to_0p1nm(contract->candidate.selected_torque_nm) : 0;
+    const bool lowered = sent_0p1nm < asked_0p1nm;
+    data->torque_log.changed_before_send = no_request || lowered;
+    data->torque_log.sent_0p1nm = sent_0p1nm;
+    if(lowered) data->torque_log.lowered[TORQUE_BY_CHANGED_BEFORE_SEND]++;
+}
+
 static void publish_prediction_locked(app_data_t *data,
                                       const ecu_torque_clamp_output_t *candidate,
                                       float committed_torque_nm,
@@ -661,8 +675,9 @@ void canbus_task_fn(void *arg)
         request.packet.id = CM_CANBUS_ID;
         ecu_cm200_build_disable_packet(request.packet.data);
 
-        if(xQueueReceive(canbus->tx_queue, &request,
-                         pdMS_TO_TICKS(CANBUS_COMMAND_WAIT_MS)) != pdPASS)
+        const bool no_request = xQueueReceive(canbus->tx_queue, &request,
+                                              pdMS_TO_TICKS(CANBUS_COMMAND_WAIT_MS)) != pdPASS;
+        if(no_request)
         {
             /* APPS task loss must actively replace the last torque command. */
             request.torque_contract_valid = false;
@@ -805,6 +820,7 @@ void canbus_task_fn(void *arg)
                     &data->pack_current_calibration_runtime);
                 data->cm200_command_torque_0p1nm = check.torque_0p1nm;
                 data->torque_clamp_reason = (uint8_t)check.reason;
+                note_sent_locked(data, &request, no_request, check.torque_0p1nm);
                 if(check.candidate != NULL)
                 {
                     data->battery_authority_state =

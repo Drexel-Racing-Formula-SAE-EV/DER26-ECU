@@ -160,6 +160,14 @@ with tempfile.TemporaryDirectory() as td:
     source = (ROOT / "ECU/app/logging/ecu_log_row.c").read_text()
     text = source.split("ecu_log_row_header[] =", 1)[1].split(";", 1)[0]
     names = "".join(re.findall(r'"([^"]*)"', text)).replace("\\r\\n", "").split(",")
+    torque = names[-8:]
+    assert torque == ["torque_pedal_0p1Nm", "torque_inverter_0p1Nm", "torque_ceiling_0p1Nm",
+                      "torque_ramp_0p1Nm", "torque_battery_0p1Nm", "torque_sent_0p1Nm",
+                      "torque_set_by", "torque_lowered_by"]
+    header = (ROOT / "ECU/logic/torque/torque_chain.h").read_text()
+    steps = re.findall(r"^    TORQUE_BY_(\w+),", header, re.M)[:-1]
+    assert [x.lower() for x in steps] == list(runpy.run_path(str(DECODER))["TORQUE_BY"])
+    names = names[:-8]
     newest = names[-18:]
     assert newest[:6] == ["ecu_3v3_mV", "ecu_chip_0p1C", "ecu_supply_dips",
                           "ams_3v3_mV", "ams_chip_0p1C", "ams_supply_dips"]
@@ -212,6 +220,14 @@ with tempfile.TemporaryDirectory() as td:
                           capture_output=True, text=True).stdout
     assert "ECU 3.3 V supply: 3275 to 3301 mV, dips below 2.9 V: 2" in more, more
     assert "AMS 3.3 V supply: 3290 to 3290 mV, dips below 2.9 V: 1" in more, more
+
+    # With the torque after each step: row 1 battery limit, row 2 battery limit and ramp.
+    steps_table = [torque, ["900", "900", "900", "900", "420", "420", "7", str(1 << 7)],
+                   ["900", "900", "900", "520", "420", "420", "7", str(1 << 7 | 1 << 6)]]
+    session.write_text("\r\n".join(",".join(a + b + c) for a, b, c in zip(lines, supply, steps_table)) + "\r\n")
+    more = subprocess.run([sys.executable, str(DECODER), str(session)], check=True,
+                          capture_output=True, text=True).stdout
+    assert "torque lowered by (rows of 2): battery_limit 2, ramp 1" in more, more
 
     # Logs from older ECUs lack the newest columns, and an older AMS leaves -1.
     session.write_text("\r\n".join(",".join(line[:-19]) for line in lines) + "\r\n")

@@ -312,6 +312,14 @@ torque-compare:
 torque-compare-test:
 	$(PYTHON) rig/compare_builds.py --self-test
 
+# The log gives every torque cut the right name
+.PHONY: torque-log
+torque-log: make-build-dir
+	bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/torque_log_wheels
+	RIG_BUILD=drive bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/torque_log_drive
+	$(PYTHON) rig/torque_log_test.py $(BUILD_DIR)/torque_log_wheels 90
+	$(PYTHON) rig/torque_log_test.py $(BUILD_DIR)/torque_log_drive 90 drive
+
 .PHONY: torque-path
 torque-path: make-build-dir
 	bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/torque_path_test torque_path_test.c
@@ -687,7 +695,7 @@ static-allocation-gate:
 		(echo "ERROR: FreeRTOS dynamic allocation remains enabled"; exit 1)
 	@echo "PASS ECU application RTOS objects are statically allocated"
 
-ci: can-messages-test can-fuzz-test torque-chain torque-compare-test torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test rtos-log-test pin-log-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test analyze
+ci: can-messages-test can-fuzz-test torque-chain torque-log torque-compare-test torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test rtos-log-test pin-log-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test analyze
 
 clang-ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test rtos-log-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test clang-analyze
 
