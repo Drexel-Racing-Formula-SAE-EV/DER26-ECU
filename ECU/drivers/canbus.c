@@ -178,6 +178,8 @@ void canbus_device_init(canbus_t *dev, CAN_HandleTypeDef *hcan, CAN_TxHeaderType
     dev->feedback_pending = dev->feedback_completed = dev->feedback_failed = 0u;
     dev->link_pending = 0u;
     dev->link_sent = false;
+    memset(&dev->after, 0, sizeof(dev->after));
+    dev->after.limit = CANBUS_AFTER_TORQUE_LIMIT;
     dev->commit_rejections = dev->last_rejection_tick = dev->last_rejection_reason = 0u;
     dev->tx_wait_count = 0u;
     dev->tx_wait_timeout_count = 0u;
@@ -232,6 +234,8 @@ bool canbus_restart(canbus_t *dev)
     dev->tx_abort_mailbox_mask = 0u;
     dev->feedback_pending = 0u;
     dev->link_pending = 0u;
+    dev->after.open = false;
+    dev->after.quiet_pending = 0u;
     taskEXIT_CRITICAL();
 
     dev->filters_configured = (HAL_CAN_Init(dev->hcan) == HAL_OK) &&
@@ -316,12 +320,64 @@ HAL_StatusTypeDef canbus_transmit_ready(canbus_t *dev,
     return canbus_transmit_ready_tracked(dev, packet, NULL);
 }
 
+/* Caller: critical section, or the CAN interrupt. */
+static HAL_StatusTypeDef load_locked(canbus_t *dev, const canbus_packet_t *packet,
+                                     uint32_t *mailbox)
+{
+    uint8_t payload[DATALEN];
+    uint32_t selected_mailbox = 0u;
+
+    /* Never enqueue behind an unresolved software-owned mailbox.  bxCAN can
+     * complete a mailbox in hardware while its completion IRQ is masked by
+     * this critical section.  If we called HAL_CAN_AddTxMessage() with an old
+     * software token still live, HAL could immediately reuse that newly-free
+     * mailbox and assert TXRQ before software noticed the ownership collision.
+     * An abort after that enqueue is too late to prove the new frame never hit
+     * the bus.  Serialize hardware enqueue until the prior callback/error path
+     * has reconciled ownership.  This deliberately trades mailbox parallelism
+     * for deterministic command identity. */
+    if(dev->tx_outcome_uncertain_latched)
+    {
+        return HAL_ERROR;
+    }
+    if(dev->tx_pending_mailbox_mask != 0u)
+    {
+        return HAL_BUSY;
+    }
+
+    dev->tx_header->StdId = packet->id;
+    dev->tx_header->DLC = DATALEN;
+    memcpy(payload, packet->data, sizeof(payload));
+    HAL_StatusTypeDef status = HAL_CAN_AddTxMessage(dev->hcan, dev->tx_header, payload,
+                                                    &selected_mailbox);
+    if(status == HAL_OK)
+    {
+        /* selected_mailbox must be a real bxCAN mailbox token.  Software
+         * ownership was proven empty before HAL asserted TXRQ above. */
+        if(selected_mailbox == 0u)
+        {
+            status = HAL_ERROR;
+        }
+        else
+        {
+            dev->feedback_pending = packet->id == AMS_ECU_DIAG_FEEDBACK_CAN_ID ?
+                                    selected_mailbox : 0u;
+            dev->link_pending = packet->id == DFU_CAN_ID_CLI_IN ? selected_mailbox : 0u;
+            dev->after.quiet_pending = 0u;
+            dev->tx_pending_mailbox_mask |= selected_mailbox;
+            dev->tx_complete_mailbox_mask &= ~selected_mailbox;
+            dev->tx_abort_mailbox_mask &= ~selected_mailbox;
+            dev->tx_mailbox = selected_mailbox;
+            if(mailbox != NULL) *mailbox = selected_mailbox;
+        }
+    }
+    return status;
+}
+
 HAL_StatusTypeDef canbus_transmit_ready_tracked(canbus_t *dev,
                                                 const canbus_packet_t *packet,
                                                 uint32_t *mailbox)
 {
-    uint8_t payload[DATALEN];
-
     if((dev == NULL) || (packet == NULL) || (dev->hcan == NULL) ||
        (dev->tx_header == NULL))
     {
@@ -337,69 +393,104 @@ HAL_StatusTypeDef canbus_transmit_ready_tracked(canbus_t *dev,
         return HAL_BUSY;
     }
 
-    HAL_StatusTypeDef status;
-    uint32_t selected_mailbox = 0u;
     taskENTER_CRITICAL();
+    const HAL_StatusTypeDef status = load_locked(dev, packet, mailbox);
+    taskEXIT_CRITICAL();
+    return status;
+}
 
-    /* Never enqueue behind an unresolved software-owned mailbox.  bxCAN can
-     * complete a mailbox in hardware while its completion IRQ is masked by
-     * this critical section.  If we called HAL_CAN_AddTxMessage() with an old
-     * software token still live, HAL could immediately reuse that newly-free
-     * mailbox and assert TXRQ before software noticed the ownership collision.
-     * An abort after that enqueue is too late to prove the new frame never hit
-     * the bus.  Serialize hardware enqueue until the prior callback/error path
-     * has reconciled ownership.  This deliberately trades mailbox parallelism
-     * for deterministic command identity. */
-    if(dev->tx_outcome_uncertain_latched)
-    {
-        taskEXIT_CRITICAL();
-        return HAL_ERROR;
-    }
-    if(dev->tx_pending_mailbox_mask != 0u)
-    {
-        taskEXIT_CRITICAL();
-        return HAL_BUSY;
-    }
+#ifdef ECU_HOST_TEST
+static void request_abort(CAN_HandleTypeDef *hcan, uint32_t mask)
+{
+    (void)HAL_CAN_AbortTxRequest(hcan, mask);
+}
+static bool many_errors(const canbus_t *dev) { (void)dev; return false; }
+#else
+/* RQCP is write-one-to-clear. Never echo a TSR snapshot during cancellation. */
+static void request_abort(CAN_HandleTypeDef *hcan, uint32_t mask)
+{
+    hcan->Instance->TSR = ((mask & CAN_TX_MAILBOX0) ? CAN_TSR_ABRQ0 : 0u) |
+                          ((mask & CAN_TX_MAILBOX1) ? CAN_TSR_ABRQ1 : 0u) |
+                          ((mask & CAN_TX_MAILBOX2) ? CAN_TSR_ABRQ2 : 0u);
+}
+/* The chip counts failed messages, and from 128 on it is a CAN fault. */
+static bool many_errors(const canbus_t *dev)
+{
+    return (dev->hcan->Instance->ESR & (CAN_ESR_EWGF | CAN_ESR_EPVF | CAN_ESR_BOFF)) != 0u;
+}
+#endif
 
-    dev->tx_header->StdId = packet->id;
-    dev->tx_header->DLC = DATALEN;
-    memcpy(payload, packet->data, sizeof(payload));
-    status = HAL_CAN_AddTxMessage(dev->hcan, dev->tx_header, payload,
-                                  &selected_mailbox);
-    if(status == HAL_OK)
+void canbus_after_torque_open(canbus_t *dev)
+{
+    taskENTER_CRITICAL();
+    dev->after.count = dev->after.next = dev->after.taken = 0u;
+    dev->after.open_ms = HAL_GetTick();
+    dev->after.open = true;
+    taskEXIT_CRITICAL();
+}
+
+void canbus_after_torque_close(canbus_t *dev)
+{
+    taskENTER_CRITICAL();
+    if(dev->after.open)
     {
-        /* selected_mailbox must be a real bxCAN mailbox token.  Software
-         * ownership was proven empty before HAL asserted TXRQ above. */
-        if(selected_mailbox == 0u)
+        dev->after.dropped += (uint32_t)(dev->after.count - dev->after.next);
+        dev->after.open = false;
+    }
+    taskEXIT_CRITICAL();
+}
+
+static bool still_open(const canbus_after_torque_t *after)
+{
+    return after->open && ((uint32_t)(HAL_GetTick() - after->open_ms) < CANBUS_AFTER_TORQUE_MS);
+}
+
+HAL_StatusTypeDef canbus_send_after_torque(canbus_t *dev, const canbus_packet_t *packet, bool quiet)
+{
+    canbus_after_torque_t *after = &dev->after;
+    if(quiet && many_errors(dev)) return HAL_BUSY;
+
+    HAL_StatusTypeDef status = HAL_BUSY;
+    taskENTER_CRITICAL();
+    if(still_open(after) && (after->taken < after->limit))
+    {
+        if(dev->tx_pending_mailbox_mask == 0u)
         {
-            status = HAL_ERROR;
+            uint32_t mailbox = 0u;
+            status = load_locked(dev, packet, &mailbox);
+            if((status == HAL_OK) && quiet) after->quiet_pending = mailbox;
         }
         else
         {
-            dev->feedback_pending = packet->id == AMS_ECU_DIAG_FEEDBACK_CAN_ID ?
-                                    selected_mailbox : 0u;
-            dev->link_pending = packet->id == DFU_CAN_ID_CLI_IN ? selected_mailbox : 0u;
-            dev->tx_pending_mailbox_mask |= selected_mailbox;
-            dev->tx_complete_mailbox_mask &= ~selected_mailbox;
-            dev->tx_abort_mailbox_mask &= ~selected_mailbox;
-            dev->tx_mailbox = selected_mailbox;
-            if(mailbox != NULL) *mailbox = selected_mailbox;
+            after->waiting[after->count] = *packet;
+            after->waiting_quiet[after->count] = quiet;
+            after->count++;
+            status = HAL_OK;
         }
+        if(status == HAL_OK) after->taken++;
     }
     taskEXIT_CRITICAL();
     return status;
 }
 
-/* RQCP is write-one-to-clear. Never echo a TSR snapshot during cancellation. */
-static void request_abort(CAN_HandleTypeDef *hcan, uint32_t mask)
+/* In the CAN interrupt, when the message before it is done. */
+static void __attribute__((noinline)) load_next_isr(canbus_t *dev)
 {
-#ifdef ECU_HOST_TEST
-    (void)HAL_CAN_AbortTxRequest(hcan, mask);
-#else
-    hcan->Instance->TSR = ((mask & CAN_TX_MAILBOX0) ? CAN_TSR_ABRQ0 : 0u) |
-                          ((mask & CAN_TX_MAILBOX1) ? CAN_TSR_ABRQ1 : 0u) |
-                          ((mask & CAN_TX_MAILBOX2) ? CAN_TSR_ABRQ2 : 0u);
-#endif
+    canbus_after_torque_t *after = &dev->after;
+    if(!still_open(after) || (after->next >= after->count) || (dev->tx_pending_mailbox_mask != 0u))
+    {
+        return;
+    }
+    const uint8_t i = after->next++;
+    uint32_t mailbox = 0u;
+    if((after->waiting_quiet[i] && many_errors(dev)) ||
+       (load_locked(dev, &after->waiting[i], &mailbox) != HAL_OK))
+    {
+        after->dropped += 1u + (uint32_t)(after->count - after->next);
+        after->next = after->count;
+        return;
+    }
+    if(after->waiting_quiet[i]) after->quiet_pending = mailbox;
 }
 
 HAL_StatusTypeDef canbus_wait_tx_complete(canbus_t *dev, uint32_t mailbox,
@@ -509,6 +600,13 @@ static void canbus_tx_callback_isr(canbus_t *dev, uint32_t mailbox,
         if(*count != UINT32_MAX) ++*count;
         return;
     }
+    if((dev->after.quiet_pending & mailbox) != 0u)
+    {
+        dev->after.quiet_pending = 0u;
+        if(completed) dev->after.quiet_sent++;
+        else dev->after.quiet_lost++;
+        return;
+    }
     if((dev->link_pending & mailbox) != 0u)
     {
         dev->link_pending = 0u;
@@ -530,6 +628,7 @@ static void canbus_tx_callback_isr(canbus_t *dev, uint32_t mailbox,
 void canbus_tx_complete_isr(canbus_t *dev, uint32_t mailbox)
 {
     canbus_tx_callback_isr(dev, mailbox, true);
+    if((dev != NULL) && dev->after.open) load_next_isr(dev);
 }
 
 void canbus_tx_abort_isr(canbus_t *dev, uint32_t mailbox)
@@ -542,7 +641,8 @@ uint32_t canbus_tx_error_isr(canbus_t *dev, uint32_t error_code)
     if(dev == NULL) return error_code;
     /* Only arbitration loss on a positively identified best-effort packet
      * is diagnostic. Preserve all simultaneous controller and bus faults. */
-    const uint32_t diagnostic = dev->feedback_pending & dev->tx_pending_mailbox_mask;
+    const uint32_t diagnostic = (dev->feedback_pending | dev->after.quiet_pending) &
+                                dev->tx_pending_mailbox_mask;
     uint32_t report = error_code;
     if(diagnostic == CAN_TX_MAILBOX0) report &= ~HAL_CAN_ERROR_TX_ALST0;
     if(diagnostic == CAN_TX_MAILBOX1) report &= ~HAL_CAN_ERROR_TX_ALST1;
@@ -583,6 +683,9 @@ uint32_t canbus_tx_error_isr(canbus_t *dev, uint32_t error_code)
             request_abort(dev->hcan, pending);
         }
     }
+    /* Lost to a message with a higher priority: go on with the next. Any other error: stop. */
+    const uint32_t lost_turn = HAL_CAN_ERROR_TX_ALST0 | HAL_CAN_ERROR_TX_ALST1 | HAL_CAN_ERROR_TX_ALST2;
+    if(dev->after.open && (error_code != 0u) && ((error_code & ~lost_turn) == 0u)) load_next_isr(dev);
     return report;
 }
 

@@ -176,13 +176,17 @@ feedback = can_task[feedback_start:feedback_end]
 for required_text in [
     "HAL_CAN_GetTxMailboxesFreeLevel",
     "feedback_tx_deferred_count",
-    "canbus_transmit_ready",
+    "canbus_send_after_torque",
     "AMS_ECU_DIAG_FEEDBACK_CAN_ID",
 ]:
     if required_text not in feedback:
         raise SystemExit(f"FAIL feedback nonblocking contract missing: {required_text}")
 if "canbus_wait_tx_ready" in feedback or "osDelay" in feedback or "taskYIELD" in feedback:
     raise SystemExit("FAIL ECU->AMS observability feedback contains a blocking/waiting TX path")
+
+gap = can_c[can_c.find("void canbus_after_torque_open("):can_c.find("HAL_StatusTypeDef canbus_wait_tx_complete(")]
+if any(word in gap for word in ("canbus_wait", "osDelay", "taskYIELD", "vTaskDelay")):
+    raise SystemExit("FAIL a message after the torque command waits")
 
 # Post-run logger must preserve source and receive-side loss evidence.
 for field in [
