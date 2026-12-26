@@ -62,6 +62,10 @@ class Adapter:
         self.name = f"{interface} {channel or ''}".strip()
         self.begin = time.monotonic()
 
+    def only(self, ids):
+        """receive() gives only these messages."""
+        self.bus.set_filters([{"can_id": i, "can_mask": 0x7FF, "extended": False} for i in ids])
+
     def receive(self, timeout):
         """(time in s, id, data) or None."""
         m = self.bus.recv(timeout)
@@ -70,7 +74,10 @@ class Adapter:
         return time.monotonic() - self.begin, m.arbitration_id, bytes(m.data)
 
     def send(self, can_id, data):
-        self.bus.send(self.can.Message(arbitration_id=can_id, data=data, is_extended_id=False), timeout=0.1)
+        try:
+            self.bus.send(self.can.Message(arbitration_id=can_id, data=data, is_extended_id=False), timeout=0.1)
+        except self.can.CanError:
+            pass            # no board on the bus: the same as a lost message
 
     def close(self):
         self.bus.shutdown()
