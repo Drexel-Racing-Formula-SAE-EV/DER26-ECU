@@ -3,6 +3,7 @@
 
 #include <string.h>
 
+#include "app/can/ecu_broadcast.h"
 #include "app/logging/ecu_data_logger.h"
 #include "app/logging/ecu_reg_table.h"
 #include "app/logging/ecu_rtos_log.h"
@@ -173,7 +174,7 @@ static void capture(const app_data_t *app, log_feed_t *f)
 }
 
 /* The ECU's own numbers, in the same form as the AMS sends its own in 0x6C8 and 0x6C9.
- * These two IDs are only in the raw log, never on the bus. */
+ * These two IDs are only in the raw log, and on the bus with ECU_PI_BROADCAST. */
 #define ECU_TASK_LOG_ID       0x6F2u
 #define ECU_CAN_ERRORS_LOG_ID 0x6F3u
 #define ECU_TASK_PERIOD_MS    100u
@@ -184,6 +185,7 @@ static void to_ring(uint32_t id, const uint8_t payload[8])
     taskENTER_CRITICAL();   /* the CAN interrupt writes the ring too */
     ecu_data_logger_can_rx_isr(id, true, false, 8u, payload, false, false, false);
     taskEXIT_CRITICAL();
+    if(ECU_PI_BROADCAST) ecu_broadcast_add(id, payload);
 }
 
 static void run_stats(const app_data_t *app, uint32_t now)
@@ -240,6 +242,7 @@ static void register_changed(void *context, uint8_t number, const char *name, ui
     changed[changed_count % REGISTERS] = (log_register_t){number, name, was, is};
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
     changed_count++;
+    if(ECU_PI_BROADCAST) ecu_broadcast_register(number, is);
 }
 
 bool log_feed_register(uint32_t *seen, log_register_t *out)
@@ -261,7 +264,7 @@ void log_feed_step(const app_data_t *app, uint32_t now)
         timeline_release();
         timelines_released++;
     }
-    if(!ecu_data_logger_recording()) return;
+    if(!ecu_data_logger_recording() && !ECU_PI_BROADCAST) return;
     run_stats(app, now);
     ecu_reg_check_poll(now, register_changed);
 }

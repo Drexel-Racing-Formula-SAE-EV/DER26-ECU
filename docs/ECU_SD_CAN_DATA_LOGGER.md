@@ -162,6 +162,19 @@ The existing exact safety/control filters remain in place. An additional 32-bit 
 
 Passive logger frames can populate observability fields and raw files, but they never participate in `ams_allows_torque()`. Torque authority remains based on the compact safety gate and dynamic power protocol.
 
+## Values for a logger on the bus
+
+`ECU_PI_BROADCAST=1` builds an ECU that also sends what it knows itself on the CAN bus, for a
+logger that only listens (a Raspberry Pi, for example). It is off in every preset. To use it, set
+`ECU_PI_BROADCAST=1` in `ci/stm32/presets/drive-60s.env` or `wheels-up-60s.env` and build as usual.
+
+- 32 messages, 0x700 to 0x71F, with 193 values. `can/MESSAGES.md` lists them with their rates,
+  `can/ams_ecu.dbc` decodes them. 0x6F2 to 0x6F4, otherwise only in the raw log, go out too.
+- 555 messages a second, at most 7.5 % of the bus.
+- They go out in the gap after a torque command and have the lowest priority. A lost one is not
+  sent again, is no CAN error and sets no fault. `ecu_can_other` counts the lost and dropped ones.
+- The fault bits of `ecu_faults` cover the time since the last message, so a short fault shows too.
+
 ## Bench acceptance test
 
 1. Insert the validated FAT32 card with power off.

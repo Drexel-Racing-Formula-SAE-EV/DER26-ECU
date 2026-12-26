@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "app/can/ecu_broadcast.h"
 #include "app/update/ecu_ams_link.h"
 #include "app/tasks/canbus_task.h"
 #include "app/fault_flags.h"
@@ -549,6 +550,7 @@ static void note_command_lost(app_data_t *data, uint32_t *lost)
     taskENTER_CRITICAL();
     cm200_note_command_pending(&data->board.cm200, false, 0u, 0);
     taskEXIT_CRITICAL();
+    data->board.canbus.torque_lost++;
     if(*lost < UINT32_MAX)
     {
         (*lost)++;
@@ -669,7 +671,7 @@ void canbus_task_fn(void *arg)
             continue;
         }
 
-        static uint32_t lost_commands;
+        static uint32_t lost_commands, request_ms;
         canbus_tx_request_t request;
         memset(&request, 0, sizeof(request));
         request.packet.id = CM_CANBUS_ID;
@@ -678,6 +680,8 @@ void canbus_task_fn(void *arg)
         const bool no_request = xQueueReceive(canbus->tx_queue, &request,
                                               pdMS_TO_TICKS(CANBUS_COMMAND_WAIT_MS)) != pdPASS;
         canbus_after_torque_close(canbus);
+        const uint32_t last_request_ms = request_ms;
+        request_ms = HAL_GetTick();
         if(no_request)
         {
             /* APPS task loss must actively replace the last torque command. */
@@ -867,6 +871,11 @@ void canbus_task_fn(void *arg)
         canbus_try_send_ams_feedback(data, canbus, HAL_GetTick());
         ecu_ams_link_tx_poll(canbus);
         try_send_crash(canbus, HAL_GetTick());
+        /* After a late command, resent or from a late task, the next one can come at once. */
+        const bool on_time = ((uint32_t)(HAL_GetTick() - request_ms) < CANBUS_ON_TIME_MS) &&
+                             ((uint32_t)(request_ms - last_request_ms) <= CANBUS_ON_TIME_PERIOD_MS) &&
+                             (uxQueueMessagesWaiting(canbus->tx_queue) == 0u);
+        if(ECU_PI_BROADCAST) ecu_broadcast_send(data, canbus, HAL_GetTick(), on_time);
         update_current_residual_monitor(data, HAL_GetTick());
     }
 }

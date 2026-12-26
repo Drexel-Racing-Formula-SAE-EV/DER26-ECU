@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "app/can/ecu_broadcast.h"
 #include "app/logging/ecu_data_logger.h"
 #include "config/ecu_config.h"
 #include "drivers/chip_supply.h"
@@ -231,6 +232,7 @@ static void add_row(uint8_t id, ecu_event_edge_t edge, uint32_t ms, uint32_t dur
     };
     keep_row(&row[head % ROWS]);
     head++;
+    if(ECU_PI_BROADCAST) ecu_broadcast_event(id, (uint8_t)edge, duration, value);
 }
 
 static void update(uint8_t id, bool active, int32_t value, uint32_t now)

@@ -8,6 +8,10 @@
     "status": "host-executed",
     "target": "board-integration"
   },
+  "app/can/ecu_broadcast.c": {
+    "status": "host-executed",
+    "target": "broadcast"
+  },
   "app/cli.c": {
     "status": "host-executed",
     "target": "drivers/cross-stress"
