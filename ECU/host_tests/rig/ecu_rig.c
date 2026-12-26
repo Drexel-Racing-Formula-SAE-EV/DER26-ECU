@@ -122,6 +122,16 @@ uint32_t stm32f767_cycle_counter_read(void) { return T * 216000u; }
 uint32_t stm32f767_cycles_to_us(uint32_t c) { return c / 216u; }
 
 /* --------------------------------------------------------------- CAN bus */
+/* RIG_RECORD=file, for compare_builds.py: every message to the inverter as it is loaded, and
+ * after it what the ECU says about it. */
+static FILE *record;
+static void record_message(const uint8_t d[8])
+{ if(record) fprintf(record, "%u message torque %d enable %d counter %d rest %02x%02x%02x%02x%x\n", T, (int16_t)(d[0] | d[1] << 8), d[5] & 1, d[5] >> 4, d[2], d[3], d[4], d[6] | d[7], d[5] & 14); }
+static void record_state(void)
+{ static int last[12]; const int now[12] = {app.torque_clamp_reason, (int)app.board.canbus.last_rejection_reason, (int)app.board.canbus.commit_rejections, app.cm200_target_torque_0p1nm, app.cm200_command_torque_0p1nm,
+    app.battery_authority_state, app.torque_clamp_output_valid, app.lift_pedal, (int)app.torque_commit_count, app.torque_clamp_overrun_fault, (int)app.board.canbus.tx_resend_count, app.current_model_residual_fault};
+  if(!record || !memcmp(last, now, sizeof now)) return; memcpy(last, now, sizeof now);
+  fprintf(record, "%u state reason %d rejection %d rejections %d target %d command %d authority %d valid %d lift %d commits %d late %d resends %d residual %d\n", T, now[0], now[1], now[2], now[3], now[4], now[5], now[6], now[7], now[8], now[9], now[10], now[11]); }
 static double rig_jitter(void) { return G.jitter; }
 static uint32_t rig_late(void) { return G.late_max ? G.late_max : 3u; }
 static bool chance(double p) { return p > 0 && (rand() / (double)RAND_MAX) < p; }
@@ -145,7 +155,7 @@ HAL_StatusTypeDef HAL_CAN_ResetError(CAN_HandleTypeDef *h) { (void)h; return HAL
 static void (*before_commit)(void);   /* a CAN message can arrive between the command and its commit */
 uint32_t HAL_CAN_GetTxMailboxesFreeLevel(CAN_HandleTypeDef *h) { (void)h; if(before_commit) before_commit(); return mb.busy ? 2u : 3u; }
 HAL_StatusTypeDef HAL_CAN_AddTxMessage(CAN_HandleTypeDef *h, CAN_TxHeaderTypeDef *x, uint8_t d[], uint32_t *m)
-{ (void)h; mb.busy = true; mb.id = x->StdId; memcpy(mb.d, d, 8); *m = CAN_TX_MAILBOX0; return HAL_OK; }
+{ (void)h; if(x->StdId == CM_CANBUS_ID) record_message(d); mb.busy = true; mb.id = x->StdId; memcpy(mb.d, d, 8); *m = CAN_TX_MAILBOX0; return HAL_OK; }
 static bool abort_req;
 HAL_StatusTypeDef HAL_CAN_AbortTxRequest(CAN_HandleTypeDef *h, uint32_t m) { (void)h; (void)m; abort_req = true; return HAL_OK; }
 bool ecu_ams_link_tx_poll(canbus_t *c) { (void)c; return false; }
@@ -168,6 +178,17 @@ static void rx(uint32_t id, const uint8_t d[8])
 static void le(uint8_t *d, int v) { d[0] = (uint8_t)v; d[1] = (uint8_t)(v >> 8); }
 static void be(uint8_t *d, int v) { d[0] = (uint8_t)(v >> 8); d[1] = (uint8_t)v; }
 
+/* Moving limits (argument "m<seed>"): explore mode in which the limits of the AMS and the CM200
+ * change all the time, also between a lost message and its resend. Own random numbers. */
+static bool moving; static uint32_t mv_state; static int cm_cap = 2300, limit_moves;
+static uint32_t mv_rand(uint32_t n) { mv_state = mv_state * 1664525u + 1013904223u; return (mv_state >> 8) % n; }
+static void move_cap(void)
+{ static const int odd[] = {0, -10, 1, 2300, 32767, 1500}; cm_cap = mv_rand(12) == 0 ? odd[mv_rand(6)] : mv_rand(3) == 0 ? 2300 : cm.cmd > 20 ? cm.cmd - 15 + (int)mv_rand(31) : (int)mv_rand(2300); }
+static void move_after_loss(void)
+{ if(!moving || mv_rand(3)) return; limit_moves++; uint8_t d[8] = {0};
+  if(mv_rand(2)) { move_cap(); d[0] = (uint8_t)cm_cap; d[1] = (uint8_t)(cm_cap >> 8); rx(CM200_TORQUE_CAP_CAN_ID, d); }
+  if(mv_rand(2)) app.board.ams.power_consumer.active_immediate.discharge.current_limit_a = (float)mv_rand(800) * .1f;
+  if(mv_rand(25) == 0) app.board.ams.power_consumer.active_immediate.discharge.authorized = 0u; }
 static double rest_torque;
 static double torque, amps, rpm = 500, rpm_max, amps_max;                     /* the motor: 60 ms lag, 500 rpm, 220 V */
 static bool no_fast; static double bus_v = 220, motor_eff = .9, amps_seen, amps_noise, rpm_noise; static uint32_t amps_delay; static int dcl_0p1a = 800;   /* the AMS sees the current amps_delay later */
@@ -187,7 +208,7 @@ static void bus_step(void)
 {
   if(mb.busy) { const bool dead = F.bus_dead || F.ecu_tx_dead; const bool lost = dead || chance(F.ecu_tx_loss);
     mb.busy = false;
-    if(lost) { tx_lost++; const uint32_t e = dead ? HAL_CAN_ERROR_TX_TERR0 : HAL_CAN_ERROR_TX_ALST0; (void)canbus_tx_error_isr(&app.board.canbus, e); }
+    if(lost) { tx_lost++; if(mb.id == CM_CANBUS_ID) move_after_loss(); const uint32_t e = dead ? HAL_CAN_ERROR_TX_TERR0 : HAL_CAN_ERROR_TX_ALST0; (void)canbus_tx_error_isr(&app.board.canbus, e); }
     else { if(!F.tx_mute) canbus_tx_complete_isr(&app.board.canbus, CAN_TX_MAILBOX0);
       if(mb.id == CM_CANBUS_ID && cm.up) { const bool en = mb.d[5] & 1u; if((mb.d[5] >> 4) == cm.next || !cm.seen) { cm.seen = true; cm.next = (uint8_t)(((mb.d[5] >> 4) + 1) & 15);
           const bool was_on = cm.en; const int16_t asked = (int16_t)(mb.d[0] | mb.d[1] << 8); if(!en) cm.lockout = false; cm.en = en && !cm.lockout && !cm.tripped; if(cm.en && !was_on) cm.on_at = T;
@@ -206,7 +227,7 @@ static void bus_step(void)
       memset(d, 0, 8); d[0] = !air_closed ? 1 : !cm.en ? 4 : T - cm.on_at < cm_restart_ms ? 5 : 6; d[2] = 1; d[5] = (uint8_t)(cm.next << 4); d[6] = (uint8_t)((cm.en ? 1 : 0) | (cm.lockout ? 0x80 : 0)); d[7] = 1; if(F.cm_odd) d[2] = 200; SEND(CM200_INTERNAL_STATES_CAN_ID);
       memset(d, 0, 8); if(F.cm_fault || cm.tripped) d[4] = 1; SEND(CM200_FAULTS_CAN_ID);
       memset(d, 0, 8); le(d, cm.cmd + ((cm.cmd && getenv("RIG_ECHO")) ? atoi(getenv("RIG_ECHO")) : 0)); le(d + 2, (int)lrint(torque * 10)); memcpy(d + 4, &cm.timer, 4); SEND(CM200_TORQUE_TIMER_CAN_ID);
-      memset(d, 0, 8); le(d, 2300); le(d + 2, 0); SEND(CM200_TORQUE_CAP_CAN_ID); }
+      if(moving && mv_rand(10) == 0) move_cap(); memset(d, 0, 8); le(d, cm_cap); le(d + 2, 0); SEND(CM200_TORQUE_CAP_CAN_ID); }
     if(T % 100u == 4u) { memset(d, 0, 8); le(d, 300); le(d + 2, 350); le(d + 4, 400); SEND(CM200_TEMPERATURES_1_CAN_ID); SEND(CM200_TEMPERATURES_2_CAN_ID); SEND(CM200_TEMPERATURES_3_CAN_ID); } }
   torque += ((air_closed ? cm.cmd * 0.1 : 0.0) - torque) / 60.0; 
   if(G.free_wheels) { /* 0.05 kg m2, light drag, torque fades above 5000 rpm */
@@ -233,9 +254,10 @@ static uint8_t last[2048][8];                        /* stuck AMS: repeats its l
   if(T % 20u == 7u) { acc += amps_seen; nacc++; memset(d, 0, 8); be(d, (int)lrint(amps_seen * 10)); d[2] = !F.ams_iinvalid; d[3] = fseq++; if(!no_fast) ASEND(0x68Cu); }
   if(T % 100u == 8u) { const double avg = nacc ? acc / nacc : 0; acc = 0; nacc = 0;
     const bool v = !F.ams_vinvalid; memset(d, 0, 8); d[0] = AMS_ECU_COMPACT_PROTOCOL_VERSION; d[1] = seq++; d[2] = 1; d[3] = (uint8_t)((ams_bms_ok ? 1 : 0) | (v ? 0x10 : 0) | (F.ams_iinvalid ? 0 : 0x20) | (F.ams_warn ? 8 : 0) | 0x40); ASEND(0x680u);
-    memset(d, 0, 8); be(d, 2220); be(d + 2, (int)lrint(avg * 10)); be(d + 4, 3700); be(d + 6, 3710); ASEND(0x681u);
+    memset(d, 0, 8); be(d, AMS_TOTAL_CELL_COUNT * 37); be(d + 2, (int)lrint(avg * 10)); be(d + 4, 3700); be(d + 6, 3710); ASEND(0x681u);
     memset(d, 0, 8); be(d, 300); be(d + 2, 200); be(d + 4, 250); d[6] = 50; if(F.ams_warn) { be(d, 470); be(d + 2, 430); be(d + 4, 450); d[7] = 5; } ASEND(0x682u);
     memset(d, 0, 8); d[6] = AMS_TOTAL_CELL_COUNT; d[7] = AMS_TOTAL_TEMP_COUNT; ASEND(0x683u);
+    if(moving) dcl_0p1a = mv_rand(3) ? 800 : 20 + (int)mv_rand(780);
     uint8_t p[DER26_POWER_CORE_FRAME_COUNT][8]; const uint8_t ok = DER26_POWER_FLAG_VALID | DER26_POWER_FLAG_AUTHORITY_VALID;
     if(v && !F.ams_iinvalid && !limit_zero()) make_bundle(ctr, p, ok, ok); else make_zero_bundle(ctr, p);
     if(v && !F.ams_iinvalid && !limit_zero() && dcl_0p1a != 800) { put_u16(p[0], 2u, (uint16_t)dcl_0p1a); for(int k = 2; k < 4; k++) if(p[3][k] * 10 > dcl_0p1a) p[3][k] = (uint8_t)(dcl_0p1a / 10);
@@ -402,10 +424,10 @@ static void explore_setup(unsigned seed)
   G.rest = rnd01() < .3 ? rnd01() * 6 : 0; G.noise = rnd01() < .3 ? rnd01() * 1.5 : 0; G.drift = rand() & 1; G.free_wheels = rnd01() < .3; if(G.free_wheels) rpm = 0;
   for(int i = 0; i < nev; i++) { ev[i].e = rand() % E_N; ev[i].at = (uint32_t)rand() % 8000u; ev[i].len = (uint32_t)exp(rnd01() * log(6000.0)); ev[i].v = rnd01(); if(!ev[i].len) ev[i].len = 1; } }
 static void explore(uint32_t t)
-{ memset(&F, 0, sizeof F); G.jitter = 0;
+{ memset(&F, 0, sizeof F); G.jitter = 0; if(moving) F.ecu_tx_loss = .15;
   for(int i = 0; i < nev; i++) { const uint32_t k = t - ev[i].at; const double v = ev[i].v; if(t < ev[i].at || k >= ev[i].len) continue;
     switch(ev[i].e) {
-      case E_TXLOSS: F.ecu_tx_loss = v * .5; break; case E_AMSLOSS: F.ams_loss = v * .5; break; case E_CMLOSS: F.cm_loss = v * .5; break;
+      case E_TXLOSS: F.ecu_tx_loss = fmax(F.ecu_tx_loss, v * .5); break; case E_AMSLOSS: F.ams_loss = v * .5; break; case E_CMLOSS: F.cm_loss = v * .5; break;
       case E_TXDEAD: F.ecu_tx_dead = true; break; case E_AMSDEAD: F.ams_dead = true; break; case E_CMDEAD: F.cm_dead = true; break; case E_BUSDEAD: F.bus_dead = true; break;
       case E_BMSPIN: F.bms_fail = true; break; case E_IMDPIN: F.imd_fail = true; break; case E_BSPDPIN: F.bspd_fail = true; break; case E_MTRPIN: F.mtr_fault = true; break;
       case E_TSAL: F.tsal_off = true; break; case E_MOK: F.mtr_nok = true; break;
@@ -439,9 +461,15 @@ int RIG_MAIN(int argc, char **argv)
   setvbuf(stdout, NULL, _IOLBF, 0);
   if(getenv("RIG_CM_RESTART_MS")) cm_restart_ms = (uint32_t)atoi(getenv("RIG_CM_RESTART_MS"));
   if(argc < 2) { printf("%zu\n", sizeof sc / sizeof *sc); return 0; }
-  static const scen_t fz = {"random", fuzz}; static const scen_t xs = {"explore", explore}; const bool xp = argv[1][0] == 'x'; const int n = atoi(argv[1] + xp); const bool rnd = !xp && n >= 1000; const scen_t *s = xp ? &xs : rnd ? &fz : &sc[n]; const bool trace = argc > 2; srand(rnd ? n : getenv("RIG_SEED") ? atoi(getenv("RIG_SEED")) : 7);
+  static const scen_t fz = {"random", fuzz}; static const scen_t xs = {"explore", explore}; moving = argv[1][0] == 'm'; const bool xp = moving || argv[1][0] == 'x'; const int n = atoi(argv[1] + xp); const bool rnd = !xp && n >= 1000; const scen_t *s = xp ? &xs : rnd ? &fz : &sc[n]; const bool trace = argc > 2; srand(rnd ? n : getenv("RIG_SEED") ? atoi(getenv("RIG_SEED")) : 7);
   memset(&app, 0, sizeof app); app.apps_fault = app.bse_fault = app.ams_fault = app.cm200_fault = true; app.rtd_mode = RTD_AWAIT_TSAL; app.current_source_epoch = 1;
+#ifdef RIG_MODEL
+  extern const ecu_pack_current_calibration_t *rig_calibration(void);
+  if(!ecu_pack_current_calibration_qualify(rig_calibration(), 1u, &app.pack_current_calibration_runtime)) { puts("bad calibration"); return 2; }
+#else
   (void)ecu_pack_current_calibration_qualify(&g_ecu_pack_current_calibration, 1u, &app.pack_current_calibration_runtime);
+#endif
+  if(getenv("RIG_RECORD") && !(record = fopen(getenv("RIG_RECORD"), "w"))) return 2; mv_state = (uint32_t)n;
   if(xp) explore_setup((unsigned)n); if(getenv("RIG_AMS_FRAMES")) { replay = fopen(getenv("RIG_AMS_FRAMES"), "rb"); replay_on = replay != NULL; } if(s->pre) s->pre(); if(rnd) { if(n % 2) G.jitter = .1; G.drift = (n % 3) == 0; G.free_wheels = (n % 5) == 0; }
   ams_init(&app.board.ams); cm200_init(&app.board.cm200); ecu_char_limiter_init(&app.char_limiter);
   poten_init(&app.board.apps1, APPS1_0, APPS1_100, &a1); poten_init(&app.board.apps2, APPS2_0, APPS2_100, &a2);
@@ -449,9 +477,14 @@ int RIG_MAIN(int argc, char **argv)
   canbus_device_init(&app.board.canbus, &hcan, &hdr); app.board.stm32f767.adc3_mutex = &a3;
   app.can_start_pending = app.canbus_hw_fault = !app.board.canbus.started;
   rtd_task_start(&app); error_task_start(&app); canbus_task_start(&app); bse_task_start(&app); apps_task_start(&app); bppc_task_start(&app);
-  const uint32_t INJ = 22000u, END = getenv("RIG_END") ? (uint32_t)atoi(getenv("RIG_END")) : argv[1][0] == 'x' ? 50000u : 46000u; int rtd_lost = 0, air_open = 0; double before = 0, mn = 1e9, maxjump = 0, prev = 0; uint32_t t90 = 0, zero = 0; int off0 = 0; bool below = false;
+  const uint32_t INJ = 22000u, END = getenv("RIG_END") ? (uint32_t)atoi(getenv("RIG_END")) : xp ? 50000u : 46000u; int rtd_lost = 0, air_open = 0; double before = 0, mn = 1e9, maxjump = 0, prev = 0; uint32_t t90 = 0, zero = 0; int off0 = 0; bool below = false;
   for(T = 1; T < END; T++) {
     app.cool_heartbeat_tick = T;
+#ifdef RIG_MODEL
+    /* The residual monitor latches until a reset when it starts before the AMS sends. This
+     * build is only for comparing torque, so start it again often enough to drive. */
+    if(T < 9000u || T % 1000u == 0u) { memset(&app.current_residual_monitor, 0, sizeof app.current_residual_monitor); app.current_model_residual_fault = false; }
+#endif
     /* The driver: brake, press RTD, wait for it, release the brake, press the
      * pedal. Tries again every 4 s while it is not armed. */
     
@@ -469,7 +502,7 @@ int RIG_MAIN(int argc, char **argv)
     static uint32_t open_at = 0; if(!air_closed && T >= 9000u && T - open_at > 1500u && fw_ok && ams_bms_ok && (!open_at || G.rearm)) air_closed = true;
     if(air_closed && (!fw_ok || !ams_bms_ok)) { air_closed = false; open_at = T; if(T >= INJ) air_open++; if(trace) printf("%u AIRs open fw=%d bms=%d\n", T, fw_ok, ams_bms_ok); }
     static rtd_state_t pr; if(app.rtd_mode != pr) { if(pr == RTD_ENABLED && T >= INJ) rtd_lost++; if(trace) printf("%u rtd %d->%d\n", T, pr, app.rtd_mode); pr = app.rtd_mode; }
-    run_tasks();
+    run_tasks(); record_state();
     if(T == INJ - 1u) { before = torque < 5 ? 80 : torque; off0 = cmds_off; prev = torque; }
     if(ped.n && app.board.cm200.torque_echo_mismatch_count > ped.echo_run) ped.echo_run = app.board.cm200.torque_echo_mismatch_count;
     if(T >= INJ) { if(torque < mn) mn = torque; if(cm.cmd == 0) zero++; if(torque < .9 * before) below = true; if(below && !t90 && torque >= .9 * before) t90 = T - INJ;
@@ -478,6 +511,7 @@ int RIG_MAIN(int argc, char **argv)
     if(trace && T >= INJ && (T - INJ) % (argc > 2 && !strcmp(argv[2], "t2") ? 1u : 50u) == 0u && T < INJ + 4000u) printf("%u cmd %d tq %.1f A %.1f lim %.1f rtd %d f: ams%d can%d%d%d apps%d bse%d bp%d cm%d/%d\n", T, cm.cmd, torque, amps, app.char_limiter.torque_limit_nm, app.rtd_mode, app.ams_fault, app.canbus_rx_fault, app.canbus_tx_fault, app.canbus_hw_fault, app.apps_fault, app.bse_fault, app.bppc_fault, app.cm200_fault, app.cm200_ready);
   }
   const char *end = torque >= .9 * before ? "recovers" : app.char_limiter.fault_latched || app.cm200_runtime_fault_latched || app.board.canbus.tx_outcome_uncertain_latched ? "NEEDS ECU RESET" : rtd_lost ? "needs RTD again" : (throttle_pct > 5 ? "lift pedal, then drives" : "REDUCED TORQUE");
+  if(record) { fprintf(record, "end lost %d moves %d\n", tx_lost, limit_moves); fclose(record); }
   if(rnd) return bad_rules != 0;
   if(!strncmp(end, "lift", 4) && strncmp(s->name, "inverter noise", 14)) rule("nothing says that the pedal must be lifted", !app.lift_pedal && app.rtd_mode == RTD_ENABLED && cm.cmd == 0 && !app.ams_fault && !app.apps_fault && !app.bse_fault && !app.bppc_fault && !app.cm200_fault && app.cm200_ready && throttle_pct > 5);
   /* 30 Nm, or at high speed half of the power that the current limit allows. */

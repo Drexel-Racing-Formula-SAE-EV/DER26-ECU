@@ -170,6 +170,7 @@ help:
 	@echo "  make can-v4-contract-gate Verify DER26-CAN-V4 IDs/filter/commit/feedback contracts"
 	@echo "  make can-clock-contract-gate Verify 1M/500k/250k HSE-derived CAN timing"
 	@echo "  make derflash-test Run the USB update tool against a fake serial port"
+	@echo "  make torque-compare OLD=<ECU folder> Compare every inverter message with another version"
 	@echo "  make ci         Run unit, regression, power protocol, SIL, gates, and analyzer targets"
 	@echo "  make kernel-test Run the real FreeRTOS kernel in the emulator (qemu-system-arm)"
 	@echo "  make clean      Remove build outputs"
@@ -301,6 +302,14 @@ fault-rig: make-build-dir
 	python3 rig/run_rig.py $(BUILD_DIR)/ecu_rig_relaxed 300 relaxed
 	RIG_RELAXED=1 RIG_BUILD=drive bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/ecu_rig_drive_relaxed
 	python3 rig/run_rig.py $(BUILD_DIR)/ecu_rig_drive_relaxed 300 drive relaxed
+
+# Same inverter messages as another version: make torque-compare OLD=/tmp/old/ECU
+.PHONY: torque-compare torque-compare-test
+torque-compare:
+	@test -n "$(OLD)" || (echo "ERROR: set OLD to the ECU folder of the old version"; exit 1)
+	$(PYTHON) rig/compare_builds.py $(OLD) $(ECU_ROOT)
+torque-compare-test:
+	$(PYTHON) rig/compare_builds.py --self-test
 
 .PHONY: torque-path
 torque-path: make-build-dir
@@ -661,7 +670,7 @@ static-allocation-gate:
 		(echo "ERROR: FreeRTOS dynamic allocation remains enabled"; exit 1)
 	@echo "PASS ECU application RTOS objects are statically allocated"
 
-ci: can-messages-test can-fuzz-test torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test rtos-log-test pin-log-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test analyze
+ci: can-messages-test can-fuzz-test torque-compare-test torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test rtos-log-test pin-log-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test analyze
 
 clang-ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test rtos-log-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test clang-analyze
 
