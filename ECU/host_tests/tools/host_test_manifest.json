@@ -311,6 +311,10 @@
     "status": "host-executed",
     "target": "torque-clamp/rev7-invariants"
   },
+  "logic/torque/torque_chain.c": {
+    "status": "host-executed",
+    "target": "torque-chain"
+  },
   "shared/boot/dfu_link.c": {
     "status": "target-and-static",
     "target": "core-host-syntax/headless-build",

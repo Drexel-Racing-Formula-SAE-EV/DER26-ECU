@@ -170,6 +170,7 @@ help:
 	@echo "  make can-v4-contract-gate Verify DER26-CAN-V4 IDs/filter/commit/feedback contracts"
 	@echo "  make can-clock-contract-gate Verify 1M/500k/250k HSE-derived CAN timing"
 	@echo "  make derflash-test Run the USB update tool against a fake serial port"
+	@echo "  make torque-chain Run torque_chain.c against the frozen code it came from"
 	@echo "  make torque-compare OLD=<ECU folder> Compare every inverter message with another version"
 	@echo "  make ci         Run unit, regression, power protocol, SIL, gates, and analyzer targets"
 	@echo "  make kernel-test Run the real FreeRTOS kernel in the emulator (qemu-system-arm)"
@@ -315,6 +316,22 @@ torque-compare-test:
 torque-path: make-build-dir
 	bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/torque_path_test torque_path_test.c
 	$(BUILD_DIR)/torque_path_test
+
+# torque_chain.c against the frozen code it came from, in the three vehicle profiles
+VEHICLE_FLAGS := -DECU_BUILD_PROFILE=1 -DECU_BSPD_INTERFACE_3V3_VALIDATED=1 $(patsubst %,-DECU_%_VALIDATED=1,CM200_CAN_CONTRACT \
+	AMS_POWER_CLAMP PINMAP APPS_CALIBRATION BSE_CALIBRATION DISCRETE_INPUTS AMS_PROTOCOL COOLING RTOS_MEMORY WCET CAN_LOAD WATCHDOG SAFE_OUTPUTS)
+TORQUE_CHAIN_SRC := power/torque_chain_test.c $(ECU_ROOT)/logic/torque/torque_chain.c $(ECU_ROOT)/logic/torque/ecu_characterization_limiter.c \
+	$(ECU_ROOT)/logic/pedals/ecu_pedal_event.c $(ECU_ROOT)/logic/faults/ecu_safety.c $(POWER_MODEL_SRC)
+TORQUE_CHAIN_wheels := -DECU_AMS_SEGMENT_COUNT=4 -DECU_WHEELS_UP_60S=1 -DECU_WHEELS_UP_CHARACTERIZATION=1
+TORQUE_CHAIN_drive := -DECU_AMS_SEGMENT_COUNT=4 -DECU_DRIVE_60S=1 -DECU_CURRENT_LIMITER_VALIDATED=1 -DECU_INVERTER_RESTART_VALIDATED=1
+TORQUE_CHAIN_model := -DECU_CURRENT_MODEL_VALIDATED=1 -DECU_CURRENT_RESIDUAL_VALIDATED=1 \
+	-DECU_CURRENT_RESIDUAL_UNCERTAINTY_NEG_0P1A=10u -DECU_CURRENT_RESIDUAL_UNCERTAINTY_POS_0P1A=10u
+TORQUE_CHAIN_RUNS ?= 2000000
+.PHONY: torque-chain torque-chain-wheels torque-chain-drive torque-chain-model
+torque-chain: torque-chain-wheels torque-chain-drive torque-chain-model
+torque-chain-wheels torque-chain-drive torque-chain-model: torque-chain-%: make-build-dir
+	$(CC) $(CFLAGS_COMMON) -O2 -Wno-unused-function $(VEHICLE_FLAGS) $(TORQUE_CHAIN_$*) $(TORQUE_CHAIN_SRC) -o $(BUILD_DIR)/torque_chain_test_$* $(LDLIBS)
+	$(BUILD_DIR)/torque_chain_test_$* $(TORQUE_CHAIN_RUNS)
 
 .PHONY: limiter-sim
 limiter-sim: make-build-dir
@@ -670,7 +687,7 @@ static-allocation-gate:
 		(echo "ERROR: FreeRTOS dynamic allocation remains enabled"; exit 1)
 	@echo "PASS ECU application RTOS objects are statically allocated"
 
-ci: can-messages-test can-fuzz-test torque-compare-test torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test rtos-log-test pin-log-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test analyze
+ci: can-messages-test can-fuzz-test torque-chain torque-compare-test torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test rtos-log-test pin-log-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test analyze
 
 clang-ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test rtos-log-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test clang-analyze
 

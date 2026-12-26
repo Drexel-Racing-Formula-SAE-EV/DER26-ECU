@@ -99,13 +99,6 @@ typedef enum { SIDE_TASK_CLI, SIDE_TASK_ACC, SIDE_TASK_DASHBOARD, SIDE_TASK_LOGG
 #define DASH_PRIO 3
 #define LOGGER_PRIO 2
 
-/* Torque at 100% pedal. A build with a lower ceiling uses all of the pedal for it. */
-#if ECU_PACK_60S
-#define PEDAL_FULL_TORQUE_0P1NM ECU_WHEELS_UP_MOTORING_CEILING_0P1NM
-#else
-#define PEDAL_FULL_TORQUE_0P1NM (MAXTRQ * 10)
-#endif
-
 typedef struct {
 	volatile int throttle;
 	/* APPS characterization (read-only diagnostics, `apps` CLI). Min/max of
