@@ -58,11 +58,11 @@ The final CAN hardware commit is a meaningful state-transition boundary. Command
 
 The application uses FreeRTOS with task ownership split by functional responsibility. The current task set includes:
 
-- `apps_task.c` — accelerator input processing/plausibility; runs the torque chain (`logic/torque/torque_chain.c`) and queues its result.
+- `apps_task.c` — accelerator input processing/plausibility; runs steps 1 to 6 of the torque chain (`logic/torque/torque_chain.c`) and queues its result.
 - `bse_task.c` — brake sensing/plausibility.
 - `bppc_task.c` — protected input/state handling.
 - `rtd_task.c` — ready-to-drive state logic.
-- `canbus_task.c` — CAN supervision, command publication, protocol consumers.
+- `canbus_task.c` — CAN supervision, last check (step 7) and command publication, protocol consumers.
 - `cool_task.c` — coolant sensing/control.
 - `dashboard_task.c` — dashboard-facing state.
 - `cli_task.c` — service diagnostics. The commands are in `ECU/app/cli/`.

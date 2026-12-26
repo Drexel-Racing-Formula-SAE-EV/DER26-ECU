@@ -19,12 +19,13 @@ ROOT = Path(__file__).resolve().parents[2]
 LINKER_SCRIPT = ROOT / "ECU/board/STM32F767ZITX_FLASH_BOOT.ld"
 
 # Must exist as functions of their own.
-ALWAYS_THERE = ("apps_task_fn", "torque_chain_run")
+ALWAYS_THERE = ("apps_task_fn", "torque_chain_run", "torque_chain_last_check")
 # Every function of these files is fast, except the ones named: start-up, bookkeeping,
-# and the zero that replaces a result that came too late.
+# the zero that replaces a result that came too late, and the CAN task's copy of the rounding
+# (the CAN task itself runs from flash).
 FAST_FILES = {
     "app/tasks/apps_task.c": {"apps_task_start", "note_chain_time"},
-    "logic/torque/torque_chain.c": {"torque_chain_init", "torque_chain_too_late"},
+    "logic/torque/torque_chain.c": {"torque_chain_init", "torque_chain_too_late", "torque_nm_to_0p1nm"},
 }
 
 

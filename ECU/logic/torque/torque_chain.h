@@ -9,8 +9,9 @@
  * 5 ramp      how fast torque rises and falls
  * 6 battery   not above the battery current limit, and steps 3 and 4 once more, because a
  *             falling ramp can still be above them
+ * 7 last check  right before the inverter message is sent, against the values of that moment
  *
- * The pedal task runs these every cycle. No hardware, RTOS or globals in here.
+ * The pedal task runs 1 to 6 every cycle, the CAN task runs 7 for each send. No hardware, RTOS or globals in here.
  * Torque is in 0.1 Nm up to the ramp and in Nm in the battery step.
  */
 #ifndef TORQUE_CHAIN_H
@@ -95,6 +96,17 @@ void torque_chain_run(const torque_in_t *in, torque_state_t *state, torque_out_t
 
 /* The run took too long: zero instead. */
 void torque_chain_too_late(const torque_in_t *in, torque_state_t *state, torque_out_t *out);
+
+/* Step 7. Never above the candidate. */
+typedef struct
+{
+    ecu_torque_commit_verification_t now;
+    const ecu_char_limiter_t *limiter;  /* with ECU_MEASURED_CURRENT_LIMITER only, as is the next */
+    bool current_fresh;
+} torque_last_in_t;
+
+void torque_chain_last_check(const ecu_torque_clamp_output_t *candidate, const torque_last_in_t *in,
+                             float *torque_nm, ecu_torque_clamp_reason_t *reason);
 
 /* Nm to the 0.1 Nm of the inverter message. */
 int16_t torque_nm_to_0p1nm(float torque_nm);
