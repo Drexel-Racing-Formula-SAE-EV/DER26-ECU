@@ -157,8 +157,8 @@ with tempfile.TemporaryDirectory() as td:
     assert fuse[1]["hardware_cap_0p1A"] == "800"
 
     # The ECU###.CSV summary, with the column names the firmware writes.
-    source = (ROOT / "ECU/app/logging/ecu_data_logger.c").read_text()
-    text = source.split("decoded_header[] =", 1)[1].split(";", 1)[0]
+    source = (ROOT / "ECU/app/logging/ecu_log_row.c").read_text()
+    text = source.split("ecu_log_row_header[] =", 1)[1].split(";", 1)[0]
     names = "".join(re.findall(r'"([^"]*)"', text)).replace("\\r\\n", "").split(",")
     newest = names[-18:]
     assert newest[:6] == ["ecu_3v3_mV", "ecu_chip_0p1C", "ecu_supply_dips",
