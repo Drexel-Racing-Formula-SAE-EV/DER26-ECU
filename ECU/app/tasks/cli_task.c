@@ -209,8 +209,8 @@ int id(int argc, char *argv[])
              (unsigned)NSEGS, (unsigned)AMS_TOTAL_CELL_COUNT,
              (unsigned)AMS_TOTAL_TEMP_COUNT);
     cli_printline(cli, outline);
-	snprintf(outline, CLI_LINESZ, "source:%s cfg:0x%08lX logger:%s build:%s %s",
-	         ECU_BUILD_SOURCE_REVISION,
+	snprintf(outline, CLI_LINESZ, "commit:%08lx cfg:0x%08lX logger:%s build:%s %s",
+	         (unsigned long)ECU_FIRMWARE_COMMIT,
 	         (unsigned long)ECU_BUILD_CONFIG_FINGERPRINT,
 	         ECU_CAN_LOGGER_SCHEMA_REVISION, __DATE__, __TIME__);
 	cli_printline(cli, outline);

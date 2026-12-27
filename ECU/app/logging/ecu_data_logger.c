@@ -496,7 +496,7 @@ static bool open_session(const app_data_t *app)
         "schema=%u\r\nfirmware=%u.%u.%u\r\nprofile=%s\r\n"
         "ecu_image=%s\r\nams_image=%s\r\nreset_cause=0x%08lX\r\n"
         "reset_reason=%s\r\nbrownout_level=%s\r\n"
-        "test_relaxed=%u\r\nsource_revision=%s\r\nconfig_fingerprint=0x%08lX\r\n"
+        "test_relaxed=%u\r\nsource_revision=%08lx\r\nconfig_fingerprint=0x%08lX\r\n"
         "can_contract=%s\r\nlogger_schema=%s\r\nbuild_date=%s\r\nbuild_time=%s\r\n"
         "session=%u\r\ndecoded=%s\r\nraw=%s\r\nevents=%s\r\n"
         "raw_record_size=%u\r\nraw_endian=little\r\n"
@@ -507,7 +507,7 @@ static bool open_session(const app_data_t *app)
         ecu_fw, ams_fw, (unsigned long)app->reset_cause,
         chip_reset_name(chip_reset_reason((uint8_t)(app->reset_cause >> 24u))),
         reg_brownout_name(g_logger.feed.brownout_code),
-        (unsigned)ECU_TEST_RELAXED, ECU_BUILD_SOURCE_REVISION,
+        (unsigned)ECU_TEST_RELAXED, (unsigned long)ECU_FIRMWARE_COMMIT,
         (unsigned long)ECU_BUILD_CONFIG_FINGERPRINT,
         DER26_CAN_CONTRACT_NAME, ECU_CAN_LOGGER_SCHEMA_REVISION,
         __DATE__, __TIME__,
