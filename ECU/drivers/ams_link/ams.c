@@ -921,15 +921,13 @@ static bool ams_parse_logger_frame(ams_t *dev,
 
 bool ams_slow_current_fresh(const ams_t *dev, uint32_t now_ms, uint32_t max_age_ms)
 {
-#if ECU_TEST_RELAXED
-    /* A reading marked invalid counts like one that did not come: the last good one is
+    /* Test car: a reading marked invalid counts like one that did not come: the last good one is
      * used until it is too old. The current limiter keeps its torque limit meanwhile. */
-    if((dev != NULL) && dev->good_current_seen &&
+    if(ECU_TEST_RELAXED && (dev != NULL) && dev->good_current_seen &&
        ((uint32_t)(now_ms - dev->last_good_current_tick) <= max_age_ms))
     {
         return true;
     }
-#endif
     return (dev != NULL) && dev->current_valid && dev->compact_electrical_valid &&
         dev->compact_electrical_sane && !dev->compact_electrical_stale &&
         ((uint32_t)(now_ms - dev->last_electrical_rx_tick) <= max_age_ms);
@@ -1254,12 +1252,10 @@ static bool ams_power_authority_ok(const ams_t *dev);
  * last one for up to 1 s, then sends 0 A. Its faults and BMS_OK count as before. */
 static bool ams_readings_ok(const ams_t *dev)
 {
-#if ECU_TEST_RELAXED && AMS_POWER_AUTHORITY_REQUIRED_FOR_TORQUE
-    if(ams_power_authority_ok(dev))
+    if(ECU_TEST_RELAXED && AMS_POWER_AUTHORITY_REQUIRED_FOR_TORQUE && ams_power_authority_ok(dev))
     {
         return true;
     }
-#endif
     return dev->usable_cell_count == AMS_TOTAL_CELL_COUNT &&
            ams_temperature_coverage_ok(dev) &&
            dev->compact_electrical_sane &&
