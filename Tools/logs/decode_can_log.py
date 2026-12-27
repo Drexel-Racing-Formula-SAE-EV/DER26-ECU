@@ -101,6 +101,8 @@ ID_NAMES = {
     0x6F2: "ECU_TASK",
     0x6F3: "ECU_CAN_ERRORS",
     0x6F4: "ECU_RTOS",
+    0x706: "ECU_ACCELERATION",
+    0x707: "ECU_ROTATION",
     # Only logged, the ECU does not use them.
     0x0A8: "CM200_FLUX_ID_IQ",
     0x0AD: "CM200_MODULATION",
@@ -607,6 +609,14 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
             "sequence": data[0], "stuff": data[1], "form": data[2], "ack": data[3], "bit": data[4],
             "crc": data[5], "transmit_errors": data[6], "receive_errors": data[7],
         }
+    if can_id in (0x706, 0x707):
+        # The names of can/messages.toml. -32768: not known.
+        x, y, z = (None if v == -0x8000 else v for v in (be_i16(data, i) for i in (0, 2, 4)))
+        scale, unit = (1000, "g") if can_id == 0x706 else (10, "degs")
+        fields = {f"{n}_{unit}": None if v is None else v / scale for n, v in (("x", x), ("y", y), ("z", z))}
+        last = be_i16(data, 6)
+        return fields | ({"temperature_C": None if last == -0x8000 else last / 10} if can_id == 0x706
+                         else {"bus_freed": be_u16(data, 6)})
     if can_id == 0x0A8:
         return {
             "flux_command_wb": le_i16(data, 0) / 1000, "flux_wb": le_i16(data, 2) / 1000,

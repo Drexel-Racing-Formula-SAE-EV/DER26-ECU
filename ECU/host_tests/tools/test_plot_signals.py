@@ -26,6 +26,8 @@ FRAMES = [
     (1012, 0x0A5, (0, 0, 0x10, 0x0E, 0, 0, 0, 0)),                   # 3600 rpm
     (1012, 0x0A5, (0, 0, 0x74, 0x0E, 0, 0, 0, 0)),                   # twice in one ms: both rows stay
     (1013, 0x68C, (0, 100, 0, 1, 0, 0, 0, 0)),                       # not valid: no current
+    (1010, 0x706, (0xFC, 0x18, 0, 0, 0x03, 0xE8, 0, 251)),           # measured before the last ones came
+    (1010, 0x707, (0xFF, 0x9C, 0, 0, 0, 5, 0, 2)),
 ]
 
 
@@ -52,7 +54,7 @@ with tempfile.TemporaryDirectory() as td:
     assert set(before.splitlines()) < set(after.splitlines())
 
     rows = list(csv.DictReader((Path(td) / "CAN000_plot.csv").open(newline="")))
-    assert [r["time"] for r in rows] == ["1.000", "1.003", "1.005", "1.007", "1.009", "1.012", "1.012", "1.013"]
+    assert [r["time"] for r in rows] == ["1.000", "1.003", "1.005", "1.007", "1.009", "1.010", "1.012", "1.012", "1.013"]
     want = {
         0: {"cm200/motor_rpm": 3000, "cm200/electrical_Hz": 500, "cm200/torque/command_Nm": 30,
             "cm200/torque/feedback_Nm": 40},
@@ -64,13 +66,15 @@ with tempfile.TemporaryDirectory() as td:
         3: {"ams/can_errors/stuff": 1, "ams/can_errors/crc": 5, "ams/can_errors/receive_errors": 7},
         4: {"ams/noise/peak1/hz": 14210, "ams/noise/peak1/mv_50a": 6, "ams/noise/peak1/verdict": 2,
             "ecu/tasks/CAN/cpu_pct": 12.3, "ecu/tasks/CAN/math_errors": 1},
-        5: {"cm200/motor_rpm": 3600}, 6: {"cm200/motor_rpm": 3700},
+        5: {"ecu/ecu_acceleration/x_g": -1, "ecu/ecu_acceleration/z_g": 1, "ecu/ecu_acceleration/temperature_C": 25.1,
+            "ecu/ecu_rotation/x_degs": -10, "ecu/ecu_rotation/z_degs": 0.5, "ecu/ecu_rotation/bus_freed": 2},
+        6: {"cm200/motor_rpm": 3600}, 7: {"cm200/motor_rpm": 3700},
     }
     for i, signals in want.items():
         for name, value in signals.items():
             assert float(rows[i][name]) == value, (i, name, rows[i].get(name))
-    assert all(rows[i]["cm200/motor_rpm"] == "" for i in (1, 2, 3, 4, 7))
-    assert "ams/cells/s3_cell14_mV" not in rows[0] and rows[7].get("ams/current/pack_current_a", "") == ""
+    assert all(rows[i]["cm200/motor_rpm"] == "" for i in (1, 2, 3, 4, 5, 8))
+    assert "ams/cells/s3_cell14_mV" not in rows[0] and rows[8].get("ams/current/pack_current_a", "") == ""
     for row in rows:
         for value in row.values():
             assert value == "" or float(value) is not None
@@ -78,7 +82,7 @@ with tempfile.TemporaryDirectory() as td:
 # Any frame of any ID gives only numbers, under a name without a comma, and never an error.
 rnd = random.Random(1)
 for _ in range(200):
-    for can_id in (*range(0x0A0, 0x0B2), *range(0x680, 0x700)):
+    for can_id in (*range(0x0A0, 0x0B2), *range(0x680, 0x700), 0x706, 0x707):
         found = plot_signals.signals(can_id, bytes(rnd.randrange(256) for _ in range(8)), decode.decode_fields)
         for name, value in found.items():
             assert isinstance(value, (int, float)) and "," not in name, (hex(can_id), name, value)

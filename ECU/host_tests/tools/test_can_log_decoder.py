@@ -160,6 +160,8 @@ with tempfile.TemporaryDirectory() as td:
     source = (ROOT / "ECU/app/logging/ecu_log_row.c").read_text()
     text = source.split("ecu_log_row_header[] =", 1)[1].split(";", 1)[0]
     names = "".join(re.findall(r'"([^"]*)"', text)).replace("\\r\\n", "").split(",")
+    assert names[-6:] == ["acc_x_mg", "acc_y_mg", "acc_z_mg", "gyro_x_0p1dps", "gyro_y_0p1dps", "gyro_z_0p1dps"]
+    names = names[:-6]
     torque = names[-8:]
     assert torque == ["torque_pedal_0p1Nm", "torque_inverter_0p1Nm", "torque_ceiling_0p1Nm",
                       "torque_ramp_0p1Nm", "torque_battery_0p1Nm", "torque_sent_0p1Nm",

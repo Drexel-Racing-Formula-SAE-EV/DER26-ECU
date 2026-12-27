@@ -274,8 +274,23 @@ static unsigned read_back(unsigned *gaps)
     return rows;
 }
 
+/* A frame of the ECU's own keeps the time that it belongs to, and goes nowhere without a session. */
+static void test_own_frame(void)
+{
+    const uint8_t data[8] = {1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u};
+    ecu_data_logger_init();
+    ecu_data_logger_own(0x706u, data, 1234u);
+    CHECK(raw_ring.head == 0u, "logged without a session");
+    g_logger.capture_active = true;
+    ecu_data_logger_own(0x706u, data, 1234u);
+    const logger_raw_record_t *const r = &raw_ring.records[0];
+    CHECK((raw_ring.head == 1u) && (r->timestamp_ms == 1234u) && (r->id == 0x706u) && (r->dlc == 8u) &&
+          (r->flags == 1u) && (memcmp(r->data, data, 8u) == 0), "at %lu ms", (unsigned long)r->timestamp_ms);
+}
+
 int main(void)
 {
+    test_own_frame();
     static uint8_t work[4096];
     unsigned gaps;
     app.reset_cause = 0x04000000u;

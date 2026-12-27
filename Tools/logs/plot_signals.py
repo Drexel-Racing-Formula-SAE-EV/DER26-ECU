@@ -132,6 +132,8 @@ def signals(can_id: int, d: bytes, decode: Decoder) -> dict[str, float]:
         return _plain(("ams" if can_id == 0x6C9 else "ecu") + "/can_errors", fields)
     if can_id in (0x6C5, 0x6F1):
         return {}
+    if can_id in (0x706, 0x707):
+        return _plain("ecu/ecu_acceleration" if can_id == 0x706 else "ecu/ecu_rotation", fields)
     folder = AMS_FOLDERS.get(can_id, f"id_{can_id:03X}")
     if can_id == 0x6F0:
         folder = "ecu_feedback"
@@ -146,7 +148,8 @@ def write_plot(path: Path, records: Iterable[tuple], decode: Decoder) -> tuple[i
     """records: timestamp_ms, sequence, id, dlc, flags, data. Returns rows and signals."""
     rows: list[tuple[int, dict[str, float]]] = []
     columns: dict[str, None] = {}
-    for ts, _, can_id, dlc, flags, data in records:
+    # The accelerometer samples come in groups, with the times they were measured at.
+    for ts, _, can_id, dlc, flags, data in sorted(records, key=lambda r: r[0]):
         if dlc != 8 or flags & 2 or not flags & 1:     # remote or extended frame
             continue
         found = signals(can_id, data, decode)

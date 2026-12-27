@@ -19,6 +19,14 @@
 #define REG_CONFIG_ACC 28
 #define REG_PWR_MGMT_1 0x6B
 #define REG_DATA 59
+#define REG_FIFO_EN 0x23
+#define REG_USER_CTRL 0x6A
+#define REG_FIFO_COUNT_H 0x72
+#define REG_FIFO_R_W 0x74
+
+#define MPU6050_SAMPLE_MS 10u		/* with the setup of board_accelerometer_init() */
+#define MPU6050_SAMPLE_BYTES 14u	/* acceleration, temperature, rotation */
+#define MPU6050_FIFO_BYTES 1024u
 #define ACCEL_XOUT_H 0x3B
 #define GYRO_XOUT_H_REG 0x43
 
@@ -102,5 +110,12 @@ typedef struct
 int mpu6050_init(mpu6050_t *dev, mpu6050_config_t *conf, I2C_HandleTypeDef *hi2c);
 
 int mpu6050_read(mpu6050_t *dev);
+
+/* The chip keeps every sample in its FIFO until it is read. Empties it and starts it. */
+int mpu6050_fifo_start(mpu6050_t *dev);
+/* Bytes that wait. A full FIFO has lost samples and has to be started again. */
+int mpu6050_fifo_count(mpu6050_t *dev, uint16_t *bytes);
+/* The oldest sample, to the same fields as mpu6050_read(). */
+int mpu6050_fifo_read(mpu6050_t *dev);
 
 #endif

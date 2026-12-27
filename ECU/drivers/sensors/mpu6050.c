@@ -54,9 +54,9 @@ int mpu6050_init(mpu6050_t *dev, mpu6050_config_t *conf, I2C_HandleTypeDef *hi2c
 	return ret;
 }
 
-int mpu6050_read(mpu6050_t *dev){
+static int read_sample(mpu6050_t *dev, uint8_t reg, uint32_t timeout_ms){
 	HAL_StatusTypeDef ret;
-	uint8_t data[14] = {0};
+	uint8_t data[MPU6050_SAMPLE_BYTES] = {0};
 	int16_t x_accR;
 	int16_t y_accR;
 	int16_t z_accR;
@@ -70,7 +70,7 @@ int mpu6050_read(mpu6050_t *dev){
 		return HAL_ERROR;
 	}
 
-	ret = HAL_I2C_Mem_Read(dev->hi2c, (dev->addr_7bit << 1), ACCEL_XOUT_H, 1, data, 14, 200);
+	ret = HAL_I2C_Mem_Read(dev->hi2c, (dev->addr_7bit << 1), reg, I2C_MEMADD_SIZE_8BIT, data, MPU6050_SAMPLE_BYTES, timeout_ms);
 	dev->error = ret;
     if(ret != HAL_OK)
     {
@@ -93,4 +93,42 @@ int mpu6050_read(mpu6050_t *dev){
     dev->temp = ((float)(tempR) / 340.0) + 36.53;
 
     return ret;
+}
+
+int mpu6050_read(mpu6050_t *dev){
+	return read_sample(dev, ACCEL_XOUT_H, 200u);
+}
+
+int mpu6050_fifo_start(mpu6050_t *dev){
+	/* Stop and empty it, then acceleration, temperature and rotation, then start it. */
+	static const uint8_t setup[3][2] = {{REG_USER_CTRL, 0x04u}, {REG_FIFO_EN, 0xF8u}, {REG_USER_CTRL, 0x40u}};
+	HAL_StatusTypeDef ret = HAL_OK;
+
+	if((dev == NULL) || (dev->hi2c == NULL))
+	{
+		return HAL_ERROR;
+	}
+	for(uint32_t i = 0u; (i < 3u) && (ret == HAL_OK); i++)
+	{
+		uint8_t value = setup[i][1];
+		ret = HAL_I2C_Mem_Write(dev->hi2c, (dev->addr_7bit << 1), setup[i][0], I2C_MEMADD_SIZE_8BIT, &value, 1, 50u);
+	}
+	dev->error = ret;
+	return ret;
+}
+
+int mpu6050_fifo_count(mpu6050_t *dev, uint16_t *bytes){
+	uint8_t data[2] = {0};
+
+	if((dev == NULL) || (dev->hi2c == NULL) || (bytes == NULL))
+	{
+		return HAL_ERROR;
+	}
+	dev->error = HAL_I2C_Mem_Read(dev->hi2c, (dev->addr_7bit << 1), REG_FIFO_COUNT_H, I2C_MEMADD_SIZE_8BIT, data, 2, 50u);
+	*bytes = (uint16_t)(((uint16_t)data[0] << 8u) | data[1]);
+	return dev->error;
+}
+
+int mpu6050_fifo_read(mpu6050_t *dev){
+	return read_sample(dev, REG_FIFO_R_W, 50u);
 }
