@@ -30,6 +30,13 @@
 #else
 #define CM200_ECHO_OVER_CUTS 0
 #endif
+/* 1: the motor temperature is only logged, whatever it reads. For wheels-up tests until the
+ * sensor is fixed. The other temperatures in the same message still count. */
+#if defined(ECU_WHEELS_UP_60S) && ECU_WHEELS_UP_60S && defined(ECU_TEST_RELAXED) && ECU_TEST_RELAXED
+#define CM200_MOTOR_TEMP_LOG_ONLY 1
+#else
+#define CM200_MOTOR_TEMP_LOG_ONLY 0
+#endif
 /* ECU_TEST_RELAXED: an older fault message says nothing about the inverter now. */
 #define CM200_FAULT_MESSAGE_MAX_AGE_MS 1000u
 

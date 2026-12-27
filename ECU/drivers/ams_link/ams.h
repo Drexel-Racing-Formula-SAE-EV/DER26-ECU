@@ -129,10 +129,11 @@ static inline uint8_t ams_logger_seq5_from_tag(uint8_t tag)
 #define AMS_THERMAL_OVERTEMP_FAULT_BIT       4u
 #define AMS_THERMAL_SEVERE_OVERTEMP_BIT      5u
 #define AMS_THERMAL_INVALID_OR_READ_FAULT_BIT 7u
-#define AMS_THERMAL_TORQUE_BLOCK_MASK \
+#define AMS_THERMAL_OVERTEMP_MASK \
     ((uint8_t)((1u << AMS_THERMAL_OVERTEMP_FAULT_BIT) | \
-               (1u << AMS_THERMAL_SEVERE_OVERTEMP_BIT) | \
-               (1u << AMS_THERMAL_INVALID_OR_READ_FAULT_BIT)))
+               (1u << AMS_THERMAL_SEVERE_OVERTEMP_BIT)))
+#define AMS_THERMAL_TORQUE_BLOCK_MASK \
+    ((uint8_t)(AMS_THERMAL_OVERTEMP_MASK | (1u << AMS_THERMAL_INVALID_OR_READ_FAULT_BIT)))
 
 typedef struct
 {
@@ -279,6 +280,9 @@ typedef struct
     uint8_t fast_current_sequence;
     uint32_t fast_current_rx_count;
     uint32_t last_fast_current_rx_tick;
+    /* The last 0x681 with a current that 0x680 called valid. */
+    uint32_t last_good_current_tick;
+    bool good_current_seen;
 
     /* 0x6C1, 1 Hz, information only. Read it through ams_cell_info(). It must
      * never refresh AMS liveness. */

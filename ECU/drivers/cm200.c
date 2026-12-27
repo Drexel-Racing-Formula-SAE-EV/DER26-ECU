@@ -385,7 +385,7 @@ bool cm200_parse_can_frame(cm200_t *dev,
             dev->torque_shudder_0p1nm = s16_le(&data[6]);
             sane = (temp_sane(dev->coolant_temp_0p1c) &&
                     temp_sane(dev->inverter_hotspot_temp_0p1c) &&
-                    temp_sane(dev->motor_temp_0p1c));
+                    (CM200_MOTOR_TEMP_LOG_ONLY || temp_sane(dev->motor_temp_0p1c)));
             break;
 
         case CM200_MOTOR_POSITION_CAN_ID:
