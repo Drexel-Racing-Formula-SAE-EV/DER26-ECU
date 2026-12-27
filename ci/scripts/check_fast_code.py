@@ -24,8 +24,9 @@ ALWAYS_THERE = ("apps_task_fn", "torque_chain_run", "torque_chain_last_check")
 # the zero that replaces a result that came too late, and the CAN task's copy of the rounding
 # (the CAN task itself runs from flash).
 FAST_FILES = {
-    "app/tasks/apps_task.c": {"apps_task_start", "note_chain_time"},
-    "logic/torque/torque_chain.c": {"torque_chain_init", "torque_chain_too_late", "torque_nm_to_0p1nm"},
+    "app/tasks/apps_task.c": {"apps_task_start", "note_chain_time", "note_torque"},
+    "logic/torque/torque_chain.c": {"torque_chain_init", "torque_chain_too_late", "torque_nm_to_0p1nm",
+                                    "torque_chain_explain"},
 }
 
 

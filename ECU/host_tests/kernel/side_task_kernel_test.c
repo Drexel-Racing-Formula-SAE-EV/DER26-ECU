@@ -195,9 +195,15 @@ static void judge_fn(void *arg)
     uart_dead = false;
     normal("output that does not go out", SIDE_TASK_CLI);
 
-    /* The longest work with the card. */
-    for(uint32_t i = 1u; i <= 40u; i++) { CHECK(ecu_data_logger_request_new_session()); watch(1500u); }
-    CHECK(session() == 40u);
+    /* The longest work with the card. Each session takes longer to open, the last one about
+     * 1.5 s, because the search for a free number starts at 0. */
+    for(uint32_t i = 1u; i <= 40u; i++)
+    {
+        CHECK(ecu_data_logger_request_new_session());
+        watch(1500u);
+        for(uint32_t k = 0u; (k < 10u) && (session() != i); k++) watch(100u);
+        CHECK(session() == i);
+    }
     normal("40 sessions on the card", SIDE_TASK_LOGGER);
     (void)ecu_data_logger_request_stop(); watch(500u);
     sd_wanted = LOGGER_SD_SOAK;

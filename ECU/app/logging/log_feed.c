@@ -156,6 +156,9 @@ static void capture(const app_data_t *app, log_feed_t *f)
 {
     capture_snapshot(app, &f->row);
     taskENTER_CRITICAL();
+    f->torque = app->torque_log;
+    taskEXIT_CRITICAL();
+    taskENTER_CRITICAL();
     f->cells = ams_cell_info(&app->board.ams, HAL_GetTick());
     f->reset = ams_chip_reset(&app->board.ams, HAL_GetTick());
     taskEXIT_CRITICAL();

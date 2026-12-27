@@ -177,14 +177,13 @@ void torque_chain_run(const torque_in_t *in, torque_state_t *state, torque_out_t
         return;
     }
 
-    int16_t torque_0p1nm = step_pedal(in);
-    torque_0p1nm = step_inverter(in, torque_0p1nm);
-    torque_0p1nm = step_ceiling(torque_0p1nm);
-    out->target_0p1nm = torque_0p1nm;
-    torque_0p1nm = step_ramp(in, state, torque_0p1nm);
-    state->ramp_0p1nm = torque_0p1nm;
+    out->pedal_0p1nm = step_pedal(in);
+    out->inverter_0p1nm = step_inverter(in, out->pedal_0p1nm);
+    out->target_0p1nm = step_ceiling(out->inverter_0p1nm);
+    out->ramp_0p1nm = step_ramp(in, state, out->target_0p1nm);
+    state->ramp_0p1nm = out->ramp_0p1nm;
 
-    out->contract.input_snapshot = battery_input(in, torque_0p1nm);
+    out->contract.input_snapshot = battery_input(in, out->ramp_0p1nm);
     out->valid = step_battery(in, &out->contract.input_snapshot, &out->contract.candidate) &&
                  out->contract.candidate.output_valid;
     finish(state, out);
@@ -196,11 +195,66 @@ void torque_chain_too_late(const torque_in_t *in, torque_state_t *state, torque_
     {
         return;
     }
+    out->too_late = true;
     ecu_torque_clamp_force_static_zero(&out->contract.input_snapshot, in->calibration,
                                        &in->clamp_state, ECU_CLAMP_REASON_DEADLINE_OVERRUN,
                                        &out->contract.candidate);
     out->valid = out->contract.candidate.output_valid;
     finish(state, out);
+}
+
+/* Step 6 applies the ceiling and the inverter limit once more: which of the three was it? */
+static torque_by_t battery_step_cause(const torque_in_t *in, const torque_out_t *out)
+{
+    int32_t without_battery = out->ramp_0p1nm;
+    torque_by_t cause = TORQUE_BY_BATTERY_LIMIT;
+    const int16_t ceiling_0p1nm = step_ceiling(out->ramp_0p1nm);
+    if(ceiling_0p1nm < without_battery)
+    {
+        without_battery = ceiling_0p1nm;
+        cause = TORQUE_BY_CEILING;
+    }
+    if(in->available_0p1nm < without_battery)
+    {
+        without_battery = (in->available_0p1nm > 0) ? in->available_0p1nm : 0;
+        cause = TORQUE_BY_INVERTER_LIMIT;
+    }
+    return (out->command_0p1nm < without_battery) ? TORQUE_BY_BATTERY_LIMIT : cause;
+}
+
+torque_by_t torque_chain_explain(const torque_in_t *in, const torque_out_t *out, bool fault,
+                                 uint32_t *lowered)
+{
+    torque_by_t by = TORQUE_BY_PEDAL;
+    *lowered = 0u;
+    if(!out->gate_open)
+    {
+        by = in->torque_ok ? (in->lift_pedal_first ? TORQUE_BY_LIFT_PEDAL : TORQUE_BY_NOT_READY) :
+             fault ? TORQUE_BY_FAULT : TORQUE_BY_NOT_READY;
+        if(step_pedal(in) > 0) *lowered |= 1u << by;
+        return by;
+    }
+    if(out->inverter_0p1nm < out->pedal_0p1nm)
+    {
+        by = TORQUE_BY_INVERTER_LIMIT;
+        *lowered |= 1u << by;
+    }
+    if(out->target_0p1nm < out->inverter_0p1nm)
+    {
+        by = TORQUE_BY_CEILING;
+        *lowered |= 1u << by;
+    }
+    if(out->ramp_0p1nm != out->target_0p1nm)
+    {
+        by = TORQUE_BY_RAMP;
+        if(out->ramp_0p1nm < out->target_0p1nm) *lowered |= 1u << by;
+    }
+    if(out->command_0p1nm < out->ramp_0p1nm)
+    {
+        by = out->too_late ? TORQUE_BY_TOO_LATE : battery_step_cause(in, out);
+        *lowered |= 1u << by;
+    }
+    return by;
 }
 
 /* 7 with the measured battery current. */

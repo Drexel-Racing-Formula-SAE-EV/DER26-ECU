@@ -30,6 +30,7 @@
 #include "logic/torque/ecu_pack_current_model.h"
 #include "logic/torque/ecu_torque_clamp.h"
 #include "logic/torque/ecu_characterization_limiter.h"
+#include "logic/torque/torque_chain.h"
 
 #define VER_MAJOR 2
 #define VER_MINOR 10
@@ -189,6 +190,7 @@ typedef struct {
 	volatile int16_t cm200_target_torque_0p1nm;
 	volatile int16_t cm200_command_torque_0p1nm;
 	volatile uint8_t torque_clamp_reason;
+	torque_log_t torque_log;	/* for the log, see torque_chain_explain() */
 	volatile uint16_t torque_clamp_steady_calls;
 	volatile uint16_t torque_clamp_transition_calls;
 	volatile uint16_t torque_clamp_cells_evaluated;

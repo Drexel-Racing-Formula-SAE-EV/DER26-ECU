@@ -119,6 +119,7 @@ typedef struct
     uint32_t sd_passed;
     sdcard_diag_t sd_diag;
     log_feed_t feed;
+    uint16_t torque_lowered_seen[TORQUE_BY_COUNT]; /* counts of the last row */
     uint32_t registers_seen, ams_crash_seen;
     volatile uint32_t timelines_saved;
     FIL decoded_file;
@@ -623,7 +624,7 @@ static void write_decoded_locked(const app_data_t *app)
 {
     char line[2048];
     const size_t n = ecu_log_row(line, sizeof(line), app, &g_logger.feed, g_logger.diag.decoded_rows,
-                                 g_logger.diag.auto_stop_count);
+                                 g_logger.diag.auto_stop_count, g_logger.torque_lowered_seen);
     if((n != 0u) && write_bytes(&g_logger.decoded_file, line, (UINT)n))
     {
         g_logger.diag.decoded_rows++;

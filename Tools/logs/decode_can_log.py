@@ -690,6 +690,22 @@ REJECTION_REASONS = (
     "CM200 capability below the command", "current trip", "execution bound", "command too old")
 
 
+# torque_by_t of ECU/logic/torque/torque_chain.h, in order: torque_set_by, and the bits of
+# torque_lowered_by.
+TORQUE_BY = ("pedal", "fault", "not_ready", "lift_pedal", "inverter_limit", "ceiling", "ramp",
+             "battery_limit", "too_late", "changed_before_send")
+
+
+def summarize_torque(rows: list[dict[str, str]]) -> None:
+    """What lowered the torque, in how many rows."""
+    if "torque_lowered_by" not in rows[0]:
+        return
+    masks = [int(row["torque_lowered_by"]) for row in rows]
+    count = {name: sum(mask >> bit & 1 for mask in masks) for bit, name in enumerate(TORQUE_BY)}
+    found = [f"{name} {n}" for name, n in sorted(count.items(), key=lambda c: -c[1]) if n]
+    print(f"torque lowered by (rows of {len(rows)}): {', '.join(found) or 'nothing'}")
+
+
 def write_noise(path: Path, records) -> int:
     """One row per noise spectrum, with the motor's and the inverter's frequency at that time."""
     motor_hz = switching = None
@@ -737,6 +753,7 @@ def summarize_session(path: Path) -> None:
     print(f"rows: {len(rows)}")
     if not rows or "reset_cause" not in rows[0]:
         return
+    summarize_torque(rows)
     cause = int(rows[0]["reset_cause"])
     names = [text for bit, text in RESET_FLAGS.items() if cause >> bit & 1]
     print(f"reset cause: {', '.join(names) or 'none'} (0x{cause:08X})")

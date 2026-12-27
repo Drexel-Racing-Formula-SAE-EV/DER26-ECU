@@ -34,6 +34,20 @@ TaskHandle_t xTaskCreateStatic(void (*fn)(void *), const char *n, uint32_t d, vo
 { (void)n; (void)d; (void)a; (void)s; (void)t; task_t *k = &tk[ntk]; k->fn = fn; k->prio = p; getcontext(&k->c);
   k->c.uc_stack.ss_sp = k->stack; k->c.uc_stack.ss_size = sizeof k->stack; k->c.uc_link = &sched; makecontext(&k->c, (void (*)(void))tramp, 1, ntk); return &tk[ntk++]; }
 static bool chance(double p);
+/* RIG_TORQUE_LOG=1, for torque_log_test.py: what the log says lowered the torque since the
+ * fault, and whether a torque below what the pedal asks for ever has no name. */
+#if __has_include("logic/torque/torque_chain.h")
+#include "logic/pedals/ecu_pedal_curve.h"
+static void check_torque_log(uint32_t since_fault, bool last)
+{ static uint16_t start[TORQUE_BY_COUNT]; static unsigned nameless, wrong, rows; const torque_log_t *l = &app.torque_log;
+  if(!getenv("RIG_TORQUE_LOG")) return; if(since_fault == 0u) memcpy(start, l->lowered, sizeof start);
+  const int asks = ecu_pedal_torque_request((uint8_t)app.throttle, PEDAL_FULL_TORQUE_0P1NM, false); rows++;
+  if(l->sent_0p1nm != app.cm200_command_torque_0p1nm && app.cm200_command_torque_0p1nm != 0) wrong++;
+  if(T > 5000u && l->battery_0p1nm < asks && T % 10u == 9u && l->by == TORQUE_BY_PEDAL && !l->changed_before_send) nameless++;
+  if(last) { printf("lowered"); for(int i = 0; i < TORQUE_BY_COUNT; i++) printf(" %d", (uint16_t)(l->lowered[i] - start[i])); printf(" by %d nameless %u wrong %u\n", l->changed_before_send ? TORQUE_BY_CHANGED_BEFORE_SEND : l->by, nameless, wrong); } }
+#else
+static void check_torque_log(uint32_t since_fault, bool last) { (void)since_fault; (void)last; }
+#endif
 static double rig_jitter(void);
 static uint32_t rig_late(void);
 static void block(uint32_t t, QueueHandle_t q) { if(chance(rig_jitter())) t += 1u + (uint32_t)rand() % rig_late(); tk[cur].wake = t; tk[cur].q = q; swapcontext(&tk[cur].c, &sched); }
@@ -502,7 +516,7 @@ int RIG_MAIN(int argc, char **argv)
     static uint32_t open_at = 0; if(!air_closed && T >= 9000u && T - open_at > 1500u && fw_ok && ams_bms_ok && (!open_at || G.rearm)) air_closed = true;
     if(air_closed && (!fw_ok || !ams_bms_ok)) { air_closed = false; open_at = T; if(T >= INJ) air_open++; if(trace) printf("%u AIRs open fw=%d bms=%d\n", T, fw_ok, ams_bms_ok); }
     static rtd_state_t pr; if(app.rtd_mode != pr) { if(pr == RTD_ENABLED && T >= INJ) rtd_lost++; if(trace) printf("%u rtd %d->%d\n", T, pr, app.rtd_mode); pr = app.rtd_mode; }
-    run_tasks(); record_state();
+    run_tasks(); record_state(); if(T >= INJ) check_torque_log(T - INJ, T + 1u == END);
     if(T == INJ - 1u) { before = torque < 5 ? 80 : torque; off0 = cmds_off; prev = torque; }
     if(ped.n && app.board.cm200.torque_echo_mismatch_count > ped.echo_run) ped.echo_run = app.board.cm200.torque_echo_mismatch_count;
     if(T >= INJ) { if(torque < mn) mn = torque; if(cm.cmd == 0) zero++; if(torque < .9 * before) below = true; if(below && !t90 && torque >= .9 * before) t90 = T - INJ;

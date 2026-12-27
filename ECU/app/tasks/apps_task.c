@@ -203,6 +203,31 @@ static __attribute__((noinline)) bool note_chain_time(app_data_t *data, uint32_t
     return true;
 }
 
+/* For the log, once the command is on its way. In flash, like the one above. */
+static __attribute__((noinline)) void note_torque(app_data_t *data, const torque_in_t *in,
+                                                  const torque_out_t *out)
+{
+    /* An inverter that is not ready is no fault here, it has its own name. */
+    const bool fault = (ecu_fault_flags(data, ECU_FAULTS_CUT_TORQUE) &
+                        ~(uint32_t)ECU_FAULT_CM200_NOT_READY) != 0u;
+    uint32_t lowered;
+    const torque_by_t by = torque_chain_explain(in, out, fault, &lowered);
+
+    torque_log_t *log = &data->torque_log;
+    taskENTER_CRITICAL();
+    log->pedal_0p1nm = out->pedal_0p1nm;
+    log->inverter_0p1nm = out->inverter_0p1nm;
+    log->ceiling_0p1nm = out->target_0p1nm;
+    log->ramp_0p1nm = out->ramp_0p1nm;
+    log->battery_0p1nm = out->command_0p1nm;
+    log->by = (uint8_t)by;
+    for(uint32_t i = 0u; i < TORQUE_BY_COUNT; i++)
+    {
+        if((lowered & (1u << i)) != 0u) log->lowered[i]++;
+    }
+    taskEXIT_CRITICAL();
+}
+
 void apps_task_fn(void *arg)
 {
     app_data_t *data = (app_data_t *)arg;
@@ -396,6 +421,7 @@ void apps_task_fn(void *arg)
         {
             data->canbus_tx_fault = true;
         }
+        note_torque(data, &in, &out);
 
         last_cycle.commanded_percent = data->throttle;
         last_cycle.was_event = wait_for_cycle(data, entry, &last_cycle);

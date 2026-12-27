@@ -85,9 +85,13 @@ typedef struct
 typedef struct
 {
     bool gate_open;
-    int16_t target_0p1nm;           /* after the ceiling, before the ramp */
-    int16_t command_0p1nm;          /* 0: disable the inverter */
+    bool too_late;
     bool valid;                     /* the contract is, too */
+    int16_t pedal_0p1nm;            /* after each step; all 0 with the gate closed */
+    int16_t inverter_0p1nm;
+    int16_t target_0p1nm;           /* after the ceiling */
+    int16_t ramp_0p1nm;
+    int16_t command_0p1nm;          /* after the battery limit. 0: disable the inverter */
     ecu_torque_command_contract_t contract;     /* for the last check before sending */
 } torque_out_t;
 
@@ -107,6 +111,37 @@ typedef struct
 
 void torque_chain_last_check(const ecu_torque_clamp_output_t *candidate, const torque_last_in_t *in,
                              float *torque_nm, ecu_torque_clamp_reason_t *reason);
+
+/* For the log: what decided the torque. Tools/logs/decode_can_log.py has the names. */
+typedef enum
+{
+    TORQUE_BY_PEDAL,                /* nothing lowered it */
+    TORQUE_BY_FAULT,                /* 1: the gate, a fault that cuts torque */
+    TORQUE_BY_NOT_READY,            /*    no ready-to-drive, or the inverter is not ready */
+    TORQUE_BY_LIFT_PEDAL,           /*    waits until the driver lifts the pedal */
+    TORQUE_BY_INVERTER_LIMIT,       /* 3, also when step 6 applied it */
+    TORQUE_BY_CEILING,              /* 4, the same */
+    TORQUE_BY_RAMP,                 /* 5, rising or falling */
+    TORQUE_BY_BATTERY_LIMIT,        /* 6 */
+    TORQUE_BY_TOO_LATE,
+    TORQUE_BY_CHANGED_BEFORE_SEND,  /* 7 */
+    TORQUE_BY_COUNT,
+} torque_by_t;
+
+/* Returns the step that set the torque of one run. *lowered has bit n for each torque_by_t n
+ * that lowered it. fault: one that cuts torque was there. */
+torque_by_t torque_chain_explain(const torque_in_t *in, const torque_out_t *out, bool fault,
+                                 uint32_t *lowered);
+
+/* What the log keeps of it. */
+typedef struct
+{
+    int16_t pedal_0p1nm, inverter_0p1nm, ceiling_0p1nm, ramp_0p1nm, battery_0p1nm; /* one run */
+    uint8_t by;                     /* torque_by_t of that run */
+    bool changed_before_send;       /* the last message had less torque than its run gave */
+    int16_t sent_0p1nm;             /* in that message */
+    uint16_t lowered[TORQUE_BY_COUNT]; /* how often each one lowered the torque; wraps */
+} torque_log_t;
 
 /* Nm to the 0.1 Nm of the inverter message. */
 int16_t torque_nm_to_0p1nm(float torque_nm);

@@ -61,7 +61,10 @@ const char ecu_log_row_header[] =
     /* -1000: not known, or the AMS is older than 0x6C6. */
     "ecu_3v3_mV,ecu_chip_0p1C,ecu_supply_dips,ams_3v3_mV,ams_chip_0p1C,ams_supply_dips,"
     "seg1_chip_mV,seg1_chip_dig_mV,seg1_chip_0p1C,seg2_chip_mV,seg2_chip_dig_mV,seg2_chip_0p1C,"
-    "seg3_chip_mV,seg3_chip_dig_mV,seg3_chip_0p1C,seg4_chip_mV,seg4_chip_dig_mV,seg4_chip_0p1C\r\n";
+    "seg3_chip_mV,seg3_chip_dig_mV,seg3_chip_0p1C,seg4_chip_mV,seg4_chip_dig_mV,seg4_chip_0p1C,"
+    /* After each step of logic/torque/torque_chain.h, all of the same pedal cycle. */
+    "torque_pedal_0p1Nm,torque_inverter_0p1Nm,torque_ceiling_0p1Nm,torque_ramp_0p1Nm,"
+    "torque_battery_0p1Nm,torque_sent_0p1Nm,torque_set_by,torque_lowered_by\r\n";
 
 static int32_t float_to_milli(float value)
 {
@@ -84,8 +87,20 @@ static bool append_field(char *line, size_t size, size_t *used,
     return true;
 }
 
+/* Bit n: torque_by_t n lowered the torque since the last row. */
+static uint32_t lowered_since_last_row(const torque_log_t *torque, uint16_t seen[TORQUE_BY_COUNT])
+{
+    uint32_t mask = 0u;
+    for(uint32_t i = 0u; i < TORQUE_BY_COUNT; i++)
+    {
+        if(torque->lowered[i] != seen[i]) mask |= 1u << i;
+        seen[i] = torque->lowered[i];
+    }
+    return mask;
+}
+
 size_t ecu_log_row(char *line, size_t size, const app_data_t *app, const log_feed_t *f,
-                   uint32_t rows, uint32_t card_restarts)
+                   uint32_t rows, uint32_t card_restarts, uint16_t lowered_seen[TORQUE_BY_COUNT])
 {
     size_t n = 0u;
     uint32_t logger_age;
@@ -182,6 +197,11 @@ size_t ecu_log_row(char *line, size_t size, const app_data_t *app, const log_fee
         I(chip.valid ? chip.last : NOT_KNOWN);
         I(chip.valid ? chip.temp_deci_c : NOT_KNOWN);
     }
+    const torque_log_t *torque = &f->torque;
+    I(torque->pedal_0p1nm); I(torque->inverter_0p1nm); I(torque->ceiling_0p1nm);
+    I(torque->ramp_0p1nm); I(torque->battery_0p1nm); I(torque->sent_0p1nm);
+    U(torque->changed_before_send ? (uint8_t)TORQUE_BY_CHANGED_BEFORE_SEND : torque->by);
+    U(lowered_since_last_row(torque, lowered_seen));
     FMT("\r\n");
 #undef I
 #undef U
