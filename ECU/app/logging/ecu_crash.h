@@ -59,6 +59,8 @@ void ecu_crash_stop(ecu_crash_reason_t reason, const char *task);
 
 /* The last crash. is_new: it ended the run before this one. False: none known. */
 bool ecu_crash_last(crash_record_t *out, bool *is_new);
+/* Number of this run, 1 after a power-off. */
+uint32_t ecu_crash_run(void);
 /* One line without commas. */
 void ecu_crash_text(const crash_record_t *record, char *out, size_t size);
 /* The calls that led to the last crash (drivers/call_stack.h). False: none known. */

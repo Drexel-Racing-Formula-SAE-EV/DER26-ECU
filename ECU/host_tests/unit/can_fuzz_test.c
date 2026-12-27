@@ -66,12 +66,20 @@ HAL_StatusTypeDef HAL_CAN_GetRxMessage(CAN_HandleTypeDef *can, uint32_t fifo, CA
         case 2u: header->StdId = (rnd(2u) != 0u) ? DFU_CAN_ID_FW : DFU_CAN_ID_CLI_OUT; break;
         default: header->StdId = (rnd(4u) == 0u) ? DER_ID_TO_ECU : rnd(0x800u); break;
     }
+    const bool record = (header->StdId == DER_ID_TO_ECU) && (rnd(2u) != 0u);
     header->ExtId = rnd(0x20000000u);
     header->DLC = (rnd(4u) != 0u) ? 8u : rnd(9u);
     for(unsigned i = 0u; i < 8u; i++)
     {
         const uint32_t kind = rnd(4u);
         data[i] = (uint8_t)((kind == 0u) ? edge[rnd(sizeof(edge))] : (kind == 1u) ? rnd(16u) : rnd(256u));
+    }
+    if(record)
+    {
+        data[0] = (uint8_t)(DER_OP_RECORD + rnd(2u));
+        data[4] = data[1];
+        data[5] = data[6] = data[7] = 0u;
+        return HAL_OK;
     }
     if(rnd(3u) == 0u) data[0] = count++; /* messages in several parts */
     if((header->StdId >= 0x6D0u) && (header->StdId < 0x6E0u)) /* more of the AMS crash frames */
@@ -83,6 +91,20 @@ HAL_StatusTypeDef HAL_CAN_GetRxMessage(CAN_HandleTypeDef *can, uint32_t fifo, CA
         data[1] = sequence;
     }
     return HAL_OK;
+}
+
+/* The last crash of the ECU, for a laptop that asks. */
+uint32_t ecu_crash_run(void) { return 3u; }
+bool ecu_crash_last(crash_record_t *out, bool *is_new)
+{
+    *out = (crash_record_t){ .sequence = 5u, .kind = CRASH_PANIC };
+    *is_new = true;
+    return true;
+}
+bool ecu_crash_last_calls(crash_calls_t *out)
+{
+    *out = (crash_calls_t){ .sequence = 5u, .count = 1u };
+    return true;
 }
 
 static void random_frames(uint32_t burst)
@@ -102,7 +124,7 @@ UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task) { CHECK(task != NULL)
 HAL_StatusTypeDef canbus_send_after_torque(canbus_t *dev, const canbus_packet_t *packet, bool quiet)
 {
     (void)dev;
-    CHECK(quiet && (packet->id == DER_ID_FROM_ECU) && ((packet->data[0] & 0x80u) != 0u) && (packet->data[3] <= DER_BAD_PART));
+    CHECK(quiet && (packet->id == DER_ID_FROM_ECU) && ((packet->data[0] & 0x80u) != 0u) && (packet->data[3] <= DER_READ_ONLY));
     replies++;
     return HAL_OK;
 }
