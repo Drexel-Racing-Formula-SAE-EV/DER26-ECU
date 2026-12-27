@@ -202,3 +202,86 @@ void torque_chain_too_late(const torque_in_t *in, torque_state_t *state, torque_
     out->valid = out->contract.candidate.output_valid;
     finish(state, out);
 }
+
+/* 7 with the measured battery current. */
+static void last_check_by_measurement(const ecu_torque_clamp_output_t *candidate,
+                                      const torque_last_in_t *in, float *torque_nm,
+                                      ecu_torque_clamp_reason_t *reason)
+{
+    *torque_nm = 0.0f;
+    if(!candidate->output_valid)
+    {
+        *reason = ECU_CLAMP_REASON_INPUT_INVALID;
+        return;
+    }
+    if(candidate->selected_torque_nm == 0.0f)
+    {
+        *reason = candidate->reason;
+        return;
+    }
+    const ecu_torque_commit_verification_t *v = &in->now;
+    const ecu_char_limiter_t *lim = in->limiter;
+    if(!v->authority_valid || !v->discharge_authorized ||
+       !isfinite(v->dcl_a) || (v->dcl_a <= 0.0f))
+    {
+        *reason = ECU_CLAMP_REASON_AUTHORITY_INVALID;
+    }
+    else if(!v->safety_gate_valid || !in->current_fresh)
+    {
+        *reason = ECU_CLAMP_REASON_INPUT_INVALID;
+    }
+    else if(lim->fault_latched)
+    {
+        *reason = ECU_CLAMP_REASON_CURRENT_MODEL_RESIDUAL;
+    }
+    else if((uint32_t)(v->commit_timestamp_us -
+                       candidate->computation_timestamp_us) >
+            ECU_CHAR_MAX_CONTRACT_AGE_US)
+    {
+        *reason = ECU_CLAMP_REASON_DEADLINE_OVERRUN;
+    }
+    else if((candidate->selected_torque_nm < 0.0f) ||
+            (candidate->selected_torque_nm > v->cm200_positive_cap_nm))
+    {
+        *reason = ECU_CLAMP_REASON_CM200_CAPABILITY_CHANGED;
+    }
+    else
+    {
+        const float limit_a = ecu_char_effective_limit_a(ECU_CHAR_CURRENT_LIMIT_A,
+                                                          v->dcl_a);
+        float cap_nm = lim->torque_limit_nm;
+        if(limit_a < lim->ceiling_current_a)
+        {
+            float predicted_nm = lim->predicted_ceiling_nm *
+                                 (limit_a / lim->ceiling_current_a);
+            const float current_a = fabsf(lim->last_measured_a);
+            if(current_a > limit_a && current_a <= lim->ceiling_current_a)
+            {
+                predicted_nm *= ECU_CHAR_OVER_FRACTION / ECU_CHAR_TARGET_FRACTION;
+            }
+            cap_nm = fminf(cap_nm, predicted_nm);
+        }
+        if(candidate->selected_torque_nm > cap_nm)
+        {
+            *torque_nm = ecu_char_quantize_torque_down(cap_nm);
+            *reason = ECU_CLAMP_REASON_LATE_AUTHORITY_TIGHTENING;
+        }
+        else
+        {
+            *torque_nm = candidate->selected_torque_nm;
+            *reason = candidate->reason;
+        }
+    }
+}
+
+/* 7. Zero always passes. */
+void torque_chain_last_check(const ecu_torque_clamp_output_t *candidate, const torque_last_in_t *in,
+                             float *torque_nm, ecu_torque_clamp_reason_t *reason)
+{
+    if(ECU_MEASURED_CURRENT_LIMITER)
+    {
+        last_check_by_measurement(candidate, in, torque_nm, reason);
+        return;
+    }
+    (void)ecu_torque_clamp_commit_reverify(candidate, &in->now, torque_nm, reason);
+}
