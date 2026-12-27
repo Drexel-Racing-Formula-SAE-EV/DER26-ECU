@@ -23,7 +23,7 @@ Each source file sits next to its header, in the folder for its layer. The firmw
 - `board.c`, `board.h`: creates every device the ECU uses, with its pins. The pedal calibration is in `config/settings.toml`.
 - `cli.c`: serial terminal input and output.
 - `cli/`: the terminal commands, one file per topic: `status`, `ams`, `drive`, `storage` and `cooling`. The list of all commands is in `tasks/cli_task.c`.
-- `tasks/`: one file per FreeRTOS task: `apps`, `bse`, `bppc`, `rtd`, `canbus`, `cool`, `dashboard`, `cli`, `error` and `acc`.
+- `tasks/`: one file per FreeRTOS task: `apps`, `bse`, `bppc`, `rtd`, `canbus`, `can_rx`, `cool`, `dashboard`, `cli`, `error` and `acc`.
 - `logging/`: the SD card log.
 - `update/`: flashing the ECU, and flashing the AMS through the ECU.
 
@@ -38,6 +38,7 @@ Each source file sits next to its header, in the folder for its layer. The firmw
 
 - `cm200.c`: inverter messages.
 - `canbus.c`: the CAN peripheral.
+- `can_rx_queue.c`: received messages between the interrupt and `can_rx_task.c`.
 - `ams_link/`: what the ECU receives from the AMS.
 - `sensors/`: pedals and brakes (`poten`, `pressure_sensor`, `map`), coolant (`sensor`: one table row for each analog sensor, `flow_sensor`) and the IMU (`mpu6050`).
 - `outputs/`: PWM and dashboard.

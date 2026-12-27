@@ -68,7 +68,8 @@ static uint32_t special(uint8_t which)
 static uint32_t stack(uint8_t which)
 {
     const TaskHandle_t tasks[] = { app.error_task, app.rtd_task, app.canbus_task, app.apps_task, app.bppc_task, app.bse_task,
-                                   app.cool_task, app.cli_task, app.acc_task, app.dashboard_task, app.logger_task };
+                                   app.cool_task, app.cli_task, app.acc_task, app.dashboard_task, app.logger_task,
+                                   app.can_rx_task };
     const TaskHandle_t task = tasks[which];
     return (task == NULL) ? 0u : (uint32_t)uxTaskGetStackHighWaterMark(task) * sizeof(StackType_t);
 }
@@ -143,7 +144,7 @@ static const der_value_t table[] = {
     TIME("time_send_max", app.board.canbus.tx_wait_max_cycles), COUNT("torque_too_late", app.torque_clamp_deadline_overrun_count),
 
     STACK("error", 0), STACK("rtd", 1), STACK("can", 2), STACK("pedal", 3), STACK("bppc", 4), STACK("brake", 5),
-    STACK("cooling", 6), STACK("cli", 7), STACK("accel", 8), STACK("dash", 9), STACK("logger", 10),
+    STACK("cooling", 6), STACK("cli", 7), STACK("accel", 8), STACK("dash", 9), STACK("logger", 10), STACK("can_rx", 11),
 
     DER_VALUE("coolant_flow", "", 1.0f, app.coolant_flow), DER_VALUE("coolant_in", "C", 1.0f, app.coolant_temp_in),
     DER_VALUE("coolant_out", "C", 1.0f, app.coolant_temp_out),

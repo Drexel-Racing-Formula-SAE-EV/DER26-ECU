@@ -96,6 +96,10 @@
     "target": "task-contract-gate/core-host-syntax/headless-build",
     "rationale": "RTOS/CAN ISR coordination and final torque commit."
   },
+  "app/tasks/can_rx_task.c": {
+    "status": "host-executed",
+    "target": "can-fuzz-test"
+  },
   "app/tasks/cli_task.c": {
     "status": "target-and-static",
     "target": "task-contract-gate/core-host-syntax/headless-build",
@@ -202,6 +206,10 @@
   "drivers/ams_link/ams_power_consumer.c": {
     "status": "host-executed",
     "target": "power-consumer/power-integration"
+  },
+  "drivers/can_rx_queue.c": {
+    "status": "host-executed",
+    "target": "can-fuzz-test"
   },
   "drivers/canbus.c": {
     "status": "host-executed",

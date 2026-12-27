@@ -132,8 +132,9 @@ for required_text in [
     if required_text not in can_c:
         raise SystemExit(f"FAIL CAN1 filter/RTR contract missing: {required_text}")
 
-if "rx_header.RTR == CAN_RTR_DATA" not in isr or "rx_remote_count++" not in isr:
-    raise SystemExit("FAIL ECU RX ISR lacks explicit software RTR rejection/counting")
+can_rx = read("app/tasks/can_rx_task.c")
+if "frame.is_remote = (rx_header.RTR != CAN_RTR_DATA)" not in isr or "rx_remote_count++" not in can_rx:
+    raise SystemExit("FAIL ECU CAN receive lacks explicit software RTR rejection/counting")
 
 # CM200 final commit wait must be finite at both supported bitrates.
 if "CANBUS_CM200_COMMIT_WAIT_MS 2u" not in can_h or "CANBUS_CM200_COMMIT_WAIT_MS 4u" not in can_h:

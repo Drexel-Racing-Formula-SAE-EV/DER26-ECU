@@ -39,14 +39,16 @@ typedef struct
 
 void ecu_data_logger_init(void);
 TaskHandle_t ecu_data_logger_task_start(void *app_data);
-void ecu_data_logger_can_rx_isr(uint32_t id,
-                                bool is_standard,
-                                bool is_remote,
-                                uint8_t dlc,
-                                const uint8_t data[8],
-                                bool known_ams,
-                                bool known_cm200,
-                                bool parsed);
+/* The CAN receive task, or another one with interrupts off. now_ms: when it arrived. */
+void ecu_data_logger_can_rx(uint32_t id,
+                            bool is_standard,
+                            bool is_remote,
+                            uint8_t dlc,
+                            const uint8_t data[8],
+                            bool known_ams,
+                            bool known_cm200,
+                            bool parsed,
+                            uint32_t now_ms);
 /* Any task: a frame of the ECU's own, only for the raw log, with the time it belongs to. */
 void ecu_data_logger_own(uint32_t id, const uint8_t data[8], uint32_t ms);
 void ecu_data_logger_get_diag(ecu_data_logger_diag_t *out);

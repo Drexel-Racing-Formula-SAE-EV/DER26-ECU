@@ -25,7 +25,6 @@
 /* USER CODE BEGIN Includes */
 #include "cmsis_os.h"
 #include "app/app.h"
-#include "app/logging/ecu_data_logger.h"
 #include "board/stm32f767.h"
 #include "string.h"
 /* USER CODE END Includes */
@@ -436,19 +435,17 @@ static void ecu_can_note_rx0_fault(void)
     app.canbus_rx_fault = true;
     app.can_rx_fault_tick = HAL_GetTick();
     app.can_rx_fault_accept_mark = app.board.canbus.rx0_accepted_count;
+    app.can_rx_fault_position = can_rx_written();
 }
 
-/* Drain up to `budget` frames from one RX FIFO. FIFO0 holds only protected
- * AMS (0x680..0x68B) and CM200 frames; FIFO1 holds the passive AMS detail
+/* Store up to `budget` frames from one RX FIFO for app/tasks/can_rx_task.c. FIFO0 holds only
+ * protected AMS (0x680..0x68B) and CM200 frames; FIFO1 holds the passive AMS detail
  * range. Returns the number of frames drained. */
 static uint8_t ecu_can_drain_fifo(CAN_HandleTypeDef *hcan, uint32_t fifo,
                                   uint8_t budget)
 {
 	extern app_data_t app;
 	canbus_t *canbus = &app.board.canbus;
-	canbus_packet_t *rx_packet = &canbus->rx_packet;
-    ams_t *ams = &app.board.ams;
-	cm200_t *cm200 = &app.board.cm200;
     uint8_t received = 0u;
 
     if((canbus->hcan == NULL) || (hcan != canbus->hcan))
@@ -466,15 +463,9 @@ static uint8_t ecu_can_drain_fifo(CAN_HandleTypeDef *hcan, uint32_t fifo,
         received++)
     {
         CAN_RxHeaderTypeDef rx_header = {0};
-        uint8_t rx_data[DATALEN] = {0};
-        uint32_t std_id;
-        bool is_standard;
-        bool is_data;
-        bool known_ams;
-        bool known_cm200;
-        bool parsed = false;
+        can_rx_frame_t frame = {0};
 
-        if(HAL_CAN_GetRxMessage(canbus->hcan, fifo, &rx_header, rx_data) != HAL_OK)
+        if(HAL_CAN_GetRxMessage(canbus->hcan, fifo, &rx_header, frame.data) != HAL_OK)
         {
             if(fifo == CAN_RX_FIFO0)
             {
@@ -487,95 +478,43 @@ static uint8_t ecu_can_drain_fifo(CAN_HandleTypeDef *hcan, uint32_t fifo,
             canbus->rx1_frame_count++;
         }
 
-        is_standard = (rx_header.IDE == CAN_ID_STD);
-        is_data = (rx_header.RTR == CAN_RTR_DATA);
-        std_id = rx_header.StdId;
-        if(is_standard && is_data &&
-           ecu_ams_link_rx_isr(std_id, (uint8_t)rx_header.DLC, rx_data, HAL_GetTick()))
+        frame.tick = HAL_GetTick();
+        frame.length = (uint8_t)rx_header.DLC;
+        frame.is_standard = (rx_header.IDE == CAN_ID_STD);
+        frame.is_remote = (rx_header.RTR != CAN_RTR_DATA);
+        frame.id = frame.is_standard ? rx_header.StdId : rx_header.ExtId;
+        frame.needed = (fifo == CAN_RX_FIFO0);
+        if(frame.is_standard && !frame.is_remote)
         {
-            continue;
-        }
-        if(is_standard && is_data && (std_id == CANBUS_REQUEST_ID))
-        {
-            canbus_request_isr(canbus, (uint8_t)rx_header.DLC, rx_data);
-            continue;
-        }
-        known_ams = (is_standard && ams_is_known_can_id(std_id));
-        known_cm200 = (is_standard && cm200_is_known_can_id(std_id));
-
-        rx_packet->id = is_standard ? std_id : rx_header.ExtId;
-        memcpy(rx_packet->data, rx_data, sizeof(rx_packet->data));
-
-        if(!is_data)
-        {
-            canbus->rx_remote_count++;
-            if(known_ams)
+            /* These two only copy the message for a task that asked for it. */
+            if(ecu_ams_link_rx_isr(frame.id, frame.length, frame.data, frame.tick))
             {
-                ams->bad_rx_count++;
-                ams_invalidate_can_frame(ams, std_id);
+                continue;
             }
-            if(known_cm200)
+            if(frame.id == CANBUS_REQUEST_ID)
             {
-                cm200->bad_rx_count++;
-                cm200_invalidate_can_frame(cm200, std_id);
-            }
-            if(known_ams || known_cm200)
-            {
-                canbus->rx_malformed_count++;
-            }
-            else
-            {
-                canbus->rx_ignored_count++;
-            }
-            ecu_data_logger_can_rx_isr(is_standard ? std_id : rx_header.ExtId,
-                                       is_standard, true,
-                                       (uint8_t)rx_header.DLC, rx_data,
-                                       known_ams, known_cm200, false);
-            continue;
-        }
-
-        if(known_ams)
-        {
-            parsed = ams_parse_can_frame(ams,
-                                         std_id,
-                                         true,
-                                         (uint8_t)rx_header.DLC,
-                                         rx_data,
-                                         HAL_GetTick());
-        }
-        else if(known_cm200)
-        {
-            parsed = cm200_parse_can_frame(cm200,
-                                           std_id,
-                                           true,
-                                           (uint8_t)rx_header.DLC,
-                                           rx_data,
-                                           HAL_GetTick());
-        }
-
-        ecu_data_logger_can_rx_isr(is_standard ? std_id : rx_header.ExtId,
-                                   is_standard, false,
-                                   (uint8_t)rx_header.DLC, rx_data,
-                                   known_ams, known_cm200, parsed);
-
-        if(parsed)
-        {
-            canbus->rx_accepted_count++;
-            if(fifo == CAN_RX_FIFO0)
-            {
-                canbus->rx0_accepted_count++;
+                canbus_request_isr(canbus, frame.length, frame.data);
+                continue;
             }
         }
-        else if(known_ams || known_cm200)
+        if(!can_rx_put_isr(&frame))
         {
-            canbus->rx_malformed_count++;
-        }
-        else
-        {
-            canbus->rx_ignored_count++;
+            /* A lost message, as when the FIFO of the chip overruns. */
+            if(frame.needed)
+            {
+                app.can_rx_overrun_count++;
+                ecu_can_note_rx0_fault();
+            }
+            else if(app.can_rx1_overrun_count != UINT32_MAX)
+            {
+                app.can_rx1_overrun_count++;
+            }
         }
     }
-
+    if(received != 0u)
+    {
+        task_wake_isr(app.can_rx_task);
+    }
     return received;
 }
 
