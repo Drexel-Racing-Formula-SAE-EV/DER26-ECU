@@ -376,11 +376,16 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
                 "measurement_r_1e9": valid_u16(be_u16(data, 4)),
                 "dt_clamp_count_low16": be_u16(data, 6),
             })
-        else:
+        elif page == 2:
             base.update({
                 "innovation_reject_count_low16": be_u16(data, 2),
                 "fault_flags_low16": be_u16(data, 4),
-                "step_count_low16": be_u16(data, 6),
+                "innovation_sigma_mV": be_u16(data, 6),
+            })
+        else:
+            base.update({
+                "p_soc_vp1_1e7": be_i16(data, 2), "p_soc_vp2_1e7": be_i16(data, 4),
+                "p_vp1_vp2_1e7": be_i16(data, 6),
             })
         return base
     if can_id == 0x6B8:
@@ -430,7 +435,7 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
         else:
             base.update({
                 "fresh_temp_count": data[2], "model_domain_flags": data[3],
-                "step_count_low16": be_u16(data, 4),
+                "covariance_repair_count_low16": be_u16(data, 4),
                 "soh_accepted_sat8": data[6], "soh_rejected_sat8": data[7],
             })
         return base
@@ -506,6 +511,13 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
                 "power_valid": int(bool(flags & 0x01)),
                 "power_authority_valid": int(bool(flags & 0x02)),
                 "estimator_step": be_u32(data, 4),
+            }
+        if page >= 0x80:        # first charge estimate of a segment
+            return {
+                "page": page, "tuning_sequence": data[1], "segment": page - 0x80,
+                "start_state": data[2], "start_reason": data[3],
+                "start_samples": data[4], "start_rejects": data[5],
+                "start_charge_0p01pct": valid_u16(be_u16(data, 6)),
             }
         return {
             "page": page, "tuning_sequence": data[1],
@@ -917,7 +929,7 @@ def main() -> int:
                 "pack_current_0p1A", "surface_temp_0p1C", "core_temp_0p1C",
                 "measurement_sequence_low16", "current_sequence_low16",
                 "measurement_age_10ms", "current_age_10ms", "fresh_temp_count",
-                "model_domain_flags", "step_count_low16", "soh_accepted_sat8",
+                "model_domain_flags", "covariance_repair_count_low16", "soh_accepted_sat8",
                 "soh_rejected_sat8", "instance_count", "power_valid",
                 "power_authority_valid", "estimator_step", "source_tick_ms",
             ]
@@ -925,7 +937,8 @@ def main() -> int:
                 "p_soc_1e9", "p_vp1_1e9", "p_vp2_1e9", "p_r0_1e12",
                 "measurement_r_1e9", "dt_clamp_count_low16",
                 "innovation_reject_count_low16", "fault_flags_low16",
-                "step_count_low16",
+                "innovation_sigma_mV", "p_soc_vp1_1e7", "p_soc_vp2_1e7",
+                "p_vp1_vp2_1e7",
             ]
             soh_fields = common_tuning + [
                 "r0_uohm", "resistance_growth_1e4", "confidence_pct",

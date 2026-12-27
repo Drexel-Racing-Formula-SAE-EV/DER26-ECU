@@ -20,7 +20,13 @@ def _listed(can_id, data):
         return {}
     name, m = LISTED[can_id]
     out = {}
-    for field, f in (MESSAGES[m["same_fields_as"]] if "same_fields_as" in m else m)["fields"].items():
+    page = None
+    # The field with the page first: it says which of the others this message has.
+    fields = (MESSAGES[m["same_fields_as"]] if "same_fields_as" in m else m)["fields"]
+    for field, f in sorted(fields.items(), key=lambda item: item[0] != m.get("page")):
+        on = f.get("on")
+        if on is not None and page not in (on if isinstance(on, list) else [on]):
+            continue
         kind = f.get("type", "bit")
         bits = BITS.get(kind) or int(kind[1:])
         byte, _, bit = f["at"].partition(".")
@@ -29,11 +35,13 @@ def _listed(can_id, data):
             raw = int.from_bytes(data[first:first + bits // 8], "big", signed=kind[0] == "i")
         else:
             raw = data[first] >> int(bit or 0) & (1 << bits) - 1
+        if field == m.get("page"):
+            page = raw
         if kind == "i16" and raw == -0x8000:
             continue        # not known
         scale, offset = f.get("scale", 1), f.get("offset", 0)
         unit = re.sub(r"\W+", "", f.get("unit", "").replace("%", "pct"))
-        real = raw if (scale, offset) == (1, 0) else round(raw * scale + offset, 6)
+        real = raw if (scale, offset) == (1, 0) else float(f"{raw * scale + offset:.9g}")
         out[f"{m['from'].lower()}/{name}/{field}" + (f"_{unit}" if unit else "")] = real
     return out
 
