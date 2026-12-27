@@ -9,6 +9,7 @@ Both versions run every fault scenario and the random drives of the rig, in ever
   wheels-up-test, drive-test  the test car (docs/TEST_RELAXED.md), as in ci/stm32/presets
   model                       the battery step with the current model
   wheels-up-broadcast, drive-broadcast  the test car, the new version with ECU_PI_BROADCAST
+  <any of the first five>-asked, drive-broadcast-asked  a laptop asks the new version for values
 Each run records every inverter message (time, torque, enable bit, counter) and what the ECU
 says about it (reason, rejections, target, resends ...). Any difference fails.
 Random drives: a third each of overlapping faults, faults with a random driver, and limits
@@ -37,6 +38,8 @@ BUILDS = {
 EXTRA = {
     "wheels-up-broadcast": ("wheels-up-test", {"RIG_BROADCAST": "1"}),
     "drive-broadcast": ("drive-test", {"RIG_BROADCAST": "1"}),
+    **{f"{name}-asked": (name, {}) for name in BUILDS},
+    "drive-broadcast-asked": ("drive-test", {"RIG_BROADCAST": "1"}),
 }
 
 
@@ -49,6 +52,8 @@ def build(root, out, name, is_new):
 def run(rig, case, restart_ms, record):
     env = {k: v for k, v in os.environ.items() if not k.startswith("RIG_")}
     env.update(RIG_CM_RESTART_MS=str(restart_ms), RIG_RECORD=str(record))
+    if rig.name.startswith("new-") and rig.name.endswith("-asked"):
+        env["RIG_ASK"] = "1"
     r = subprocess.run([rig, case], capture_output=True, text=True, env=env, timeout=120)
     lines = record.read_text().splitlines() if record.exists() else []
     record.unlink(missing_ok=True)

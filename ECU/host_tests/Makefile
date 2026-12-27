@@ -223,7 +223,7 @@ CAN_FUZZ_SRC := unit/can_fuzz_test.c $(ECU_ROOT)/board/Core/Src/stm32f7xx_it.c \
 	$(ECU_ROOT)/drivers/ams_link/ams.c $(ECU_ROOT)/drivers/ams_link/ams_power_consumer.c $(ECU_ROOT)/drivers/cm200.c \
 	$(ECU_ROOT)/app/logging/ecu_event_log.c $(ECU_ROOT)/app/update/ecu_ams_link.c $(ECU_ROOT)/shared/boot/dfu_shared.c \
 	$(ECU_ROOT)/logic/faults/crash_log.c $(ECU_ROOT)/logic/faults/reg_check.c $(ECU_ROOT)/logic/faults/run_stats.c \
-	support/rtos_log_stub.c
+	$(ECU_ROOT)/app/values_table.c $(ECU_ROOT)/shared/values/values.c support/rtos_log_stub.c
 can-fuzz-test: make-build-dir
 	$(CC) -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-missing-field-initializers \
 		-Wno-pointer-to-int-cast -Wno-int-to-pointer-cast -fsanitize=address,undefined -fno-sanitize-recover=all \
@@ -698,6 +698,12 @@ values-test: | make-build-dir
 		unit/values_test.c $(ECU_ROOT)/shared/values/values.c -o $(BUILD_DIR)/values_test
 	$(BUILD_DIR)/values_test
 
+# The ECU's own table, asked for as fast as possible in the simulated car
+.PHONY: values-rig-test
+values-rig-test: | make-build-dir
+	RIG_BUILD=drive RIG_RELAXED=1 bash rig/build.sh $(ECU_ROOT) $(BUILD_DIR)/values_drive
+	$(PYTHON) rig/values_test.py $(BUILD_DIR)/values_drive
+
 .PHONY: derflash-test
 derflash-test:
 	$(PYTHON) $(REPO_ROOT)/Tools/flash/test_derflash.py
@@ -715,7 +721,7 @@ static-allocation-gate:
 		(echo "ERROR: FreeRTOS dynamic allocation remains enabled"; exit 1)
 	@echo "PASS ECU application RTOS objects are statically allocated"
 
-ci: can-messages-test can-fuzz-test torque-chain torque-log broadcast torque-compare-test torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test rtos-log-test pin-log-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test der-live-test values-test analyze
+ci: can-messages-test can-fuzz-test torque-chain torque-log broadcast torque-compare-test torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test rtos-log-test pin-log-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test der-live-test values-test values-rig-test analyze
 
 clang-ci: torque-clamp rev7-invariants bundle-availability residual-monitor elapsed-timer current-model-differential calibration-artifact unit test drivers board-integration sdcard-service logger-storage-test ecu-crash-test rtos-log-test reg-check-test i2c-bus-test power-consumer power-integration power-golden system-sil prevehicle-sil cross-stress profile-gates static-allocation-gate host-test-manifest-gate task-contract-gate fault-path-gate sdcard-contract-gate data-logger-contract-gate data-logger-build-gate can-v4-contract-gate can-clock-contract-gate residual-authority-gate current-model-evidence-gate derflash-test clang-analyze
 

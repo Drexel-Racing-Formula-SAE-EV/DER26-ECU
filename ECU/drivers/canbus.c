@@ -135,7 +135,8 @@ static HAL_StatusTypeDef canbus_configure_rx_filters(CAN_HandleTypeDef *hcan)
     }
 
     /* CM200 currents and flux (0x0A8) and modulation (0x0AD), only for the raw log: in
-     * FIFO1 like the AMS details, and cm200.c does not know them, so nothing uses them. */
+     * FIFO1 like the AMS details, and cm200.c does not know them, so nothing uses them.
+     * And the requests of a laptop, app/values_table.h. */
     {
         CAN_FilterTypeDef filter = {0};
         filter.FilterBank = CANBUS_LOG_ONLY_FILTER_BANK;
@@ -143,8 +144,8 @@ static HAL_StatusTypeDef canbus_configure_rx_filters(CAN_HandleTypeDef *hcan)
         filter.FilterScale = CAN_FILTERSCALE_16BIT;
         filter.FilterIdHigh = CANBUS_STD_ID_FILTER_VALUE(0x0A8u);
         filter.FilterIdLow = CANBUS_STD_ID_FILTER_VALUE(0x0ADu);
-        filter.FilterMaskIdHigh = CANBUS_STD_ID_FILTER_VALUE(0x0A8u);
-        filter.FilterMaskIdLow = CANBUS_STD_ID_FILTER_VALUE(0x0ADu);
+        filter.FilterMaskIdHigh = CANBUS_STD_ID_FILTER_VALUE(CANBUS_REQUEST_ID);
+        filter.FilterMaskIdLow = CANBUS_STD_ID_FILTER_VALUE(CANBUS_REQUEST_ID);
         filter.FilterFIFOAssignment = CAN_RX_FIFO1;
         filter.FilterActivation = ENABLE;
         filter.SlaveStartFilterBank = CANBUS_CAN1_FILTER_BANK_SPLIT;

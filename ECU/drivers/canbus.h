@@ -14,6 +14,7 @@
 #define __CANBUS_H_
 
 #include <stdbool.h>
+#include <string.h>
 
 #include "FreeRTOS.h"
 #include "task.h"
@@ -21,6 +22,7 @@
 #include "queue.h"
 #include "stm32f7xx_hal.h"
 #include "logic/torque/ecu_torque_clamp.h"
+#include "shared/values/values.h"
 
 #define DATALEN 8
 #define CANBUS_TX_TIMEOUT_MS 2u
@@ -78,6 +80,15 @@ typedef struct {
     volatile uint32_t quiet_sent, quiet_lost, dropped;
 } canbus_after_torque_t;
 
+/* A laptop asks for a value, app/values_table.h. Holds one request; another one before it is
+ * answered is dropped and counted. */
+#define CANBUS_REQUEST_ID DER_ID_TO_ECU
+typedef struct {
+    uint8_t data[8], length;
+    volatile bool full;             /* the interrupt sets it, the CAN task clears it */
+    volatile uint16_t dropped;
+} canbus_request_t;
+
 typedef struct {
     CAN_HandleTypeDef *hcan;
     CAN_TxHeaderTypeDef *tx_header;
@@ -102,6 +113,7 @@ typedef struct {
     volatile uint32_t link_pending; /* mailbox carrying an AMS CLI frame */
     volatile bool link_sent;
     canbus_after_torque_t after;
+    canbus_request_t request;
     volatile uint32_t commit_rejections;
     volatile uint32_t last_rejection_tick;
     volatile uint32_t last_rejection_reason;
@@ -135,6 +147,19 @@ typedef struct {
     bool filters_configured;
     bool started;
 } canbus_t;
+
+static inline void canbus_request_isr(canbus_t *dev, uint8_t length, const uint8_t data[8])
+{
+    canbus_request_t *const r = &dev->request;
+    if(r->full)
+    {
+        r->dropped++;
+        return;
+    }
+    memcpy(r->data, data, sizeof(r->data));
+    r->length = length;
+    r->full = true;
+}
 
 void canbus_device_init(canbus_t *dev, CAN_HandleTypeDef *hcan, CAN_TxHeaderTypeDef *tx_header);
 /* Resets and starts the CAN controller again. The caller must enable the CAN
