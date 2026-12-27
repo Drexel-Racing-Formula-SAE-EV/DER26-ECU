@@ -3,8 +3,8 @@
 
 #include <stddef.h>
 
-#include "drivers/fpu_flags.h"
-#include "drivers/task_wait.h"
+#include "shared/diag/fpu_flags.h"
+#include "shared/diag/task_wait.h"
 #include "main.h"
 
 #define TASKS 16u

@@ -13,7 +13,7 @@
 
 #include "app/app.h"
 #include "app/logging/ecu_pin_log.h"
-#include "drivers/late_timer.h"
+#include "shared/diag/late_timer.h"
 #include "app/tasks/bse_task.h"
 #include "app/tasks/rtd_task.h"
 #include "app/tasks/error_task.h"

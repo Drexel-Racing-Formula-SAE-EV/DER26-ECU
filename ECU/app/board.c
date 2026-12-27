@@ -13,7 +13,7 @@
 #include "app/board.h"
 #include "main.h"
 #include <stddef.h>
-#include "drivers/chip_supply.h"
+#include "shared/diag/chip_supply.h"
 
 void board_init(board_t *dev)
 {

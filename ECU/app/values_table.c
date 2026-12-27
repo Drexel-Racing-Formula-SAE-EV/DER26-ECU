@@ -6,7 +6,7 @@
 #include "app/fault_flags.h"
 #include "app/logging/ecu_crash.h"
 #include "app/logging/ecu_event_log.h"
-#include "drivers/chip_supply.h"
+#include "shared/diag/chip_supply.h"
 
 /* ---- Bench only, DER_BENCH_HOLDS. What they may not hide is in cool_task.c. ---- */
 static const der_hold_t holds[ECU_HOLDS] = {

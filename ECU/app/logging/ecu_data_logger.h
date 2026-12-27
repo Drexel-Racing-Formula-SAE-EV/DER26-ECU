@@ -10,7 +10,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "config/ecu_config.h"
-#include "logic/faults/run_stats.h"
+#include "shared/log/run_stats.h"
 
 typedef struct
 {

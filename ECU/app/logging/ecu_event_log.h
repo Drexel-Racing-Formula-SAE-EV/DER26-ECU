@@ -15,7 +15,7 @@
 
 #include "app/app.h"
 #include "app/logging/ecu_pin_log.h"
-#include "logic/faults/crash_log.h"
+#include "shared/log/crash_log.h"
 
 typedef enum
 {

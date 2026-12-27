@@ -22,8 +22,8 @@
 #include "app/logging/log_feed.h"
 #include "app/logging/logger_guard.h"
 #include "app/logging/crash_dump.h"
-#include "drivers/task_wait.h"
-#include "drivers/timeline.h"
+#include "shared/diag/task_wait.h"
+#include "shared/diag/timeline.h"
 #include "task.h"
 #if ECU_LOGGER_CONTAINED
 #include "semphr.h"

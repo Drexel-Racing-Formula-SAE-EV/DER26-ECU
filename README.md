@@ -18,7 +18,7 @@ ECU/            the firmware
   logic/          the decisions: pedals, torque, faults, cooling
   drivers/        one file or folder per part: CM200, CAN, AMS link, sensors, outputs, storage
   config/         build settings and limits
-  shared/         same files as in DER26-AMS: bootloader and small MCU helpers
+  shared/         same files as in DER26-AMS: bootloader MCU helpers, crash and timing records
   board/          STM32CubeIDE project, pins and startup, plus ST, FreeRTOS and FatFs code
   host_tests/     tests that run on a PC, including the fault simulator
 sim/            models/current_model, a second opinion on the pack-current math

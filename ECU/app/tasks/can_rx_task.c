@@ -13,7 +13,7 @@
 #include "drivers/ams_link/ams.h"
 #include "drivers/can_rx_queue.h"
 #include "drivers/cm200.h"
-#include "drivers/task_wait.h"
+#include "shared/diag/task_wait.h"
 
 static StaticTask_t can_rx_task_tcb;
 static StackType_t can_rx_task_stack[ECU_STACK_CAN_RX_WORDS];

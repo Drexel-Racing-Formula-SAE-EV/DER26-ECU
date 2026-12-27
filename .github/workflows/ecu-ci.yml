@@ -41,6 +41,11 @@ jobs:
       - name: Check repository hygiene
         run: bash ci/scripts/check_repo_hygiene.sh
 
+      - name: Check that the shared files match DER26-AMS
+        run: |
+          git clone -q --depth=1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/DER26-AMS.git" "$RUNNER_TEMP/ams"
+          bash ci/sync_shared.sh "$RUNNER_TEMP/ams" --check
+
   host-validation:
     name: Host firmware validation
     runs-on: ubuntu-latest

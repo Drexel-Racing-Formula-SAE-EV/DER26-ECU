@@ -6,7 +6,7 @@
 
 #include "main.h"
 #include "cmsis_os.h"
-#include "drivers/task_wait.h"
+#include "shared/diag/task_wait.h"
 
 #define xTaskCreateStatic(fn, name, words, arg, prio, stack, tcb) ((void)(fn), (void)(stack), (void)(tcb), (TaskHandle_t)NULL)
 #define vTaskDelete(task) ((void)(task))

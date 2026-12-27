@@ -4,11 +4,11 @@
 #include "app/logging/ecu_event_log.h"
 #include "app/update/ecu_ams_link.h"
 #include "drivers/can_rx_queue.h"
-#include "drivers/interrupts_off.h"
-#include "drivers/lock_wait.h"
+#include "shared/diag/interrupts_off.h"
+#include "shared/diag/lock_wait.h"
 #include "drivers/storage/sdcard_service.h"
-#include "drivers/task_wait.h"
-#include "drivers/timeline.h"
+#include "shared/diag/task_wait.h"
+#include "shared/diag/timeline.h"
 #include "main.h"
 
 #define PERIOD_MS 1000u

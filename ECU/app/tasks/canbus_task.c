@@ -19,7 +19,7 @@
 #include "logic/faults/ecu_safety.h"
 #include "board/stm32f767.h"
 #include "drivers/ams_link/ams.h"
-#include "drivers/task_wait.h"
+#include "shared/diag/task_wait.h"
 #include "app/logging/ecu_crash.h"
 #include "app/logging/ecu_data_logger.h"
 #include "app/logging/logger_guard.h"
