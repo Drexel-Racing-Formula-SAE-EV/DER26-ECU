@@ -97,6 +97,9 @@
 #if ECU_TEST_RELAXED && !ECU_PACK_60S
 #error "ECU_TEST_RELAXED is for wheels-up-60s and drive-60s"
 #endif
+/* 1: the motor temperature is only logged, whatever it reads. For wheels-up tests until the
+ * sensor is fixed. The other temperatures in the same message still count. */
+#define ECU_MOTOR_TEMP_LOG_ONLY (ECU_WHEELS_UP_60S && ECU_TEST_RELAXED)
 /* All numbers the team may want to change. They are in config/settings.toml. */
 #include "config/ecu_settings.h"
 /* Saves the memory of the ECU at a crash (app/logging/crash_dump.h). Not in the car until it
