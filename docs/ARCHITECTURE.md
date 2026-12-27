@@ -58,7 +58,7 @@ The final CAN hardware commit is a meaningful state-transition boundary. Command
 
 The application uses FreeRTOS with task ownership split by functional responsibility. The current task set includes:
 
-- `apps_task.c` — accelerator input processing/plausibility.
+- `apps_task.c` — accelerator input processing/plausibility; runs the torque chain (`logic/torque/torque_chain.c`) and queues its result.
 - `bse_task.c` — brake sensing/plausibility.
 - `bppc_task.c` — protected input/state handling.
 - `rtd_task.c` — ready-to-drive state logic.

@@ -30,7 +30,7 @@ Each source file sits next to its header, in the folder for its layer. The firmw
 ## `logic/`
 
 - `pedals/`: pedal events.
-- `torque/`: pack-current model and calibration, torque clamp, characterization limiter, residual monitor.
+- `torque/`: the steps from pedal to inverter command (`torque_chain.c`), pack-current model and calibration, torque clamp, characterization limiter, residual monitor.
 - `faults/`: safety checks and fault timing.
 - `cooling/`: pump control.
 

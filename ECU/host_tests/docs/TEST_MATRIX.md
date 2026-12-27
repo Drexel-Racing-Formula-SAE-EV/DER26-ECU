@@ -11,6 +11,7 @@
 | Protocol compatibility | `power-consumer`, `power-integration`, `power-golden` | AMS protocol-v2 consumer and ECU authority path | Locked vectors, producer/consumer decoding, direction authority, fail-closed integration |
 | System SIL | `system-sil`, `stress-system` | AMS/CM200/safety state logic | RTD sequencing, BSPD/discretes, heartbeat, random frames, wraparound, immediate disable and torque slew |
 | Fault rig and torque compare | `fault-rig`, `torque-compare OLD=<ECU folder>`, `torque-compare-test` | pedal, CAN, error, RTD and brake tasks on a simulated clock | Every inverter message (time, torque, enable, counter) and its reason match another version, in 5 builds |
+| Torque chain | `torque-chain` | `logic/torque/torque_chain.c` | Same result as the frozen code it came from on millions of random inputs, invalid numbers and values at a limit, in the wheels-up, drive and model builds |
 | Cross-module stress | `cross-stress`, `stress-long` | analog/PWM/flow/CLI/CAN/AMS/CM200/safety combination | Deterministic randomized invariants across 200k normal or 2M long cycles |
 | Sanitizers | `asan`, `ubsan` | all major host-executed groups | Address, bounds, lifetime, integer/undefined behavior; includes 25k cross-module cycles |
 | Static analyzers | `analyze`, `clang-analyze` | host-testable production and tests | GCC analyzer plus Clang analyzer with bounded path-node budget |

@@ -65,7 +65,9 @@ SECTIONS
   } >FLASH
 
   /* Interrupt, scheduler and control code in zero-wait RAM; copied by fast_code.h.
-   * Must come before .text so these functions are claimed here. */
+   * Must come before .text so these functions are claimed here.
+   * A name that matches nothing is no error for the linker: the function then runs from
+   * slower flash. ci/scripts/check_fast_code.py finds that. */
   .itcm :
   {
     . = ALIGN(8);
@@ -85,7 +87,6 @@ SECTIONS
     *(.text.prvUnlockQueue .text.prvUnlockQueue.*)
     *(.text.timeline_add .text.timeline_add.*)
     *(.text.xTaskPeriodicDelay .text.xTaskPeriodicDelay.*)
-    *(.text.xTaskDelayUntil .text.xTaskDelayUntil.*)
     *(.text.prvAddCurrentTaskToDelayedList .text.prvAddCurrentTaskToDelayedList.*)
     *(.text.vListInsert .text.vListInsert.*)
     *(.text.vListInsertEnd .text.vListInsertEnd.*)
@@ -121,6 +122,11 @@ SECTIONS
     *(.text.cm200_is_known_can_id .text.cm200_is_known_can_id.*)
     *(.text.apps_task_fn .text.apps_task_fn.*)
     *(.text.wait_for_cycle .text.wait_for_cycle.*)
+    *(.text.take_snapshot .text.take_snapshot.*)
+    *(.text.torque_chain_run .text.torque_chain_run.*)
+    *(.text.battery_input .text.battery_input.*)
+    *(.text.step_battery .text.step_battery.*)
+    *(.text.limit_by_measurement .text.limit_by_measurement.*)
     *(.text.torque_allowed_now .text.torque_allowed_now.*)
     *(.text.ecu_torque_allowed .text.ecu_torque_allowed.*)
     *(.text.ecu_pedal_event .text.ecu_pedal_event.*)
