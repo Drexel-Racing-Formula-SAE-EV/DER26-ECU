@@ -612,22 +612,6 @@ bool cm200_allows_torque(const cm200_t *dev)
             dev->forward_direction);
 }
 
-int16_t cm200_clamp_motoring_torque(const cm200_t *dev, int16_t requested_0p1nm)
-{
-    if((dev == NULL) || (requested_0p1nm <= 0) ||
-       !health_ok(dev, CM200_FRAME_TORQUE_CAPABILITY) ||
-       (dev->motor_torque_available_0p1nm <= 0))
-    {
-        return 0;
-    }
-
-    if(requested_0p1nm > dev->motor_torque_available_0p1nm)
-    {
-        return dev->motor_torque_available_0p1nm;
-    }
-    return requested_0p1nm;
-}
-
 uint32_t cm200_frame_age_ms(const cm200_t *dev, cm200_frame_index_t frame, uint32_t now_ms)
 {
     if((dev == NULL) || (frame >= CM200_FRAME_COUNT) || !dev->frame[frame].valid)

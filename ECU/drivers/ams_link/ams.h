@@ -425,12 +425,6 @@ bool ams_get_immediate_power_authority(const ams_t *dev,
 bool ams_get_feasibility_envelope(const ams_t *dev,
                                   uint32_t now_ms,
                                   der26_power_feasibility_envelope_t *envelope);
-bool ams_get_power_resource_state(const ams_t *dev,
-                                  uint32_t now_ms,
-                                  der26_power_resource_state_t *resource);
-bool ams_get_power_soh(const ams_t *dev,
-                       uint32_t now_ms,
-                       der26_power_soh_t *soh);
 bool ams_encode_mission_request(uint8_t profile,
                                 uint8_t counter,
                                 bool stationary_confirmed,

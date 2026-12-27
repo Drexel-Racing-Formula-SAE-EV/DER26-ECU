@@ -45,7 +45,6 @@ SOURCES=()
 while IFS= read -r src; do SOURCES+=("$src"); done < <(find "$ROOT_DIR"/{app,logic,drivers,config,shared,board/Core/Src} "$ROOT_DIR"/board/*.c -name "*.c" ! -name "boot_*.c" -print | sort)
 
 "$CC_BIN" "${COMMON[@]}" -DECU_BUILD_PROFILE=0 "${INCLUDES[@]}" "${SOURCES[@]}"
-"$CC_BIN" "${COMMON[@]}" -DECU_BUILD_PROFILE=2 "${INCLUDES[@]}" "${SOURCES[@]}"
 
 # The implementation latch is source-owned and enabled. The BSPD interface is
 # recorded as corrected/validated in this source package, but the default
@@ -91,4 +90,4 @@ done
   -DECU_SAFE_OUTPUTS_VALIDATED=1 \
   "${INCLUDES[@]}" "${SOURCES[@]}"
 
-echo "Full ECU application syntax check passed for bench, testday and fully acknowledged vehicle profiles (${#SOURCES[@]} files); default vehicle evidence locks remain active."
+echo "Full ECU application syntax check passed for bench and fully acknowledged vehicle profiles (${#SOURCES[@]} files); default vehicle evidence locks remain active."

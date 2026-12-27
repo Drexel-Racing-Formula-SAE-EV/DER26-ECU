@@ -304,7 +304,7 @@ HAL_StatusTypeDef write_time(){
 void set_ecu_ok(bool state)
 {
 #if ECU_OUTPUTS_INHIBITED
-    /* Bench/TESTDAY images are compile-time non-authority images.  Keep the
+    /* Bench images are compile-time non-authority images.  Keep the
      * final hardware writer fail-low even if a future caller forgets the
      * higher-level policy gate or runtime state is corrupted. */
     state = false;

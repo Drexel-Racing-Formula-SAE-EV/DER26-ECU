@@ -181,7 +181,6 @@ HAL_StatusTypeDef canbus_wait_tx_complete(canbus_t *dev, uint32_t mailbox,
 void canbus_tx_complete_isr(canbus_t *dev, uint32_t mailbox);
 void canbus_tx_abort_isr(canbus_t *dev, uint32_t mailbox);
 uint32_t canbus_tx_error_isr(canbus_t *dev, uint32_t error_code);
-HAL_StatusTypeDef canbus_transmit(canbus_t *dev, const canbus_packet_t *packet, uint32_t timeout_ms);
 HAL_StatusTypeDef canbus_queue_tx(canbus_t *dev, const canbus_tx_request_t *request);
 
 #endif

@@ -1331,29 +1331,6 @@ bool ams_get_feasibility_envelope(const ams_t *dev,
         &dev->power_consumer, now_ms, envelope);
 }
 
-bool ams_get_power_resource_state(const ams_t *dev,
-                                  uint32_t now_ms,
-                                  der26_power_resource_state_t *resource)
-{
-    if((dev == NULL) || (resource == NULL))
-    {
-        return false;
-    }
-    return der26_power_consumer_get_resource_state(
-        &dev->power_consumer, now_ms, resource);
-}
-
-bool ams_get_power_soh(const ams_t *dev,
-                       uint32_t now_ms,
-                       der26_power_soh_t *soh)
-{
-    if((dev == NULL) || (soh == NULL))
-    {
-        return false;
-    }
-    return der26_power_consumer_get_soh(&dev->power_consumer, now_ms, soh);
-}
-
 bool ams_encode_mission_request(uint8_t profile,
                                 uint8_t counter,
                                 bool stationary_confirmed,
