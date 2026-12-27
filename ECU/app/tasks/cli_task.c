@@ -105,7 +105,6 @@ void cli_task_fn(void *arg)
 	cli_printline(cli, "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
 	cli_printline(cli, "Type 'help' for list of commands");
 
-	TickType_t last_cycle = xTaskGetTickCount();
 	for(;;)
 	{
 		if(cli->msg_pending == true)
@@ -129,7 +128,6 @@ void cli_task_fn(void *arg)
 					(void)ecu_ams_cli(cli, buf);
 				}
 				cli->msg_proc++;
-				(void)task_wait_next(&last_cycle, pdMS_TO_TICKS(1000u / CLI_FREQ));
 				continue;
 			}
 			n = tokenize(buf, tokens, MAXTOKS, " \t");
@@ -137,7 +135,11 @@ void cli_task_fn(void *arg)
 			data->cli_fault = ret;
 			cli->msg_proc++;
 		}
-		(void)task_wait_next(&last_cycle, pdMS_TO_TICKS(1000u / CLI_FREQ));
+		else
+		{
+			/* Sleeps until HAL_UART_RxCpltCallback() has a whole line. */
+			(void)task_wait_wake(portMAX_DELAY);
+		}
 	}
 }
 

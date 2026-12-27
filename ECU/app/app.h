@@ -23,6 +23,7 @@
 #include "config/ecu_config.h"
 #include "drivers/lock_wait.h"
 #include "drivers/storage/rtc.h"
+#include "drivers/task_wait.h"
 #include "drivers/timeline.h"
 #include "logic/faults/ecu_safety.h"
 #include "logic/faults/run_stats.h"
@@ -65,7 +66,6 @@
 #define APPS_FREQ 100
 #define BSE_FREQ 100
 #define BPPC_FREQ 100 /* brake + throttle: act within one pedal cycle */
-#define CLI_FREQ 5
 #define ACC_FREQ 20 /* takes the samples of the sensor, 100 a second, out of its FIFO */
 #define DASH_FREQ 5
 #define COOL_FREQ 5

@@ -67,6 +67,9 @@ TickType_t xTaskPeriodicDelay(TickType_t *last, TickType_t period)
 TickType_t xTaskGetTickCount(void) { return T; }
 TaskHandle_t xTaskGetCurrentTaskHandle(void) { return (cur < 0) ? NULL : (TaskHandle_t)&tk[cur]; }
 uint32_t task_wait_job_cycles(void) { return 0u; }
+/* No task here waits for a wake. */
+uint32_t ulTaskNotifyTake(BaseType_t clear, TickType_t longest) { (void)clear; (void)longest; abort(); }
+void vTaskNotifyGiveFromISR(TaskHandle_t t, BaseType_t *woken) { (void)t; (void)woken; abort(); }
 osStatus_t osDelay(uint32_t ms) { block(T + (ms ? ms : 1u), NULL); return osOK; }
 void taskYIELD(void) { block(T + 1u, NULL); }
 osStatus_t osMutexAcquire(osMutexId_t m, uint32_t t) { (void)m; (void)t; return osOK; }

@@ -1,6 +1,7 @@
 /* Host tests: no timeline, a mutex is always free, and no processor time is measured. */
 #include "drivers/lock_wait.h"
 #include "drivers/task_time.h"
+#include "drivers/task_wait.h"
 #include "drivers/timeline.h"
 
 void timeline_add(uint32_t what, uint32_t who, uint32_t more) { (void)what; (void)who; (void)more; }
@@ -15,3 +16,4 @@ osStatus_t lock_wait_acquire(lock_wait_t *lock, osMutexId_t mutex, uint32_t time
 __attribute__((weak)) uint32_t SystemCoreClock = 216000000u;
 bool task_time_get(const void *task, task_time_t *out) { (void)task; (void)out; return false; }
 void vTaskSuspend(TaskHandle_t task) { (void)task; }
+__attribute__((weak)) void task_wake_isr(TaskHandle_t task) { (void)task; }

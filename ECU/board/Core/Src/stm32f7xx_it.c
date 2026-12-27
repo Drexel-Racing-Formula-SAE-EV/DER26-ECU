@@ -397,6 +397,7 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart){
 			{
 				cli->msg_pending = true;
 				cli->msg_count++;
+				task_wake_isr(app.cli_task);
 			}
 		}
 		else if(cli->c == '\n')
