@@ -194,6 +194,7 @@ void USER_SPI_get_diag(user_spi_sd_diag_t *out) { memset(out, 0, sizeof *out); }
 void ecu_pin_log_poll(uint32_t now) { (void)now; } void chip_supply_sample(void) { } chip_supply_t chip_supply_get(void) { return (chip_supply_t){ .valid = true, .supply_mv = 3300u }; }
 bool ecu_data_logger_card_ok(uint32_t now) { (void)now; return true; }
 void ecu_crash_alive(uint32_t stuck, bool startup, uint32_t now) { (void)stuck; (void)startup; (void)now; }
+uint32_t ecu_crash_run(void) { return 1u; }
 bool ecu_crash_last_calls(crash_calls_t *out) { memset(out, 0, sizeof *out); return false; }
 bool ecu_crash_last(crash_record_t *out, bool *is_new) { memset(out, 0, sizeof *out); *is_new = false; return false; }
 void ecu_data_logger_can_tx(uint32_t a, const uint8_t *b, bool c) { (void)a; (void)b; (void)c; }
@@ -205,6 +206,9 @@ void ecu_data_logger_can_tx(uint32_t a, const uint8_t *b, bool c) { (void)a; (vo
 static void ask(void)
 { static int on = -1; static uint32_t n, r = 1u; if(on < 0) on = getenv("RIG_ASK") != NULL; if(!on) return; n++; r = r * 1664525u + 1013904223u;
   uint8_t d[8] = { DER_OP_READ, (uint8_t)((r >> 8) % (ecu_values.count + 2u)) }; if(n % 7u == 0u) { d[0] = DER_OP_INFO; d[3] = (uint8_t)(n % 9u); } if(n % 1009u == 0u) d[0] = DER_OP_TABLE;
+#ifdef DER_LISTS
+  if(n % 6u == 0u) { d[0] = DER_OP_RECORD; d[1] = d[4] = (uint8_t)(r >> 9) % 70u; d[2] = (uint8_t)((r >> 16) % 8u << 5 | (r >> 20) % 7u); } if(n % 13u == 0u) { d[0] = DER_OP_LIST; d[1] = (uint8_t)(r >> 12) % 9u; d[2] = (uint8_t)(r >> 17) % 4u; }
+#endif
   if(n % 5u == 0u) for(int i = 0; i < 8; i++) d[i] = (uint8_t)(r >> (3 * i)); canbus_request_isr(&app.board.canbus, n % 11u ? 8u : (uint8_t)(r >> 28), d); }
 #else
 static void ask(void) { }

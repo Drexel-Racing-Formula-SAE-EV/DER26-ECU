@@ -374,6 +374,25 @@ void ecu_event_log_taken_up(void)
     repeat_asked = repeat_done;
 }
 uint32_t ecu_event_log_lost(void) { return lost; }
+
+void ecu_event_log_range(uint32_t *first, uint32_t *next)
+{
+    const uint32_t end = head;
+    /* The oldest one may be overwritten right now. */
+    *first = (end < ROWS) ? 0u : (end - ROWS + 1u);
+    *next = end;
+}
+
+bool ecu_event_log_read(uint32_t number, ecu_event_row_t *out)
+{
+    uint32_t first, next;
+    *out = row[number % ROWS];
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    ecu_event_log_range(&first, &next);     /* after the copy: it was still there */
+    return (number >= first) && (number < next);
+}
+
+uint8_t ecu_event_count(void) { return (uint8_t)EV_COUNT; }
 rtos_queue_t ecu_event_log_queue(void) { return (rtos_queue_t){most_rows, ROWS, lost}; }
 
 /* The logger only counts, the error task does it: the rows are written by that task. */

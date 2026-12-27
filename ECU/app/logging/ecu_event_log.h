@@ -62,6 +62,10 @@ void ecu_event_log_done(void);
 /* logger_guard.c: the logger lost its memory and goes on with the rows it had not written. */
 void ecu_event_log_taken_up(void);
 uint32_t ecu_event_log_lost(void);
+/* The newest rows again, for a laptop that asks (app/values_table.c), also when the logger has
+ * written them: the numbers that are there, and one of them. Any task. */
+void ecu_event_log_range(uint32_t *first, uint32_t *next);
+bool ecu_event_log_read(uint32_t number, ecu_event_row_t *out);
 rtos_queue_t ecu_event_log_queue(void);
 /* The last rows before the last reset, oldest first. Returns how many there are. */
 #define ECU_EVENTS_KEPT 16u
@@ -69,6 +73,7 @@ uint8_t ecu_event_log_before(uint8_t i, ecu_event_row_t *out);
 /* A new file starts: repeat what is going on. */
 void ecu_event_log_repeat_active(void);
 const char *ecu_event_name(uint8_t id);
+uint8_t ecu_event_count(void);
 /* Text for the detail column, no commas. */
 void ecu_event_detail(const ecu_event_row_t *row, char *out, size_t size);
 

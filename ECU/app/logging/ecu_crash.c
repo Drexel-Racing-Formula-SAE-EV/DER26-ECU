@@ -265,6 +265,8 @@ bool ecu_crash_last(crash_record_t *out, bool *is_new)
     return last.kind != (uint8_t)CRASH_NONE;
 }
 
+uint32_t ecu_crash_run(void) { return ram.boot; }
+
 bool ecu_crash_last_calls(crash_calls_t *out)
 {
     *out = last_calls;
