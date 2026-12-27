@@ -22,8 +22,8 @@ import decode_can_log as decode  # noqa: E402
 
 # Name as in decode_can_log.py: (priority, period in ms). None: works when there is something
 # to do, so it is only counted against the tasks below it. app/app.h of each board.
-ECU = {"error": (17, 10), "RTD": (15, 20), "CAN": (14, 10), "APPS": (10, 10), "BPPC": (8, 10), "BSE": (7, 10),
-       "cooling": (6, 200), "command line": (5, None), "accelerometer": (4, 200), "dashboard": (3, 200),
+ECU = {"CAN receive": (18, 1), "error": (17, 10), "RTD": (15, 20), "CAN": (14, 10), "APPS": (10, 10), "BPPC": (8, 10), "BSE": (7, 10),
+       "cooling": (6, 200), "command line": (5, None), "accelerometer": (4, 50), "dashboard": (3, 200),
        "logger": (2, None)}
 AMS = {"error": (17, 50), "current": (12, 20), "cell chips": (11, 100), "CAN": (10, 10), "estimator": (8, 100),
        "fan": (7, 200), "AIR": (7, 500), "IMD": (6, 100), "command line": (4, None)}

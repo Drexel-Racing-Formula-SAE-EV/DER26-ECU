@@ -79,14 +79,16 @@ if re.search(r"sdcard_service_(card_init|mount|unmount|write_read_test|soak|get)
 require(cli, "stop the data logger before SD tests or unmount", "CLI must prevent logger/filesystem collisions")
 require(canbus, "0x680u", "CAN range filter for AMS logger frames missing")
 require(canbus, "0x780u", "CAN range filter mask for 0x680-0x6FF missing")
-require(irq, "ecu_data_logger_can_rx_isr", "CAN RX path must feed raw logger")
+can_rx = (root / "app/tasks/can_rx_task.c").read_text()
+require(irq, "can_rx_put_isr(&frame)", "CAN RX interrupt must store every frame for the receive task")
+require(can_rx, "ecu_data_logger_can_rx(", "CAN RX path must feed raw logger")
 require(irq, "can_rx_isr_max_cycles", "CAN RX ISR must publish target WCET evidence")
 require(irq, "can_rx_isr_budget_exhaust_count",
         "CAN RX ISR must count bounded-drain backlog events")
 require(logger_h, "Non-safety SD/CAN logger", "logger safety classification missing")
 require(ams_h, "Passive AMS diagnostic/logger range", "AMS logger range must remain explicitly passive")
 
-isr_body = function_body(logger, "void ecu_data_logger_can_rx_isr")
+isr_body = function_body(logger, "void ecu_data_logger_can_rx(")
 if not isr_body:
     errors.append("cannot locate raw CAN ISR function")
 else:

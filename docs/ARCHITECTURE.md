@@ -63,6 +63,7 @@ The application uses FreeRTOS with task ownership split by functional responsibi
 - `bppc_task.c` — protected input/state handling.
 - `rtd_task.c` — ready-to-drive state logic.
 - `canbus_task.c` — CAN supervision, last check (step 7) and command publication, protocol consumers.
+- `can_rx_task.c` — reads the CAN messages that the receive interrupt stored. The highest task, so other tasks never see half a message.
 - `cool_task.c` — coolant sensing/control.
 - `dashboard_task.c` — dashboard-facing state.
 - `cli_task.c` — service diagnostics. The commands are in `ECU/app/cli/`.

@@ -3,6 +3,7 @@
 
 #include "app/logging/ecu_event_log.h"
 #include "app/update/ecu_ams_link.h"
+#include "drivers/can_rx_queue.h"
 #include "shared/diag/interrupts_off.h"
 #include "shared/diag/lock_wait.h"
 #include "drivers/storage/sdcard_service.h"
@@ -13,7 +14,7 @@
 #define PERIOD_MS 1000u
 
 enum { ADC3_LOCK, SD_CARD_LOCK, LOCKS };
-enum { TORQUE_COMMAND, RAW_CAN_LOG, EVENT_ROWS, AMS_TEXT, QUEUES };
+enum { TORQUE_COMMAND, RAW_CAN_LOG, EVENT_ROWS, AMS_TEXT, CAN_RECEIVE, QUEUES };
 #define PAGES (ECU_LOG_TASKS + 1u + LOCKS + QUEUES + ECU_BENCH_INTERRUPTS_OFF)
 
 void ecu_rtos_log_tasks(const app_data_t *app, TaskHandle_t out[ECU_LOG_TASKS])
@@ -21,7 +22,7 @@ void ecu_rtos_log_tasks(const app_data_t *app, TaskHandle_t out[ECU_LOG_TASKS])
     const TaskHandle_t handle[ECU_LOG_TASKS] = {
         app->apps_task, app->bse_task, app->bppc_task, app->rtd_task, app->canbus_task, app->error_task,
         app->cool_task, app->acc_task, app->dashboard_task, app->logger_task, app->cli_task,
-        xTaskGetIdleTaskHandle() };
+        xTaskGetIdleTaskHandle(), app->can_rx_task };
     for(uint32_t i = 0u; i < ECU_LOG_TASKS; i++) out[i] = handle[i];
 }
 
@@ -96,7 +97,9 @@ bool ecu_rtos_log_next(const app_data_t *app, const rtos_queue_t *raw_log, uint3
             const rtos_queue_t q =
                 (at == (uint8_t)TORQUE_COMMAND) ? (rtos_queue_t){1u, 1u, can->tx_replaced_count + can->tx_dropped_count} :
                 (at == (uint8_t)RAW_CAN_LOG)    ? *raw_log :
-                (at == (uint8_t)EVENT_ROWS)     ? ecu_event_log_queue() : ecu_ams_link_queue();
+                (at == (uint8_t)EVENT_ROWS)     ? ecu_event_log_queue() :
+                (at == (uint8_t)AMS_TEXT)       ? ecu_ams_link_queue() :
+                    (rtos_queue_t){can_rx_queue_most(), CAN_RX_QUEUE_LENGTH, can_rx_queue_lost()};
             rtos_page_encode(RTOS_QUEUE, at, q.most, q.size, q.lost, payload);
             break;
         }

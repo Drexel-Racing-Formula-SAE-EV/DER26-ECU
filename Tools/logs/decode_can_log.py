@@ -171,11 +171,11 @@ CRASH_PARTS = ("reason_boot", "stuck_pc", "reset_lr", "number_cfsr", "board_firm
 AMS_RUN_TASKS = ("error", "current", "cell chips", "CAN", "estimator", "fan", "IMD", "AIR",
                  "command line", "idle", "interrupts")
 ECU_RUN_TASKS = ("APPS", "BSE", "BPPC", "RTD", "CAN", "error", "cooling", "accelerometer", "dashboard",
-                 "logger", "command line", "idle")
+                 "logger", "command line", "idle", "CAN receive")
 # Mutexes and queues, 0x6CA and 0x6F4. The order of the boards' rtos pages.
 ECU_LOCKS = ("adc3", "sd_card")
 AMS_LOCKS = ("adbms_spi", "current_window")
-ECU_QUEUES = ("torque_command", "raw_can_log", "event_rows", "ams_text")
+ECU_QUEUES = ("torque_command", "raw_can_log", "event_rows", "ams_text", "can_receive")
 AMS_QUEUES = ("can_receive", "can_send_log", "cli_lines", "cli_output")
 FPU_ERRORS = ("not a number", "division by zero", "too large")
 NOISE_VERDICTS = ("unknown", "real", "pickup")
