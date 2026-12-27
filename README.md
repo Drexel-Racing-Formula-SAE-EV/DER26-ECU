@@ -22,7 +22,7 @@ ECU/            the firmware
   board/          STM32CubeIDE project, pins and startup, plus ST, FreeRTOS and FatFs code
   host_tests/     tests that run on a PC, including the fault simulator
 sim/            models/current_model, a second opinion on the pack-current math
-Tools/          things you run by hand: flash/ and logs/
+Tools/          things you run by hand: flash/, logs/, and telemetry/ for the Raspberry Pi on the car
 ci/             build scripts, release presets and repo checks
 docs/           guides and contracts; old notes are in docs/history
 ```

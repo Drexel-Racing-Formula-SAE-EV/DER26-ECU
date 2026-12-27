@@ -1,0 +1,16 @@
+[Unit]
+Description=DER26 live CAN
+StartLimitIntervalSec=0
+
+[Service]
+User=@USER@
+ExecStart=/usr/bin/python3 -B /opt/der26/Tools/telemetry/telemetry.py --logs @HOME@/can-logs
+# To set the CAN adapter to listen-only, and to open it as a serial port.
+AmbientCapabilities=CAP_NET_ADMIN
+SupplementaryGroups=dialout
+KillSignal=SIGTERM
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
