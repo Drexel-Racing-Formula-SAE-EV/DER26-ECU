@@ -101,7 +101,7 @@ Detailed contracts:
 
 ### CAN and inverter supervision
 
-The ECU supervises required CM200 feedback, AMS status/power frames, CAN freshness, sequence/coherency, hardware mailbox ownership, and bus error state. v2.10.7 adds the dedicated bxCAN status/error (`CAN1_SCE`) interrupt path so bus-off/error notification handling is not dependent on unrelated RX traffic.
+The ECU supervises required CM200 feedback, AMS status/power frames, CAN freshness, sequence/coherency, hardware mailbox ownership, and bus error state. It uses the dedicated bxCAN status/error (`CAN1_SCE`) interrupt path so bus-off/error notification handling is not dependent on unrelated RX traffic.
 
 ### Cooling
 

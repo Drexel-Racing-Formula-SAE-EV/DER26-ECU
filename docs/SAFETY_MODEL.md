@@ -31,7 +31,7 @@ Zero torque remains the deterministic fallback when required authority is missin
 
 ## CAN safety behavior
 
-CAN supervision includes freshness, sequence/coherency, mailbox ownership, and error handling. The v2.10.7 source explicitly enables TX, RX0, and SCE interrupt paths so status/error notifications are not serviced only opportunistically by unrelated CAN traffic.
+CAN supervision includes freshness, sequence/coherency, mailbox ownership, and error handling. The firmware enables TX, RX0, and SCE interrupt paths so status/error notifications are not serviced only opportunistically by unrelated CAN traffic.
 
 A generic CAN error must not silently retire unrelated TX ownership. Command state should track actual mailbox outcomes.
 

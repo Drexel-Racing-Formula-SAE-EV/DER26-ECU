@@ -90,7 +90,7 @@ The ECU uses bxCAN at the project-defined DER26 CAN contract rate. Important com
 - ECU command/diagnostic traffic;
 - passive SD logging of every CAN frame accepted by the hardware filter while logging is active.
 
-v2.10.7 explicitly wires the dedicated `CAN1_SCE` status/error interrupt in addition to TX and RX0 so CAN error/bus-off handling is serviced by the intended interrupt path.
+The dedicated `CAN1_SCE` status/error interrupt is wired in addition to TX and RX0 so CAN error/bus-off handling is serviced by the intended interrupt path.
 
 ## Generated/vendor boundary
 

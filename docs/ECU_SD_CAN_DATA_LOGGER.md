@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The ECU best-effort, non-safety data recorder introduced in v2.8.0 and hardened during the DER26-CAN-V4 work is retained in the current ECU v2.10.7 source. It records both decoded ECU/AMS/CM200 state and every CAN frame accepted by the ECU hardware filter while a logging session is active.
+The ECU best-effort, non-safety data recorder introduced in v2.8.0 and hardened during the DER26-CAN-V4 work is retained in the current ECU source. It records both decoded ECU/AMS/CM200 state and every CAN frame accepted by the ECU hardware filter while a logging session is active.
 
 The logger is deliberately separated from control authority:
 
@@ -195,7 +195,7 @@ request 0x7D0, reply 0x7D1. The AMS has its own table on 0x7D2 and 0x7D3.
 ## Bench acceptance test
 
 1. Insert the validated FAT32 card with power off.
-2. Flash mutually compatible DER26-CAN-V4 ECU/AMS images and verify the runtime build/protocol identifiers before testing. This repository provides ECU v2.10.7.
+2. Flash mutually compatible DER26-CAN-V4 ECU/AMS images and verify the runtime build/protocol identifiers before testing.
 3. Confirm approximately 60 ohms between CANH and CANL on the complete two-node bus before power-up.
 4. Power both controllers and run:
 
