@@ -12,8 +12,6 @@ Since r13: once authority is held, a lost frame or skipped counter does not revo
 
 - `ams_get_immediate_power_authority()` is the only interface intended for the final torque-transmit clamp.
 - `ams_get_feasibility_envelope()` exposes exactly `0.1 s`, `10 s`, and `30 s` constant-current feasibility values. They are not a reusable pointwise schedule.
-- `ams_get_power_resource_state()` returns synchronized AMS-owned resource data only when `0x689` matches the active bundle and freshness/skew rules.
-- `ams_get_power_soh()` exposes synchronized SoH values from the required bundle.
 - `ams_encode_mission_request()` builds protocol-v1 mission requests on `0x688`.
 
 `0x689`, `0x68A`, and source-diagnostic `0x68B` are advisory. Corruption invalidates only the corresponding advisory cache and cannot revoke an already valid scalar DCL/CCL bundle.

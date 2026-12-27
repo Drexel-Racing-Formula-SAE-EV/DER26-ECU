@@ -109,13 +109,11 @@ typedef struct
 
 int mpu6050_init(mpu6050_t *dev, mpu6050_config_t *conf, I2C_HandleTypeDef *hi2c);
 
-int mpu6050_read(mpu6050_t *dev);
-
 /* The chip keeps every sample in its FIFO until it is read. Empties it and starts it. */
 int mpu6050_fifo_start(mpu6050_t *dev);
 /* Bytes that wait. A full FIFO has lost samples and has to be started again. */
 int mpu6050_fifo_count(mpu6050_t *dev, uint16_t *bytes);
-/* The oldest sample, to the same fields as mpu6050_read(). */
+/* The oldest sample. */
 int mpu6050_fifo_read(mpu6050_t *dev);
 
 #endif

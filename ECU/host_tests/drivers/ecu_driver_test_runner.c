@@ -348,7 +348,7 @@ static void test_mpu6050_contract(void)
     put_be16(&host_hal.i2c_read_data[10], -655);
     put_be16(&host_hal.i2c_read_data[12], 0);
     host_hal.i2c_read_len = 14u;
-    EXPECT_EQ_I32(mpu6050_read(&mpu), HAL_OK);
+    EXPECT_EQ_I32(mpu6050_fifo_read(&mpu), HAL_OK);
     EXPECT_NEAR(mpu.x_acc, 1.0, 0.001);
     EXPECT_NEAR(mpu.y_acc, -1.0, 0.001);
     EXPECT_NEAR(mpu.z_acc, 0.5, 0.001);
@@ -376,8 +376,7 @@ static void test_mpu6050_contract(void)
     EXPECT_EQ_U32(bytes, 1022u);
 
     host_hal.i2c_read_status = HAL_TIMEOUT;
-    EXPECT_EQ_I32(mpu6050_read(&mpu), HAL_TIMEOUT);
-    EXPECT_EQ_I32(mpu6050_read(NULL), HAL_ERROR);
+    EXPECT_EQ_I32(mpu6050_fifo_read(NULL), HAL_ERROR);
     EXPECT_EQ_I32(mpu6050_fifo_count(&mpu, &bytes), HAL_TIMEOUT);
     EXPECT_EQ_I32(mpu6050_fifo_read(&mpu), HAL_TIMEOUT);
     EXPECT_EQ_I32(mpu6050_fifo_start(NULL), HAL_ERROR);

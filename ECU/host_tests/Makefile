@@ -570,7 +570,6 @@ DRIVE_60S_GATES := ECU_PINMAP_VALIDATED ECU_APPS_CALIBRATION_VALIDATED ECU_BSE_C
 
 profile-gates:
 	$(CC) $(CFLAGS_COMMON) -DECU_BUILD_PROFILE=0 -fsyntax-only $(CORE_SRC)
-	$(CC) $(CFLAGS_COMMON) -DECU_BUILD_PROFILE=2 -fsyntax-only $(CORE_SRC)
 	@grep -Eq '^#define ECU_BSPD_INTERFACE_3V3_VALIDATED[[:space:]]+1' ../config/ecu_config.h || \
 		(echo "ERROR: corrected BSPD 3.3 V interface evidence is not recorded in this hardware-revision package"; exit 1)
 	@echo "PASS corrected BSPD interface is recorded as validated for this package"

@@ -229,7 +229,6 @@ void cm200_note_command_tx(cm200_t *dev,
 bool cm200_feedback_healthy(const cm200_t *dev);
 bool cm200_allows_torque(const cm200_t *dev);
 bool cm200_has_immediate_fault(const cm200_t *dev);
-int16_t cm200_clamp_motoring_torque(const cm200_t *dev, int16_t requested_0p1nm);
 uint32_t cm200_frame_age_ms(const cm200_t *dev, cm200_frame_index_t frame, uint32_t now_ms);
 
 #endif /* __CM200_H_ */

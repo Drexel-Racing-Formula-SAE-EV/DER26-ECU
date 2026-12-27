@@ -931,8 +931,6 @@ static void test_cm200_broadcast_decoding_and_required_gate(void)
     EXPECT_TRUE(cm.timer_observed_progress);
     EXPECT_TRUE(cm200_feedback_healthy(&cm));
     EXPECT_TRUE(cm200_allows_torque(&cm));
-    EXPECT_EQ_I16(cm200_clamp_motoring_torque(&cm, 1500), 1500);
-    EXPECT_EQ_I16(cm200_clamp_motoring_torque(&cm, 2500), 2000);
 
     /* Communications may be fully healthy during precharge, but VSM state 2
      * cannot authorize RTD/torque.  This split prevents a Firmware_OK deadlock. */

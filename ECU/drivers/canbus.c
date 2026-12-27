@@ -690,14 +690,3 @@ uint32_t canbus_tx_error_isr(canbus_t *dev, uint32_t error_code)
     if(dev->after.open && (error_code != 0u) && ((error_code & ~lost_turn) == 0u)) load_next_isr(dev);
     return report;
 }
-
-HAL_StatusTypeDef canbus_transmit(canbus_t *dev, const canbus_packet_t *packet,
-                                  uint32_t timeout_ms)
-{
-    HAL_StatusTypeDef status = canbus_wait_tx_ready(dev, timeout_ms);
-    if(status != HAL_OK)
-    {
-        return status;
-    }
-    return canbus_transmit_ready(dev, packet);
-}

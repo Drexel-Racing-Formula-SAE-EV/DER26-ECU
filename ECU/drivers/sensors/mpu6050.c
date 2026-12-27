@@ -95,10 +95,6 @@ static int read_sample(mpu6050_t *dev, uint8_t reg, uint32_t timeout_ms){
     return ret;
 }
 
-int mpu6050_read(mpu6050_t *dev){
-	return read_sample(dev, ACCEL_XOUT_H, 200u);
-}
-
 int mpu6050_fifo_start(mpu6050_t *dev){
 	/* Stop and empty it, then acceleration, temperature and rotation, then start it. */
 	static const uint8_t setup[3][2] = {{REG_USER_CTRL, 0x04u}, {REG_FIFO_EN, 0xF8u}, {REG_USER_CTRL, 0x40u}};
