@@ -1,5 +1,7 @@
 /**
  * @file cool_task.c
+ * @author Mahad Faisal* (current implementation, 2026)
+ * @note First version by Cole Bardin (cab572@drexel.edu)
  * @brief DER26 coolant acquisition, plausibility and fail-safe pump control.
  */
 #include "app/tasks/cool_task.h"
