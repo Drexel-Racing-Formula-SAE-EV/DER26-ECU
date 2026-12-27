@@ -66,7 +66,7 @@
 #define BSE_FREQ 100
 #define BPPC_FREQ 100 /* brake + throttle: act within one pedal cycle */
 #define CLI_FREQ 5
-#define ACC_FREQ 5
+#define ACC_FREQ 20 /* takes the samples of the sensor, 100 a second, out of its FIFO */
 #define DASH_FREQ 5
 #define COOL_FREQ 5
 #define RTD_FREQ 50

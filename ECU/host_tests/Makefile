@@ -683,6 +683,7 @@ can-clock-contract-gate:
 	$(PYTHON) tools/test_can_log_decoder.py $(REPO_ROOT)
 	$(PYTHON) -B tools/test_log_tools.py $(REPO_ROOT)
 	$(PYTHON) -B tools/test_plot_signals.py $(REPO_ROOT)
+	$(PYTHON) -B tools/test_telemetry.py $(REPO_ROOT)
 	$(PYTHON) tools/test_inverter_restart.py $(REPO_ROOT)
 	$(PYTHON) tools/test_torque_step_lag.py $(REPO_ROOT)
 
