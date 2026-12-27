@@ -47,6 +47,8 @@ void ecu_data_logger_can_rx_isr(uint32_t id,
                                 bool known_ams,
                                 bool known_cm200,
                                 bool parsed);
+/* Any task: a frame of the ECU's own, only for the raw log, with the time it belongs to. */
+void ecu_data_logger_own(uint32_t id, const uint8_t data[8], uint32_t ms);
 void ecu_data_logger_get_diag(ecu_data_logger_diag_t *out);
 /* For log_feed.c. */
 rtos_queue_t ecu_data_logger_raw_queue(void);

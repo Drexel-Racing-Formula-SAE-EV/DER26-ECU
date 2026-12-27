@@ -76,7 +76,8 @@ typedef enum
     LOGGER_REQUEST_NEW
 } logger_request_t;
 
-/* Written by the CAN interrupt, and by the logger for the ECU's own frames. */
+/* Written by the CAN interrupt, and by the logger and the accelerometer task for the
+ * ECU's own frames. */
 static struct
 {
     volatile uint16_t head;
@@ -1081,6 +1082,34 @@ TaskHandle_t ecu_data_logger_task_start(void *app_data)
     return logger_task_handle;
 }
 
+/* From the CAN interrupt, or with that interrupt off. */
+static inline __attribute__((always_inline)) void ring_put(uint32_t id, uint8_t dlc, uint8_t flags,
+                                                           const uint8_t data[8], uint32_t ms)
+{
+    if(!g_logger.capture_active || !wanted.raw_enabled) return;
+    uint16_t head = raw_ring.head;
+    uint16_t next = (uint16_t)((head + 1u) & LOGGER_RAW_RING_MASK);
+    if(next == g_logger.raw_tail)
+    {
+        raw_ring.dropped++;
+        return;
+    }
+
+    logger_raw_record_t *r = &raw_ring.records[head];
+    r->timestamp_ms = ms;
+    r->sequence = ++raw_ring.sequence;
+    r->id = id;
+    r->dlc = (dlc <= 8u) ? dlc : 8u;
+    r->flags = flags;
+    memcpy(r->data, data, 8u);
+    r->reserved = 0u;
+    compiler_barrier();
+    raw_ring.head = next;
+    uint32_t used = (uint32_t)((next - g_logger.raw_tail) &
+                               LOGGER_RAW_RING_MASK);
+    if(used > raw_ring.high_water) raw_ring.high_water = used;
+}
+
 void ecu_data_logger_can_rx_isr(uint32_t id,
                                 bool is_standard,
                                 bool is_remote,
@@ -1094,35 +1123,20 @@ void ecu_data_logger_can_rx_isr(uint32_t id,
     {
         ecu_event_log_can_isr(id, data, HAL_GetTick());
     }
-    if(!g_logger.capture_active || !wanted.raw_enabled ||
-       (data == NULL))
-        return;
+    if(data == NULL) return;
+    const uint8_t flags = (is_standard ? (1u << 0u) : 0u) |
+                          (is_remote ? (1u << 1u) : 0u) |
+                          (known_ams ? (1u << 2u) : 0u) |
+                          (known_cm200 ? (1u << 3u) : 0u) |
+                          (parsed ? (1u << 4u) : 0u);
+    ring_put(id, dlc, flags, data, HAL_GetTick());
+}
 
-    uint16_t head = raw_ring.head;
-    uint16_t next = (uint16_t)((head + 1u) & LOGGER_RAW_RING_MASK);
-    if(next == g_logger.raw_tail)
-    {
-        raw_ring.dropped++;
-        return;
-    }
-
-    logger_raw_record_t *r = &raw_ring.records[head];
-    r->timestamp_ms = HAL_GetTick();
-    r->sequence = ++raw_ring.sequence;
-    r->id = id;
-    r->dlc = (dlc <= 8u) ? dlc : 8u;
-    r->flags = (is_standard ? (1u << 0u) : 0u) |
-               (is_remote ? (1u << 1u) : 0u) |
-               (known_ams ? (1u << 2u) : 0u) |
-               (known_cm200 ? (1u << 3u) : 0u) |
-               (parsed ? (1u << 4u) : 0u);
-    memcpy(r->data, data, 8u);
-    r->reserved = 0u;
-    compiler_barrier();
-    raw_ring.head = next;
-    uint32_t used = (uint32_t)((next - g_logger.raw_tail) &
-                               LOGGER_RAW_RING_MASK);
-    if(used > raw_ring.high_water) raw_ring.high_water = used;
+void ecu_data_logger_own(uint32_t id, const uint8_t data[8], uint32_t ms)
+{
+    taskENTER_CRITICAL();
+    ring_put(id, 8u, 1u << 0u, data, ms);
+    taskEXIT_CRITICAL();
 }
 
 rtos_queue_t ecu_data_logger_raw_queue(void)
