@@ -22,7 +22,7 @@ expect = 'D' + 'DDDDDD' + 'DDLLD' + 'DLR' + 'DLDLX' + 'DDDLD' + 'DDD' + 'DDDDDD'
 # The driving build keeps the rules of the vehicle profile: faults of 3 s are over its
 # 2 s hold, an inverter reboot latches, and +60 A stays below its 70 A.
 DRIVE = {10: 'X', 13: 'R', 18: 'X', 23: 'R', 37: 'D', 54: 'X', 63: 'X', 67: 'X', 68: 'X', 69: 'X', 70: 'X'}
-# The test version (docs/TEST_RELAXED.md) is the same for both builds. Inverter and CAN
+# The test version (docs/ecu/TEST_RELAXED.md) is the same for both builds. Inverter and CAN
 # faults leave HV on, and nothing but a fourth inverter fault within a minute needs a reset.
 RELAXED = {**{8: 'L', 9: 'L', 10: 'L', 11: 'L', 13: 'L', 18: 'L', 19: 'R', 23: 'L', 54: 'L', 55: 'S'},
            63: 'L', 64: 'S', 65: 'S', 66: 'X', 67: 'S', 68: 'L', 69: 'D', 70: 'D', 71: 'D'}

@@ -30,7 +30,7 @@ This directory is the maintained documentation set for the DER26 ECU firmware.
 - [Pin map](PIN_MAP.md)
 - [BSPD interface and test plan](BSPD_INTERFACE_AND_TEST_PLAN.md)
 - [SD/CAN data logger](ECU_SD_CAN_DATA_LOGGER.md)
-- [Live CAN from the car with a Raspberry Pi](../Tools/telemetry/README.md)
+- [Live CAN from the car with a Raspberry Pi](../../Tools/telemetry/README.md)
 - [Crash dump of the ECU, bench only](CRASH_DUMP.md)
 - [Timing log of both boards: late tasks, waits, timeline](TIMING_LOG.md)
 - [Hung side tasks are stopped](SIDE_TASKS.md)

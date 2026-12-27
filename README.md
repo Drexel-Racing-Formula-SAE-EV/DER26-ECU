@@ -2,13 +2,13 @@
 
 STM32F767ZI + FreeRTOS firmware for the Drexel Electric Racing DER26 vehicle ECU.
 
-**Newest release: r24**, preset `wheels-up-60s`. That is a wheels-off-the-ground build for the 60S pack. It is not a driving build. The [driving build](docs/DRIVING_BUILD_60S.md), preset `drive-60s`, is locked until its checks are proven.
+**Newest release: r24**, preset `wheels-up-60s`. That is a wheels-off-the-ground build for the 60S pack. It is not a driving build. The [driving build](docs/ecu/DRIVING_BUILD_60S.md), preset `drive-60s`, is locked until its checks are proven.
 
 The ECU acquires driver and vehicle inputs, supervises the AMS and CM200 inverter, generates a bounded torque request, controls supporting low-voltage functions such as coolant pumping, and records vehicle/CAN data to SD storage.
 
 > Bench profiles intentionally inhibit propulsion authority. A vehicle-authority build requires explicit evidence gates for hardware interfaces, calibration, timing, CAN behavior, watchdog behavior, RTOS memory, and safe outputs.
 
-Start with the [documentation index](docs/README.md).
+Start with the [documentation index](docs/ecu/README.md).
 
 ## Repository map
 
@@ -24,10 +24,10 @@ ECU/            the firmware
 sim/            models/current_model, a second opinion on the pack-current math
 Tools/          things you run by hand: flash/, logs/, and telemetry/ for the Raspberry Pi on the car
 ci/             build scripts, release presets and repo checks
-docs/           guides and contracts; old notes are in docs/history
+docs/           guides and contracts; old notes are in docs/ecu/history
 ```
 
-See [Code organization](docs/CODE_ORGANIZATION.md) for a maintainer-oriented map.
+See [Code organization](docs/ecu/CODE_ORGANIZATION.md) for a maintainer-oriented map.
 
 ## Where to look
 
@@ -41,7 +41,7 @@ See [Code organization](docs/CODE_ORGANIZATION.md) for a maintainer-oriented map
 | What each fault does | `logic/faults/ecu_fault_table.h` |
 | When a fault is there, and `Firmware_OK` | `app/tasks/error_task.c`, `logic/faults/ecu_safety.c` |
 | Inverter messages | `drivers/cm200.c`, sent from `app/tasks/canbus_task.c` |
-| What the ECU knows about the AMS | `drivers/ams_link/ams.c`, `docs/ECU_AMS_CAN_CONTRACT.md` |
+| What the ECU knows about the AMS | `drivers/ams_link/ams.c`, `docs/ecu/ECU_AMS_CAN_CONTRACT.md` |
 | Cooling | `app/tasks/cool_task.c`, `logic/cooling/cooling_control.c` |
 | SD card log | `app/logging/ecu_data_logger.c`, decoder in `Tools/logs/decode_can_log.py` |
 | Updating firmware over USB and CAN | `app/update/`, `shared/boot/`, `Tools/flash/derflash.py` |
@@ -83,11 +83,11 @@ Nonzero torque must survive fresh/coherent AMS authority, CM200 state/capability
 
 Detailed contracts:
 
-- [Torque-to-pack-current clamp](docs/ECU_TORQUE_TO_PACK_CURRENT_CLAMP.md)
-- [AMS power protocol](docs/ECU_AMS_POWER_PROTOCOL_V2.md)
-- [Torque removal and availability budget](docs/ECU_TORQUE_REMOVAL_AND_AVAILABILITY_BUDGET.md)
-- [CM200 CAN contract and bring-up](docs/CM200_CAN_CONTRACT_AND_BRINGUP.md)
-- [Safety model](docs/SAFETY_MODEL.md)
+- [Torque-to-pack-current clamp](docs/ecu/ECU_TORQUE_TO_PACK_CURRENT_CLAMP.md)
+- [AMS power protocol](docs/ecu/ECU_AMS_POWER_PROTOCOL_V2.md)
+- [Torque removal and availability budget](docs/ecu/ECU_TORQUE_REMOVAL_AND_AVAILABILITY_BUDGET.md)
+- [CM200 CAN contract and bring-up](docs/ecu/CM200_CAN_CONTRACT_AND_BRINGUP.md)
+- [Safety model](docs/ecu/SAFETY_MODEL.md)
 
 ## Main application areas
 
@@ -109,13 +109,13 @@ The cooling path acquires coolant temperature/flow/pressure inputs and drives th
 
 ### Logging
 
-The SD logger records decoded ECU/AMS/CM200 state plus accepted raw CAN traffic without participating in torque authority. See [SD/CAN data logger](docs/ECU_SD_CAN_DATA_LOGGER.md).
+The SD logger records decoded ECU/AMS/CM200 state plus accepted raw CAN traffic without participating in torque authority. See [SD/CAN data logger](docs/ecu/ECU_SD_CAN_DATA_LOGGER.md).
 
 ## Build profiles
 
 The source supports compile-time profiles in `ECU/config/ecu_config.h`. Bench-oriented profiles retain sensing, CAN, diagnostics, logging, and validation functionality while inhibiting propulsion outputs. Vehicle authority requires explicit evidence acknowledgements; those macros represent completed validation evidence, not substitutes for it.
 
-See [Current source status](docs/STATUS.md) and [Safety model](docs/SAFETY_MODEL.md).
+See [Current source status](docs/ecu/STATUS.md) and [Safety model](docs/ecu/SAFETY_MODEL.md).
 
 ## Host validation
 
@@ -141,7 +141,7 @@ make CC=gcc asan
 make CC=gcc ubsan
 ```
 
-See [Validation strategy](docs/VALIDATION.md), `ECU/host_tests/README.md`, and `ECU/host_tests/docs/TEST_MATRIX.md`.
+See [Validation strategy](docs/ecu/VALIDATION.md), `ECU/host_tests/README.md`, and `ECU/host_tests/docs/TEST_MATRIX.md`.
 
 ## Build and flash
 
@@ -179,14 +179,14 @@ The checked-in `ECU/board/.project`, `ECU/board/.cproject`, `.ioc`, linker scrip
 
 ## Hardware and bring-up
 
-- [Pin map](docs/PIN_MAP.md)
-- [ECU hardware bring-up](docs/ECU_HARDWARE_BRINGUP.md)
-- [BSPD interface and test plan](docs/BSPD_INTERFACE_AND_TEST_PLAN.md)
-- [Current-model certification campaign](docs/ECU_CURRENT_MODEL_CERTIFICATION_CAMPAIGN.md)
+- [Pin map](docs/ecu/PIN_MAP.md)
+- [ECU hardware bring-up](docs/ecu/ECU_HARDWARE_BRINGUP.md)
+- [BSPD interface and test plan](docs/ecu/BSPD_INTERFACE_AND_TEST_PLAN.md)
+- [Current-model certification campaign](docs/ecu/ECU_CURRENT_MODEL_CERTIFICATION_CAMPAIGN.md)
 
 ## Contribution/maintenance notes
 
-New code goes in the layer it belongs to. `ci/scripts/check_layers.py` fails if a file uses a layer it shouldn't. The rules are in [code organization](docs/CODE_ORGANIZATION.md).
+New code goes in the layer it belongs to. `ci/scripts/check_layers.py` fails if a file uses a layer it shouldn't. The rules are in [code organization](docs/ecu/CODE_ORGANIZATION.md).
 
 Repository status, known target-validation gaps, and version notes are kept in maintained documents under `docs/` rather than accumulating one-off patch/review files at the repository root.
 

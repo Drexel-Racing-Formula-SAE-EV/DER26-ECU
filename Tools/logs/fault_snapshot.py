@@ -3,7 +3,7 @@
 
 Two CSV files per snapshot: *_ams_fault_N_20ms.csv has every reading of the last 20 ms,
 *_ams_fault_N_1s.csv the last second at 2,000 values a second. Time 0 is the last reading;
-the event is in the 20 ms before it. A lost frame leaves empty cells. docs/AMS_ECU_CAN_CONTRACT.md
+the event is in the 20 ms before it. A lost frame leaves empty cells. docs/ams/AMS_ECU_CAN_CONTRACT.md
 of the AMS has the bytes.
 """
 from __future__ import annotations

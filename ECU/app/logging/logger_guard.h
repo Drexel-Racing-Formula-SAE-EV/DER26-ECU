@@ -9,7 +9,7 @@
  * parks the task, the error task deletes it and after 100 ms has it started again (by the
  * "Log feed" task) with empty memory and a new session, up to 3 times, then leaves it off.
  * A fault of any other task, in an interrupt or inside a kernel call does what it does today.
- * docs/LOGGER_CONTAINMENT.md
+ * docs/ecu/LOGGER_CONTAINMENT.md
  */
 #ifndef LOGGER_GUARD_H
 #define LOGGER_GUARD_H
