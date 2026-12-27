@@ -6,6 +6,7 @@
 #include "app/fault_flags.h"
 #include "app/logging/ecu_crash.h"
 #include "app/logging/ecu_event_log.h"
+#include "shared/can/ams_ecu_messages.h"
 #include "shared/diag/chip_supply.h"
 
 /* ---- Bench only, DER_BENCH_HOLDS. What they may not hide is in cool_task.c. ---- */
@@ -32,7 +33,7 @@ static uint32_t held_bits(void)
 
 /* ---- Values that are not one variable. ---- */
 enum { COMMIT, UPTIME, THROTTLE, BRAKE, READY, FAULTS, LIMIT_AGE, SUPPLY, CHIP_TEMP, CAN_TX_ERRORS, CAN_RX_ERRORS,
-       ANSWERED, DROPPED, STARTS, HELD };
+       ANSWERED, DROPPED, STARTS, HELD, MESSAGE_LIST };
 
 static uint32_t limit_age(void)
 {
@@ -60,6 +61,7 @@ static uint32_t special(uint8_t which)
         case DROPPED: return ecu_values.dropped;
         case STARTS: return ecu_crash_run();
         case HELD: return held_bits();
+        case MESSAGE_LIST: return CAN_MESSAGES_HASH;
         default: return 0u;
     }
 }
@@ -84,6 +86,7 @@ static const der_value_t table[] = {
     DER_CALL("uptime", "s", 0.001f, DER_U32, special, UPTIME),
     DER_CALL("starts", "", 1.0f, DER_U32, special, STARTS),          /* since the last power-off */
     DER_CALL("held", "", 1.0f, DER_U8, special, HELD),               /* bit n: held value n, bench only */
+    DER_CALL("message_list", "hex", 1.0f, DER_U32, special, MESSAGE_LIST),
 
     COUNT("apps1", app.board.apps1.count), COUNT("apps2", app.board.apps2.count),
     COUNT("brake1", app.board.bse1.count), COUNT("brake2", app.board.bse2.count),
