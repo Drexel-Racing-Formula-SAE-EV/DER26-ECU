@@ -9,7 +9,7 @@
 
 #include "app/app.h"
 
-/* rtos_page_encode() pages, the form of the AMS's 0x6CA. Never on the bus. */
+/* rtos_page_encode() pages, the form of the AMS's 0x6CA. On the bus only with ECU_PI_BROADCAST. */
 #define ECU_RTOS_LOG_ID 0x6F4u
 
 /* The tasks in the order of Tools/logs/decode_can_log.py. */

@@ -142,6 +142,19 @@
 #error "ECU_PEDAL_SQUARED must be 0 or 1"
 #endif
 
+/* The ECU's own values on the CAN bus, for a Raspberry Pi that logs it (app/can/ecu_broadcast.h).
+ * 1 only when something listens: it adds about 500 messages a second, 7 % of the bus. */
+#ifndef ECU_PI_BROADCAST
+#define ECU_PI_BROADCAST 0
+#endif
+#if (ECU_PI_BROADCAST != 0) && (ECU_PI_BROADCAST != 1)
+#error "ECU_PI_BROADCAST must be 0 or 1"
+#endif
+/* First 8 digits of the commit, from the build script. 0: not known. */
+#ifndef ECU_FIRMWARE_COMMIT
+#define ECU_FIRMWARE_COMMIT 0u
+#endif
+
 #define ECU_CAN_LOGGER_SCHEMA_REVISION "LOGGER3"
 #define ECU_BUILD_CONFIG_FINGERPRINT \
     (0xEC021007u ^ (ECU_WHEELS_UP_CHARACTERIZATION ? 0x00C4A700u : 0u) ^ \

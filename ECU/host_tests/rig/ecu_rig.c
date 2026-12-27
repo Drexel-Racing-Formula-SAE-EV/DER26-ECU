@@ -166,6 +166,13 @@ HAL_StatusTypeDef HAL_CAN_Start(CAN_HandleTypeDef *h) { (void)h; return T < can_
 bool ecu_can_enable_interrupts(void) { return true; }
 HAL_CAN_StateTypeDef HAL_CAN_GetState(CAN_HandleTypeDef *h) { (void)h; return HAL_CAN_STATE_LISTENING; }
 HAL_StatusTypeDef HAL_CAN_ResetError(CAN_HandleTypeDef *h) { (void)h; return HAL_OK; }
+/* RIG_BUS=file: every message the ECU got onto the bus. */
+static FILE *bus_file;
+static void note_bus(bool lost) { if(bus_file) { fprintf(bus_file, "%u %d %03X ", T, lost, mb.id); for(int i = 0; i < 8; i++) fprintf(bus_file, "%02X", mb.d[i]); fputc('\n', bus_file); } }
+/* Messages of ECU_PI_BROADCAST are lost as often as the others, with random numbers of their own,
+ * so that the rest of the run stays the same with and without them. */
+static bool lost_extra(double p) { static uint32_t r = 1u; r = r * 1664525u + 1013904223u; return (r >> 8) % 1000000u < p * 1e6; }
+static bool is_extra(uint32_t id) { return id >= 0x700u || (id >= 0x6F2u && id <= 0x6F4u); }
 static void (*before_commit)(void);   /* a CAN message can arrive between the command and its commit */
 uint32_t HAL_CAN_GetTxMailboxesFreeLevel(CAN_HandleTypeDef *h) { (void)h; if(before_commit) before_commit(); return mb.busy ? 2u : 3u; }
 HAL_StatusTypeDef HAL_CAN_AddTxMessage(CAN_HandleTypeDef *h, CAN_TxHeaderTypeDef *x, uint8_t d[], uint32_t *m)
@@ -178,6 +185,8 @@ void ecu_dfu_poll(app_data_t *d) { (void)d; }
 void ecu_data_logger_get_diag(ecu_data_logger_diag_t *out) { memset(out, 0, sizeof *out); }
 #include "app/logging/ecu_crash.h"
 #include "drivers/chip_supply.h"
+#include "user_diskio_spi.h"
+void USER_SPI_get_diag(user_spi_sd_diag_t *out) { memset(out, 0, sizeof *out); }
 void ecu_pin_log_poll(uint32_t now) { (void)now; } void chip_supply_sample(void) { } chip_supply_t chip_supply_get(void) { return (chip_supply_t){ .valid = true, .supply_mv = 3300u }; }
 bool ecu_data_logger_card_ok(uint32_t now) { (void)now; return true; }
 void ecu_crash_alive(uint32_t stuck, bool startup, uint32_t now) { (void)stuck; (void)startup; (void)now; }
@@ -220,9 +229,10 @@ static void ped_command(bool was_on, int16_t asked)
     const uint32_t k = T - ped.at; if(!ped.first || k < ped.first) ped.first = k; if(k > ped.last) ped.last = k; if(T - ped.asked > ped.dead) ped.dead = T - ped.asked; } }
 static void bus_step(void)
 {
-  if(mb.busy) { const bool dead = F.bus_dead || F.ecu_tx_dead; const bool lost = dead || chance(F.ecu_tx_loss);
+  /* At 1 Mbit/s about seven messages fit into a millisecond. */
+  for(int n = 0; mb.busy && n < 7; n++) { if(n && !is_extra(mb.id)) break; const bool dead = F.bus_dead || F.ecu_tx_dead; const bool lost = dead || (is_extra(mb.id) ? lost_extra(F.ecu_tx_loss) : chance(F.ecu_tx_loss)); note_bus(lost);
     mb.busy = false;
-    if(lost) { tx_lost++; if(mb.id == CM_CANBUS_ID) move_after_loss(); const uint32_t e = dead ? HAL_CAN_ERROR_TX_TERR0 : HAL_CAN_ERROR_TX_ALST0; (void)canbus_tx_error_isr(&app.board.canbus, e); }
+    if(lost) { if(!is_extra(mb.id)) tx_lost++; if(mb.id == CM_CANBUS_ID) move_after_loss(); const uint32_t e = dead ? HAL_CAN_ERROR_TX_TERR0 : HAL_CAN_ERROR_TX_ALST0; (void)canbus_tx_error_isr(&app.board.canbus, e); }
     else { if(!F.tx_mute) canbus_tx_complete_isr(&app.board.canbus, CAN_TX_MAILBOX0);
       if(mb.id == CM_CANBUS_ID && cm.up) { const bool en = mb.d[5] & 1u; if((mb.d[5] >> 4) == cm.next || !cm.seen) { cm.seen = true; cm.next = (uint8_t)(((mb.d[5] >> 4) + 1) & 15);
           const bool was_on = cm.en; const int16_t asked = (int16_t)(mb.d[0] | mb.d[1] << 8); if(!en) cm.lockout = false; cm.en = en && !cm.lockout && !cm.tripped; if(cm.en && !was_on) cm.on_at = T;
@@ -483,6 +493,7 @@ int RIG_MAIN(int argc, char **argv)
 #else
   (void)ecu_pack_current_calibration_qualify(&g_ecu_pack_current_calibration, 1u, &app.pack_current_calibration_runtime);
 #endif
+  if(getenv("RIG_BUS") && !(bus_file = fopen(getenv("RIG_BUS"), "w"))) return 2;
   if(getenv("RIG_RECORD") && !(record = fopen(getenv("RIG_RECORD"), "w"))) return 2; mv_state = (uint32_t)n;
   if(xp) explore_setup((unsigned)n); if(getenv("RIG_AMS_FRAMES")) { replay = fopen(getenv("RIG_AMS_FRAMES"), "rb"); replay_on = replay != NULL; } if(s->pre) s->pre(); if(rnd) { if(n % 2) G.jitter = .1; G.drift = (n % 3) == 0; G.free_wheels = (n % 5) == 0; }
   ams_init(&app.board.ams); cm200_init(&app.board.cm200); ecu_char_limiter_init(&app.char_limiter);

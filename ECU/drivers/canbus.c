@@ -189,6 +189,7 @@ void canbus_device_init(canbus_t *dev, CAN_HandleTypeDef *hcan, CAN_TxHeaderType
     dev->tx_complete_mailbox_mask = 0u;
     dev->tx_abort_mailbox_mask = 0u;
     dev->tx_complete_count = 0u;
+    dev->torque_lost = 0u;
     dev->tx_abort_count = 0u;
     dev->tx_complete_timeout_count = 0u;
     dev->tx_unexpected_callback_count = 0u;

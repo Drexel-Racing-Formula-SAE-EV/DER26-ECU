@@ -8,6 +8,7 @@ Both versions run every fault scenario and the random drives of the rig, in ever
   wheels-up, drive            normal rules (RIG_RELAXED=0)
   wheels-up-test, drive-test  the test car (docs/TEST_RELAXED.md), as in ci/stm32/presets
   model                       the battery step with the current model
+  wheels-up-broadcast, drive-broadcast  the test car, the new version with ECU_PI_BROADCAST
 Each run records every inverter message (time, torque, enable bit, counter) and what the ECU
 says about it (reason, rejections, target, resends ...). Any difference fails.
 Random drives: a third each of overlapping faults, faults with a random driver, and limits
@@ -32,10 +33,16 @@ BUILDS = {
     "drive-test": {"RIG_BUILD": "drive", "RIG_RELAXED": "1"},
     "model": {"RIG_BUILD": "model"},
 }
+# The new version with something extra on the bus, which must not change a torque message.
+EXTRA = {
+    "wheels-up-broadcast": ("wheels-up-test", {"RIG_BROADCAST": "1"}),
+    "drive-broadcast": ("drive-test", {"RIG_BROADCAST": "1"}),
+}
 
 
-def build(root, out, name):
-    env = {**os.environ, "RIG_BUILD": "", "RIG_RELAXED": "0", **BUILDS[name]}
+def build(root, out, name, is_new):
+    base, extra = EXTRA.get(name, (name, {}))
+    env = {**os.environ, "RIG_BUILD": "", "RIG_RELAXED": "0", "RIG_BROADCAST": "0", **BUILDS[base], **(extra if is_new else {})}
     subprocess.run(["bash", HERE / "build.sh", root, out], env=env, check=True)
 
 
@@ -61,7 +68,7 @@ def compare(old_root, new_root, drives, names):
     different = 0
     with tempfile.TemporaryDirectory(dir="/dev/shm" if os.path.isdir("/dev/shm") else None) as tmp:
         tmp = Path(tmp)
-        jobs = [(root, tmp / f"{side}-{n}", n) for n in names for side, root in (("old", old_root), ("new", new_root))]
+        jobs = [(root, tmp / f"{side}-{n}", n, side == "new") for n in names for side, root in (("old", old_root), ("new", new_root))]
         with cf.ThreadPoolExecutor(os.cpu_count()) as pool:
             list(pool.map(lambda j: build(*j), jobs))
             for name in names:
@@ -104,7 +111,7 @@ def self_test():
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "ECU"
         for part in ("app", "logic", "drivers", "config", "shared", "board"):
-            shutil.copytree(root / part, copy / part, ignore=shutil.ignore_patterns("Drivers", "Middlewares"))
+            shutil.copytree(root / part, copy / part, ignore=shutil.ignore_patterns("Drivers", "FreeRTOS"))
         file = copy / "logic/faults/ecu_safety.c"
         text = file.read_text()
         line = "encoded = (uint16_t)torque_cmd;"
@@ -124,6 +131,6 @@ if __name__ == "__main__":
     else:
         rest = sys.argv[3:]
         count = int(rest.pop(0)) if rest and rest[0].isdigit() else 1000
-        if compare(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), count, rest or list(BUILDS)):
+        if compare(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), count, rest or [*BUILDS, *EXTRA]):
             sys.exit("FAIL the inverter messages differ")
         print("PASS every inverter message is the same")

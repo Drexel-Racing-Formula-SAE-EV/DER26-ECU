@@ -46,9 +46,11 @@
 /* Nothing more is loaded this long after a torque command. The next one can be 2 ms later, when
  * the pedal moves. Whole ticks, so really 1 to 2 ms: room for at least 7 messages. */
 #define CANBUS_AFTER_TORQUE_MS 2u
+#define CANBUS_ON_TIME_MS      2u  /* from the request to the end of its message */
+#define CANBUS_ON_TIME_PERIOD_MS 11u /* from the last request to this one: 10 ms, and a tick */
 /* Messages after one torque command: the most there is room for, and how many are used. */
 #define CANBUS_AFTER_TORQUE_MAX   7u
-#define CANBUS_AFTER_TORQUE_LIMIT 1u
+#define CANBUS_AFTER_TORQUE_LIMIT (ECU_PI_BROADCAST ? CANBUS_AFTER_TORQUE_MAX : 1u)
 
 typedef struct {
     uint32_t id;
@@ -125,6 +127,7 @@ typedef struct {
      * canbus_restart(). */
     volatile bool tx_outcome_uncertain_latched;
     volatile uint32_t tx_resend_count;
+    volatile uint32_t torque_lost;      /* commands that did not get through */
     /* Frames parsed successfully from FIFO0 (protected AMS + CM200 only). */
     volatile uint32_t rx0_accepted_count;
     /* FIFO1 (passive AMS detail range) frames drained. */
