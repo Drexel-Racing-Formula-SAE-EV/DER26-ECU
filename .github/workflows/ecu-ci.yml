@@ -81,10 +81,10 @@ jobs:
           make CC=gcc ubsan
 
       - name: Type-check complete ECU application
-        run: bash ci/scripts/check_core_host_syntax.sh
+        run: bash ci/ecu/check_core_host_syntax.sh
 
       - name: Run full-source GCC analyzer
-        run: bash ci/scripts/check_core_gcc_analyzer.sh
+        run: bash ci/ecu/check_core_gcc_analyzer.sh
 
       - name: Run host-suite Clang analyzer
         working-directory: ECU/host_tests
@@ -179,27 +179,27 @@ jobs:
             python3
 
       - name: Build ECU firmware headlessly
-        run: bash ci/stm32/build_ecu_headless_gcc.sh
+        run: bash ci/ecu/build_ecu_headless_gcc.sh
 
       - name: Generate firmware size report
         run: |
           mkdir -p ci_artifacts
           python3 ci/scripts/firmware_size_report.py \
-            --elf build/DER26-ECU.elf \
+            --elf ECU/build/DER26-ECU.elf \
             --out ci_artifacts/firmware_size_report.md
 
       - name: Check firmware size limits
         run: |
           python3 ci/scripts/check_firmware_size.py \
-            --elf build/DER26-ECU.elf \
+            --elf ECU/build/DER26-ECU.elf \
             --max-text 220000 \
             --max-data 16384 \
             --max-bss 122880
 
       - name: Pack the release presets and check that time-critical code is in fast memory
         run: |
-          bash ci/stm32/package_release.sh ci
-          python3 ci/scripts/check_fast_code.py release/ci/files/*/DER26-ECU.elf
+          bash ci/scripts/package_release.sh ci
+          python3 ci/ecu/check_fast_code.py release/ci/files/*/*/DER26-ECU.elf
 
       - name: Add size report to workflow summary
         if: always()

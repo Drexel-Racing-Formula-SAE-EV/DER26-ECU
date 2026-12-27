@@ -15,8 +15,9 @@ This is a standalone ECU firmware repository, not a vehicle monorepo.
 │   └── host_tests/                tests that run on a PC, and source checks in tools/
 ├── sim/models/                    reference models that check the firmware's math
 ├── Tools/flash/  Tools/logs/      flashing and log decoding
-├── ci/                            target builds, release presets, repo checks
-├── docs/                          maintained engineering documentation
+├── ci/ecu/                        target build, release presets, size and structure lists
+├── ci/scripts/                    repo checks and release packing, the same in DER26-AMS
+├── docs/ecu/                        maintained engineering documentation
 └── .github/workflows/             GitHub Actions CI
 ```
 

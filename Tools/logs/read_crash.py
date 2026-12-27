@@ -5,7 +5,7 @@ usage: read_crash.py LOG_FOLDER [AMS.elf] [ECU.elf] ...
 
 Reads EVT###.CSV, META###.TXT and CAN###.BIN. Prints the time, the reason, the task
 that stopped, and the file and line of PC and LR. Give the .elf of the firmware that
-was on the board at the time (ci/stm32/build_release.sh puts it next to the image).
+was on the board at the time (ci/ecu/build_release.sh puts it next to the image).
 An .elf that is not the firmware of a crash is not used for it: the lines would be
 wrong. Needs arm-none-eabi-objcopy and arm-none-eabi-addr2line.
 """

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(pwd)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 FW_DIR="$ROOT_DIR/ECU"
-BUILD_DIR="$ROOT_DIR/build"
+BUILD_DIR="$FW_DIR/build"
 # A setting out of range, a broken rule or an old header stops the build here.
 python3 "$ROOT_DIR/Tools/settings.py" check
 ECU_BUILD_PROFILE="${ECU_BUILD_PROFILE:-0}"
@@ -76,12 +76,12 @@ done
 case "$ECU_AMS_SEGMENT_COUNT" in
   4)
     if [[ "$ECU_WHEELS_UP_60S" == 1 ]]; then
-      output_root="$ROOT_DIR/build-ecu-wheels-up-60s"
+      output_root="$FW_DIR/build/wheels-up-60s"
     elif [[ "$ECU_DRIVE_60S" == 1 ]]; then
-      output_root="$ROOT_DIR/build-ecu-drive-60s"
+      output_root="$FW_DIR/build/drive-60s"
     else
       [[ "$ECU_BUILD_PROFILE" == 0 ]] || { echo "4 SMBs require ECU bench profile 0" >&2; exit 1; }
-      output_root="$ROOT_DIR/build-ecu-bench-60s"
+      output_root="$FW_DIR/build/bench-60s"
     fi
     mkdir -p "$output_root"
     BUILD_DIR="$(mktemp -d "$output_root/1m.XXXXXX")"
@@ -98,8 +98,8 @@ for value_name in ECU_BSPD_INTERFACE_3V3_VALIDATED ECU_CM200_CAN_CONTRACT_VALIDA
 done
 
 if [[ "$ECU_AMS_SEGMENT_COUNT" == 5 ]]; then
-  rm -rf "$BUILD_DIR"
   mkdir -p "$BUILD_DIR"
+  find "$BUILD_DIR" -maxdepth 1 -type f -delete # the folders of the other builds stay
 fi
 echo "Build artifacts: $BUILD_DIR"
 
@@ -237,7 +237,7 @@ if [[ "${ECU_LOGGER_CONTAINED:-0}" == 1 ]]; then
   FREERTOS_SOURCES=("${FREERTOS_SOURCES[@]/%GCC\/ARM_CM7\/r0p1\/port.c/GCC/ARM_CM4_MPU/port.c}"
     "$P/GCC/ARM_CM4_MPU/mpu_wrappers_v2_asm.c" "$P/Common/mpu_wrappers_v2.c")
   INCLUDES=("${INCLUDES[@]/ARM_CM7\/r0p1/ARM_CM4_MPU}")
-  python3 "$ROOT_DIR/ci/stm32/logger_contained_ld.py" "$linker_script" "$BUILD_DIR/logger_contained.ld"
+  python3 "$ROOT_DIR/ci/ecu/logger_contained_ld.py" "$linker_script" "$BUILD_DIR/logger_contained.ld"
   linker_script="$BUILD_DIR/logger_contained.ld"
 fi
 
@@ -304,7 +304,7 @@ arm-none-eabi-gcc "${OBJECTS[@]}" "${LDFLAGS[@]}" -o "$BUILD_DIR/DER26-ECU.elf"
 arm-none-eabi-size "$BUILD_DIR/DER26-ECU.elf"
 arm-none-eabi-objcopy -O binary --gap-fill 0xFF -R .dfu_header "$BUILD_DIR/DER26-ECU.elf" "$BUILD_DIR/DER26-ECU.bin"
 if [[ "$ECU_USB_BOOT" == 1 ]]; then
-  bash "$ROOT_DIR/ci/stm32/build_ecu_bootloader.sh" "$BUILD_DIR"
+  bash "$ROOT_DIR/ci/ecu/build_ecu_bootloader.sh" "$BUILD_DIR"
   python3 "$ROOT_DIR/Tools/flash/dfu_pack.py" --board ecu --app "$BUILD_DIR/DER26-ECU.bin" --elf "$BUILD_DIR/DER26-ECU.elf" \
     --boot "$BUILD_DIR/ECU-bootloader.bin" --out "$BUILD_DIR" \
     --cells "$((ECU_AMS_SEGMENT_COUNT * 15))" --profile "$ECU_BUILD_PROFILE" \

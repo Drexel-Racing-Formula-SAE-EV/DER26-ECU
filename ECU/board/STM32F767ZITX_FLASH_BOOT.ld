@@ -67,7 +67,7 @@ SECTIONS
   /* Interrupt, scheduler and control code in zero-wait RAM; copied by fast_code.h.
    * Must come before .text so these functions are claimed here.
    * A name that matches nothing is no error for the linker: the function then runs from
-   * slower flash. ci/scripts/check_fast_code.py finds that. */
+   * slower flash. ci/ecu/check_fast_code.py finds that. */
   .itcm :
   {
     . = ALIGN(8);

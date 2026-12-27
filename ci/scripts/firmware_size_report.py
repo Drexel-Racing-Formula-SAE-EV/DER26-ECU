@@ -25,7 +25,7 @@ def main() -> int:
     data = dict(zip(header, values))
 
     report = "\n".join([
-        "# ECU Firmware Size Report",
+        f"# {elf.stem} Firmware Size Report",
         "",
         f"ELF: {elf}",
         "",

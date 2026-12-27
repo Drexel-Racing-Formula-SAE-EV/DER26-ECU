@@ -31,10 +31,10 @@ authority.
 Pair the AMS `ecu-can-bench-60s-1m` image with the inhibited ECU bench build:
 
 ```bash
-ECU_BUILD_PROFILE=0 ECU_AMS_SEGMENT_COUNT=4 ./ci/stm32/build_ecu_headless_gcc.sh
+ECU_BUILD_PROFILE=0 ECU_AMS_SEGMENT_COUNT=4 ./ci/ecu/build_ecu_headless_gcc.sh
 ```
 
-Use the ELF from the printed `build-ecu-bench-60s/1m.*` directory. The ECU
+Use the ELF from the printed `ECU/build/bench-60s/1m.*` directory. The ECU
 `ver` output should report `bench-60s-1m`, `inhibited:1`, `1000k`, and
 `4 segments 60 cells 96 temps`. ECU `ams` should show the sequence advancing
 with `stale:0` and `allow:0`. AMS `can diag` should show the ECU feedback count

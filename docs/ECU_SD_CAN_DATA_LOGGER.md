@@ -168,7 +168,7 @@ Passive logger frames can populate observability fields and raw files, but they 
 
 `ECU_PI_BROADCAST=1` builds an ECU that also sends what it knows itself on the CAN bus, for a
 logger that only listens (a Raspberry Pi, for example). It is off in every preset. To use it, set
-`ECU_PI_BROADCAST=1` in `ci/stm32/presets/drive-60s.env` or `wheels-up-60s.env` and build as usual.
+`ECU_PI_BROADCAST=1` in `ci/ecu/presets/drive-60s.env` or `wheels-up-60s.env` and build as usual.
 
 - 32 messages, 0x700 to 0x71F, with 193 values. `can/MESSAGES.md` lists them with their rates,
   `can/ams_ecu.dbc` decodes them. 0x6F2 to 0x6F4, otherwise only in the raw log, go out too.
