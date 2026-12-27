@@ -600,6 +600,11 @@ static bool ams_parse_compact_electrical_frame(ams_t *dev, const uint8_t *data, 
          (dev->pack_current_0p1a <= AMS_CURRENT_VALID_MAX_0P1A));
     dev->compact_electrical_stale = false;
     dev->last_electrical_rx_tick = now_ms;
+    if(dev->current_valid && dev->compact_electrical_sane)
+    {
+        dev->last_good_current_tick = now_ms;
+        dev->good_current_seen = true;
+    }
     if(dev->compact_electrical_sequence != UINT32_MAX)
     {
         dev->compact_electrical_sequence++;
@@ -916,6 +921,13 @@ static bool ams_parse_logger_frame(ams_t *dev,
 
 bool ams_slow_current_fresh(const ams_t *dev, uint32_t now_ms, uint32_t max_age_ms)
 {
+    /* Test car: a reading marked invalid counts like one that did not come: the last good one is
+     * used until it is too old. The current limiter keeps its torque limit meanwhile. */
+    if(ECU_TEST_RELAXED && (dev != NULL) && dev->good_current_seen &&
+       ((uint32_t)(now_ms - dev->last_good_current_tick) <= max_age_ms))
+    {
+        return true;
+    }
     return (dev != NULL) && dev->current_valid && dev->compact_electrical_valid &&
         dev->compact_electrical_sane && !dev->compact_electrical_stale &&
         ((uint32_t)(now_ms - dev->last_electrical_rx_tick) <= max_age_ms);
@@ -1233,6 +1245,27 @@ bool ams_temperature_coverage_ok(const ams_t *dev)
 #endif
 }
 
+static bool ams_power_authority_ok(const ams_t *dev);
+
+/* The readings behind the AMS's limit, which go missing or read "no value" when a sensor
+ * or cell chip drops out. In the test car a limit above 0 A is enough: the AMS holds its
+ * last one for up to 1 s, then sends 0 A. Its faults and BMS_OK count as before. */
+static bool ams_readings_ok(const ams_t *dev)
+{
+    if(ECU_TEST_RELAXED && AMS_POWER_AUTHORITY_REQUIRED_FOR_TORQUE && ams_power_authority_ok(dev))
+    {
+        return true;
+    }
+    return dev->usable_cell_count == AMS_TOTAL_CELL_COUNT &&
+           ams_temperature_coverage_ok(dev) &&
+           dev->compact_electrical_sane &&
+           dev->compact_thermal_sane &&
+           ((dev->thermal_flags & (1u << AMS_THERMAL_INVALID_OR_READ_FAULT_BIT)) == 0u) &&
+           dev->voltage_valid &&
+           dev->current_valid &&
+           dev->temp_valid;
+}
+
 /* AMS warnings do not block torque on their own. The AMS sets them for conditions that
  * it drives through itself (pack above 45 C or below 0 C = stop charging, fan
  * fault, low spare stack). Everything that must stop the car has its own bit
@@ -1246,25 +1279,19 @@ bool ams_health_ok(const ams_t *dev)
 
     if(dev->compact_status_valid)
     {
-        return (dev->compact_health_valid && dev->compact_health_sane &&
+        return (ams_readings_ok(dev) &&
+                dev->compact_health_valid && dev->compact_health_sane &&
                 !dev->compact_health_stale &&
-                dev->usable_cell_count == AMS_TOTAL_CELL_COUNT &&
-                ams_temperature_coverage_ok(dev) &&
                 !dev->stale &&
                 !dev->compact_status_stale &&
                 dev->compact_electrical_valid &&
-                dev->compact_electrical_sane &&
                 !dev->compact_electrical_stale &&
                 dev->compact_thermal_valid &&
-                dev->compact_thermal_sane &&
                 !dev->compact_thermal_stale &&
-                ((dev->thermal_flags & AMS_THERMAL_TORQUE_BLOCK_MASK) == 0u) &&
+                ((dev->thermal_flags & AMS_THERMAL_OVERTEMP_MASK) == 0u) &&
                 dev->bms_ok &&
                 !dev->bms_inhibited &&
                 !dev->ams_hard_fault &&
-                dev->voltage_valid &&
-                dev->current_valid &&
-                dev->temp_valid &&
                 !dev->ams_can_fault &&
                 !dev->voltage_fault &&
                 !dev->temp_fault &&

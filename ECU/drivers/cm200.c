@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "config/ecu_config.h"
 #include "drivers/cm200.h"
 
 static uint16_t u16_le(const uint8_t *data)
@@ -385,7 +386,7 @@ bool cm200_parse_can_frame(cm200_t *dev,
             dev->torque_shudder_0p1nm = s16_le(&data[6]);
             sane = (temp_sane(dev->coolant_temp_0p1c) &&
                     temp_sane(dev->inverter_hotspot_temp_0p1c) &&
-                    temp_sane(dev->motor_temp_0p1c));
+                    (ECU_MOTOR_TEMP_LOG_ONLY || temp_sane(dev->motor_temp_0p1c)));
             break;
 
         case CM200_MOTOR_POSITION_CAN_ID:

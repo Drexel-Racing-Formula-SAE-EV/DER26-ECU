@@ -403,6 +403,9 @@ int rtd_cmd(int argc, char *argv[])
 	rtd_why_item(!data->bspd_fail, "BSPD fail input");
 	rtd_why_item(!(data->cm200_fault || !data->cm200_ready),
 	             "CM200 not ready/faulted, because:");
+	const cm200_frame_health_t *temps = &data->board.cm200.frame[CM200_FRAME_TEMPERATURES_3];
+	rtd_why_item(temps->valid && temps->sane && !temps->stale,
+	             "CM200 temperature message 0x0A2 missing/old/bad: no torque");
 	if(data->cm200_fault || !data->cm200_ready)
 	{
 		static cm200_t cm;
