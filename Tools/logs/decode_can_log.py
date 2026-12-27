@@ -95,6 +95,7 @@ ID_NAMES = {
     0x6C8: "AMS_TASK",
     0x6C9: "AMS_CAN_ERRORS",
     0x6CA: "AMS_RTOS",
+    0x6CB: "AMS_FAULT_SNAPSHOT",
     0x6F0: "ECU_AMS_DIAG_FEEDBACK",
     0x6F1: "ECU_CRASH",
     # Written by the ECU into its own log. On the bus only from a build with ECU_PI_BROADCAST.
@@ -1071,6 +1072,10 @@ def main() -> int:
         noise_path = output.with_suffix("").parent / f"{output.with_suffix('').name}_ams_noise.csv"
         write_noise(noise_path, records)
         derived_paths.append(noise_path)
+
+    if not args.no_derived and any(record[2] == 0x6CB for record in records):
+        import fault_snapshot
+        derived_paths.extend(fault_snapshot.write(output, records))
 
     if args.plot:
         from plot_signals import write_plot
