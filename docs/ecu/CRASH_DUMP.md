@@ -7,7 +7,7 @@ The normal crash record (`ECU_CRASH` in `EVT###.CSV`, see ECU_SD_CAN_DATA_LOGGER
 ## Build
 
 ```bash
-ECU_CRASH_DUMP=1 bash ci/stm32/build_release.sh wheels-up-60s OUT
+ECU_CRASH_DUMP=1 bash ci/ecu/build_release.sh wheels-up-60s OUT
 ```
 
 Keep `OUT/DER26-ECU.elf`. A dump can only be read with the `.elf` of the same build; the script puts it next to every image it makes.

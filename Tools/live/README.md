@@ -50,7 +50,7 @@ list takes a few seconds from the ECU and about 15 from the AMS. Reading it chan
 ## Bench tests
 
 ```
-DER_BENCH_HOLDS=1 bash ci/stm32/build_ecu_headless_gcc.sh           a build for the bench
+DER_BENCH_HOLDS=1 bash ci/ecu/build_ecu_headless_gcc.sh           a build for the bench
 der hold                                                            what it can hold
 der hold ecu.coolant_in=60 ecu.coolant_out=62 --seconds 20
 der bench Tools/live/bench/coolant_hot.toml --report result.txt     a written test
@@ -58,7 +58,7 @@ der bench Tools/live/bench/coolant_hot.toml --report result.txt     a written te
 
 Such a build says `-holds` in `der who`. The driving builds do not compile with it. The ECU holds the
 coolant temperatures and the pump, only while it is not ready to drive, the inverter is off and the motor
-stands still. The AMS (`DER_BENCH_HOLDS=1 bash ci/stm32/build_release.sh wheels-up-60s`) holds the
+stands still. The AMS (`DER_BENCH_HOLDS=1 bash ci/ams/build_release.sh wheels-up-60s`) holds the
 fans, only while BMS_OK is low and the relays are open. A held temperature counts only when it is higher
 than the real one and the sensor works, and hot cells always get their fans, so it can cause a fault but
 not hide one. The board lets go by itself 2 s after the laptop stopped asking.

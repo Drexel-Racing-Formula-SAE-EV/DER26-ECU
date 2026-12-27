@@ -13,7 +13,7 @@
 # note       where the number comes from
 #
 # Not in here: CAN IDs and the time-outs of messages, pins, registers, task rates,
-# priorities and stacks, and the *_VALIDATED flags of ci/stm32/presets.
+# priorities and stacks, and the *_VALIDATED flags of ci/ecu/presets.
 
 [pedal]
 full_torque       = { value = 150, unit = "Nm", range = [0, 200], scale = 10, c = "ECU_WHEELS_UP_MOTORING_CEILING_0P1NM", note = "60-cell car: torque at 100 % pedal, and never more than this" }

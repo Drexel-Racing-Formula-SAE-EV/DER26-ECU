@@ -2,7 +2,7 @@
 # RIG_BUILD=drive builds the 60S driving profile instead of wheels-up.
 # RIG_BUILD=model builds the 75S vehicle profile, whose battery step is the current model, with
 # the calibration of power/torque_clamp_test.c. The real one doesn't exist yet.
-# RIG_RELAXED=1 builds the test version, docs/TEST_RELAXED.md.
+# RIG_RELAXED=1 builds the test version, docs/ecu/TEST_RELAXED.md.
 # Build the ECU rig, or a test on top of it: rig/build.sh [ECU root] [output] [source]
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; root="$(realpath "${1:-$here/../..}")"; out="${2:-$here/../build/ecu_rig}"; mkdir -p "$(dirname "$out")"

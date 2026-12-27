@@ -62,7 +62,7 @@ A block that fails is tried up to three more times. If a file still has an error
 - AMS cell information from `0x6C1`: `ams_chip_resets`, `ams_chain_restarts`, `ams_weak_0p1pct` (charge of the weakest cell), `ams_weak_seg`, `ams_weak_cell`, `ams_weak_held` (1: measured at an earlier rest), `ams_parallel_warn`, `ams_parallel_seg` and `ams_parallel_cell`. Segments and cells count from 0. `-1` means not known, and is what an older AMS gives.
 - The last cell-chip reset from `0x6C2`: `ams_reset_seq` (changes with every event), `ams_reset_chips` (bit 0 is segment 0), `ams_reset_full` (1: full restart, 0: quiet), `ams_reset_bms_dropped`, `ams_reset_ms`, and the totals `ams_quiet_recoveries` and `ams_full_restarts`. `-1` means not known. The raw log keeps every frame.
 - `commit_rejections`: torque commands refused at the last check, counted since boot, and `last_rejection_reason` (`ecu_torque_clamp_reason_t`; the summary below prints its name).
-- The torque after each step of [the torque chain](../ECU/logic/torque/torque_chain.h), all of one pedal cycle: `torque_pedal_0p1Nm`, `torque_inverter_0p1Nm`, `torque_ceiling_0p1Nm`, `torque_ramp_0p1Nm`, `torque_battery_0p1Nm`, and `torque_sent_0p1Nm` of the last message. With the gate closed they are all 0.
+- The torque after each step of [the torque chain](../../ECU/logic/torque/torque_chain.h), all of one pedal cycle: `torque_pedal_0p1Nm`, `torque_inverter_0p1Nm`, `torque_ceiling_0p1Nm`, `torque_ramp_0p1Nm`, `torque_battery_0p1Nm`, and `torque_sent_0p1Nm` of the last message. With the gate closed they are all 0.
 - `torque_set_by`: what set that torque, and `torque_lowered_by`: bit n is 1 if n lowered it at least once since the last row (there are 100 torque commands a second and 10 rows). 0 `pedal`, 1 `fault`, 2 `not_ready` (no ready-to-drive, or the inverter is not ready), 3 `lift_pedal`, 4 `inverter_limit`, 5 `ceiling`, 6 `ramp`, 7 `battery_limit`, 8 `too_late` (the calculation), 9 `changed_before_send` (the last check). `clamp_reason` is as before: it says current limit for 4, 5 and 7 alike.
 - From `0x6C3`: `ams_blockers` (bits of what holds or would hold BMS_OK low) and `ams_limit_reason`. `-1` means not known.
 - From `0x6C4`, counted since the ECU started: `noise_frames`, `noise_bus_off`, `noise_bad_seg1` to `noise_bad_seg4` (bad replies of the cell chips), `noise_spi`, `noise_bad_current`.
@@ -168,7 +168,7 @@ Passive logger frames can populate observability fields and raw files, but they 
 
 `ECU_PI_BROADCAST=1` builds an ECU that also sends what it knows itself on the CAN bus, for a
 logger that only listens (a Raspberry Pi, for example). It is off in every preset. To use it, set
-`ECU_PI_BROADCAST=1` in `ci/stm32/presets/drive-60s.env` or `wheels-up-60s.env` and build as usual.
+`ECU_PI_BROADCAST=1` in `ci/ecu/presets/drive-60s.env` or `wheels-up-60s.env` and build as usual.
 
 - 32 messages, 0x700 to 0x71F, with 193 values. `can/MESSAGES.md` lists them with their rates,
   `can/ams_ecu.dbc` decodes them. 0x6F2 to 0x6F4, otherwise only in the raw log, go out too.

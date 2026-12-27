@@ -2,7 +2,7 @@
 
 ## Which build is on the board
 
-`ver` on the command line and the logger's metadata file show the first 8 digits of the commit that was built. `00000000` means it was built in CubeIDE, not with `ci/stm32/build_ecu_headless_gcc.sh`. The version number (`VER_MAJOR` and so on in `app/app.h`) isn't raised for each change. What changed is in the [changelog](CHANGELOG.md) and the pull requests.
+`ver` on the command line and the logger's metadata file show the first 8 digits of the commit that was built. `00000000` means it was built in CubeIDE, not with `ci/ecu/build_ecu_headless_gcc.sh`. The version number (`VER_MAJOR` and so on in `app/app.h`) isn't raised for each change. What changed is in the [changelog](CHANGELOG.md) and the pull requests.
 
 - CAN contract: `DER26-CAN-V4`
 - Logger schema: `LOGGER3`

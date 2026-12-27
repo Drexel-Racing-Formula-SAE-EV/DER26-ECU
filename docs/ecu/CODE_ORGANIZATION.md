@@ -15,7 +15,7 @@ Each source file sits next to its header, in the folder for its layer. The firmw
 
 `logic/` also stays free of ST and FreeRTOS headers, so it can run on a PC.
 
-`ci/scripts/check_layers.py` checks these rules in CI. The few files that still break them are listed in `ci/scripts/layer_exceptions.txt`. Remove lines from that list as files get split. Don't add any.
+`ci/scripts/check_layers.py` checks these rules in CI. The few files that still break them are listed in `ci/ecu/layer_exceptions.txt`. Remove lines from that list as files get split. Don't add any.
 
 ## `app/`
 

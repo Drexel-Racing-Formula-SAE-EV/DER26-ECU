@@ -58,8 +58,8 @@ Inside a mutex or queue: it waited for that. `xDelayedTaskList1` or `2`: it slep
 ## Longest time with interrupts off (bench only)
 
 ```bash
-ECU_BENCH_INTERRUPTS_OFF=1 bash ci/stm32/build_release.sh wheels-up-60s OUT
-AMS_BENCH_INTERRUPTS_OFF=1 bash ci/stm32/build_release.sh wheels-up-60s OUT
+ECU_BENCH_INTERRUPTS_OFF=1 bash ci/ecu/build_release.sh wheels-up-60s OUT
+AMS_BENCH_INTERRUPTS_OFF=1 bash ci/ams/build_release.sh wheels-up-60s OUT
 ```
 
 adds the longest critical section and the code address where it began (`arm-none-eabi-addr2line -fe DER26-ECU.elf ADDRESS`). Not seen are critical sections inside an interrupt and the few places that switch all interrupts off. A driving build refuses the option.

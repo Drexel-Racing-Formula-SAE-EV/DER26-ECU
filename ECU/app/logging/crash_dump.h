@@ -6,7 +6,7 @@
  * (board/Middlewares/Third_Party/CrashCatcher) puts the registers, the stack that was
  * in use, every task control block, the scheduler's lists and `app` in RAM that
  * survives a reset. The next run writes it to the SD card as CRASH###.DMP.
- * docs/CRASH_DUMP.md says how to open it.
+ * docs/ecu/CRASH_DUMP.md says how to open it.
  */
 #ifndef CRASH_DUMP_H
 #define CRASH_DUMP_H

@@ -6,7 +6,7 @@
 
 Both versions run every fault scenario and the random drives of the rig, in every build:
   wheels-up, drive            normal rules (RIG_RELAXED=0)
-  wheels-up-test, drive-test  the test car (docs/TEST_RELAXED.md), as in ci/stm32/presets
+  wheels-up-test, drive-test  the test car (docs/ecu/TEST_RELAXED.md), as in ci/ecu/presets
   model                       the battery step with the current model
   wheels-up-broadcast, drive-broadcast  the test car, the new version with ECU_PI_BROADCAST
   <any of the first five>-asked, drive-broadcast-asked  a laptop asks the new version for values

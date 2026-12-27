@@ -17,7 +17,7 @@ common=(
   can
   Tools/{can_messages.py,settings.py}
   Tools/flash/{derflash.py,dfu_pack.py,test_derflash.py}
-  ci/scripts/{check_layers.py,check_switches.py}
+  ci/scripts
   .gitattributes
 )
 

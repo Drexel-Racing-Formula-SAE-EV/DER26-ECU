@@ -5,7 +5,7 @@ Bench only and off by default: build with `ECU_LOGGER_CONTAINED=1`. The driving 
 the linker script, not a task.
 
 ```bash
-ECU_LOGGER_CONTAINED=1 bash ci/stm32/build_release.sh wheels-up-60s
+ECU_LOGGER_CONTAINED=1 bash ci/ecu/build_release.sh wheels-up-60s
 ```
 
 ## What is different in this build
@@ -34,7 +34,7 @@ ECU_LOGGER_CONTAINED=1 bash ci/stm32/build_release.sh wheels-up-60s
 
 Everything else is a memory fault: other registers, address 0, the outputs `Firmware_OK`
 and `MTR_EN`. The linker script is made from the normal one by
-`ci/stm32/logger_contained_ld.py`.
+`ci/ecu/logger_contained_ld.py`.
 
 What other tasks read of the logger's memory cannot hurt them after a crash: whether it
 logs, its place in the raw ring (only compared, never used as an address), and its counters

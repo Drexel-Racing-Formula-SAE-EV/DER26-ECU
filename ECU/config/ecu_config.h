@@ -87,7 +87,7 @@
 /* Select the demand curve only. Pedal plausibility still uses raw position. */
 /* Test and data-logging car: log a problem and keep driving, recover without a
  * reset. Cell limits, pedal faults, IMD, BSPD and BMS_OK stay as they are.
- * docs/TEST_RELAXED.md lists every difference. */
+ * docs/ecu/TEST_RELAXED.md lists every difference. */
 #ifndef ECU_TEST_RELAXED
 #define ECU_TEST_RELAXED 0
 #endif
