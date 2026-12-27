@@ -141,6 +141,7 @@ SECTIONS
     *(.text.ecu_cm200_build_torque_packet .text.ecu_cm200_build_torque_packet.*)
     *(.text.ecu_cm200_apply_rolling_counter .text.ecu_cm200_apply_rolling_counter.*)
     *(.text.canbus_transmit_ready_tracked .text.canbus_transmit_ready_tracked.*)
+    *(.text.load_locked .text.load_locked.*)
     *(.text.canbus_tx_callback_isr .text.canbus_tx_callback_isr.*)
     *(.text.canbus_queue_tx .text.canbus_queue_tx.*)
     *(.text.canbus_wait_tx_ready .text.canbus_wait_tx_ready.*)

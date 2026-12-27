@@ -97,7 +97,7 @@ void ecu_ams_link_tx_poll(canbus_t *canbus)
     canbus_packet_t packet = {0};
     packet.id = DFU_CAN_ID_CLI_IN;
     memcpy(packet.data, s_tx[s_tx_index], 8u);
-    (void)canbus_transmit_ready(canbus, &packet);
+    (void)canbus_send_after_torque(canbus, &packet, false);
 }
 
 static void send_line(const char *line)

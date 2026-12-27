@@ -504,7 +504,7 @@ static void canbus_try_send_ams_feedback(app_data_t *data,
     packet.data[6] = (uint8_t)(uptime_s >> 8u);
     packet.data[7] = (uint8_t)uptime_s;
 
-    HAL_StatusTypeDef status = canbus_transmit_ready(canbus, &packet);
+    HAL_StatusTypeDef status = canbus_send_after_torque(canbus, &packet, false);
     if(status == HAL_OK)
     {
         canbus->feedback_last_tx_tick = now_ms;
@@ -610,7 +610,7 @@ static void try_send_crash(canbus_t *canbus, uint32_t now_ms)
         (void)ecu_crash_last_calls(&calls);
         crash_calls_encode(&calls, part, 0u, packet.data);
     }
-    if(canbus_transmit_ready(canbus, &packet) == HAL_OK)
+    if(canbus_send_after_torque(canbus, &packet, false) == HAL_OK)
     {
         part++;
         sent_ms = now_ms;
@@ -677,6 +677,7 @@ void canbus_task_fn(void *arg)
 
         const bool no_request = xQueueReceive(canbus->tx_queue, &request,
                                               pdMS_TO_TICKS(CANBUS_COMMAND_WAIT_MS)) != pdPASS;
+        canbus_after_torque_close(canbus);
         if(no_request)
         {
             /* APPS task loss must actively replace the last torque command. */
@@ -861,6 +862,8 @@ void canbus_task_fn(void *arg)
             data->can_error_code = HAL_CAN_ERROR_NONE;
         }
 
+        /* The rest shares the gap up to the next command, most important first. */
+        canbus_after_torque_open(canbus);
         canbus_try_send_ams_feedback(data, canbus, HAL_GetTick());
         ecu_ams_link_tx_poll(canbus);
         try_send_crash(canbus, HAL_GetTick());

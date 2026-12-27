@@ -491,6 +491,93 @@ static void test_canbus_contract(void)
     EXPECT_FALSE(bus.filters_configured);
 }
 
+/* The gap after a torque command: order, one message in the chip, the limit, and what a
+ * lost message does. */
+static void test_can_after_torque(void)
+{
+    CAN_HandleTypeDef hcan = {0};
+    CAN_TxHeaderTypeDef header = {0};
+    canbus_t bus;
+    host_hal_reset();
+    memset(&bus, 0, sizeof(bus));
+    canbus_device_init(&bus, &hcan, &header);
+    canbus_packet_t p[9];
+    host_hal.tick_step = 0u;
+    for(uint32_t i = 0u; i < 9u; i++) p[i] = (canbus_packet_t){.id = 0x700u + i, .data = {(uint8_t)i}};
+
+    /* closed: nothing goes out */
+    EXPECT_EQ_I32(canbus_send_after_torque(&bus, &p[0], true), HAL_BUSY);
+    EXPECT_EQ_U32(host_hal.can_add_calls, 0u);
+
+    /* as built: one message for each torque command */
+    canbus_after_torque_open(&bus);
+    EXPECT_EQ_I32(canbus_send_after_torque(&bus, &p[0], false), HAL_OK);
+    EXPECT_EQ_I32(canbus_send_after_torque(&bus, &p[1], false), HAL_BUSY);
+    canbus_tx_complete_isr(&bus, CAN_TX_MAILBOX0);
+    EXPECT_EQ_I32(canbus_send_after_torque(&bus, &p[1], false), HAL_BUSY);
+    EXPECT_EQ_U32(host_hal.can_add_calls, 1u);
+    canbus_after_torque_close(&bus);
+    EXPECT_EQ_U32(bus.after.dropped, 0u);
+
+    /* full: the interrupt of each loads the next, in order, never two at once */
+    bus.after.limit = CANBUS_AFTER_TORQUE_MAX;
+    canbus_after_torque_open(&bus);
+    for(uint32_t i = 0u; i < CANBUS_AFTER_TORQUE_MAX; i++)
+        EXPECT_EQ_I32(canbus_send_after_torque(&bus, &p[i], i != 1u), HAL_OK);
+    EXPECT_EQ_I32(canbus_send_after_torque(&bus, &p[8], true), HAL_BUSY);
+    EXPECT_EQ_U32(host_hal.can_add_calls, 2u);
+    canbus_tx_complete_isr(&bus, CAN_TX_MAILBOX0);
+    EXPECT_EQ_U32(host_hal.can_last_header.StdId, 0x701u);
+    EXPECT_EQ_U32(bus.after.quiet_sent, 1u);
+
+    /* a lost one: counted as a CAN error only when it is not quiet, and the next goes out */
+    EXPECT_EQ_U32(canbus_tx_error_isr(&bus, HAL_CAN_ERROR_TX_ALST0), HAL_CAN_ERROR_TX_ALST0);
+    EXPECT_EQ_U32(host_hal.can_last_header.StdId, 0x702u);
+    EXPECT_EQ_U32(host_hal.can_last_payload[0], 2u);
+    EXPECT_EQ_U32(canbus_tx_error_isr(&bus, HAL_CAN_ERROR_TX_ALST0), 0u);
+    EXPECT_EQ_U32(bus.after.quiet_lost, 1u);
+    EXPECT_EQ_U32(host_hal.can_last_header.StdId, 0x703u);
+
+    /* the next torque command: the rest is dropped, the one in the chip finishes first */
+    canbus_after_torque_close(&bus);
+    EXPECT_EQ_U32(bus.after.dropped, 3u);
+    canbus_packet_t torque = {.id = 0x0C0u};
+    uint32_t mailbox = 0u;
+    EXPECT_EQ_I32(canbus_transmit_ready_tracked(&bus, &torque, &mailbox), HAL_BUSY);
+    canbus_tx_complete_isr(&bus, CAN_TX_MAILBOX0);
+    EXPECT_EQ_U32(host_hal.can_last_header.StdId, 0x703u);
+    EXPECT_EQ_I32(canbus_transmit_ready_tracked(&bus, &torque, &mailbox), HAL_OK);
+    canbus_tx_complete_isr(&bus, mailbox);
+    EXPECT_EQ_I32(canbus_wait_tx_complete(&bus, mailbox, 1u), HAL_OK);
+
+    /* any other error stops the gap: a bad bus gets no more messages than it must */
+    canbus_after_torque_open(&bus);
+    EXPECT_EQ_I32(canbus_send_after_torque(&bus, &p[0], true), HAL_OK);
+    EXPECT_EQ_I32(canbus_send_after_torque(&bus, &p[1], true), HAL_OK);
+    const uint32_t adds = host_hal.can_add_calls;
+    EXPECT_EQ_U32(canbus_tx_error_isr(&bus, HAL_CAN_ERROR_TX_TERR0), HAL_CAN_ERROR_TX_TERR0);
+    EXPECT_EQ_U32(host_hal.can_add_calls, adds);
+    canbus_after_torque_close(&bus);
+    EXPECT_EQ_U32(bus.after.dropped, 4u);
+
+    /* late in the gap nothing more is loaded: the next torque command can come at any time */
+    canbus_after_torque_open(&bus);
+    EXPECT_EQ_I32(canbus_send_after_torque(&bus, &p[0], true), HAL_OK);
+    EXPECT_EQ_I32(canbus_send_after_torque(&bus, &p[1], true), HAL_OK);
+    host_hal.tick += CANBUS_AFTER_TORQUE_MS;
+    const uint32_t late = host_hal.can_add_calls;
+    canbus_tx_complete_isr(&bus, CAN_TX_MAILBOX0);
+    EXPECT_EQ_I32(canbus_send_after_torque(&bus, &p[2], true), HAL_BUSY);
+    EXPECT_EQ_U32(host_hal.can_add_calls, late);
+
+    /* a restart empties it */
+    canbus_after_torque_open(&bus);
+    EXPECT_EQ_I32(canbus_send_after_torque(&bus, &p[0], true), HAL_OK);
+    EXPECT_TRUE(canbus_restart(&bus));
+    EXPECT_FALSE(bus.after.open);
+    EXPECT_EQ_I32(canbus_send_after_torque(&bus, &p[0], true), HAL_BUSY);
+}
+
 static void test_can_tx_error_ownership_contract(void)
 {
     CAN_HandleTypeDef hcan = {0};
@@ -801,6 +888,7 @@ int main(void)
     run_test("dashboard contract", test_dashboard_contract);
     run_test("MPU6050 contract", test_mpu6050_contract);
     run_test("CAN bus contract", test_canbus_contract);
+    run_test("CAN after a torque command", test_can_after_torque);
     run_test("CAN TX error ownership", test_can_tx_error_ownership_contract);
     run_test("cooling conversions/pump/fault contract", test_cooling_control_contract);
     run_test("cooling absent temp/pressure sensors", test_cooling_absent_sensors_contract);

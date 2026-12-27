@@ -43,6 +43,12 @@
 #define CANBUS_CM200_TX_COMPLETE_TIMEOUT_MS 4u
 #define CANBUS_TX_ABORT_RECONCILE_MS 10u /* expiry restarts CAN */
 #define CANBUS_RESTART_PERIOD_MS 100u
+/* Nothing more is loaded this long after a torque command. The next one can be 2 ms later, when
+ * the pedal moves. Whole ticks, so really 1 to 2 ms: room for at least 7 messages. */
+#define CANBUS_AFTER_TORQUE_MS 2u
+/* Messages after one torque command: the most there is room for, and how many are used. */
+#define CANBUS_AFTER_TORQUE_MAX   7u
+#define CANBUS_AFTER_TORQUE_LIMIT 1u
 
 typedef struct {
     uint32_t id;
@@ -54,6 +60,21 @@ typedef struct {
     ecu_torque_command_contract_t torque_contract;
     bool torque_contract_valid;
 } canbus_tx_request_t;
+
+/* The other messages of the ECU, sent in the gap after a torque command. Like the CAN
+ * scheduler of the AMS, the interrupt of one message loads the next, highest priority first.
+ * Unlike it, there is only ever one message in the chip, and nothing is kept for the next gap:
+ * the sender offers its newest value again. */
+typedef struct {
+    canbus_packet_t waiting[CANBUS_AFTER_TORQUE_MAX - 1u];
+    bool waiting_quiet[CANBUS_AFTER_TORQUE_MAX - 1u];
+    volatile uint8_t count, next, taken;
+    uint8_t limit;               /* 1 to CANBUS_AFTER_TORQUE_MAX */
+    volatile bool open;
+    uint32_t open_ms;
+    volatile uint32_t quiet_pending; /* mailbox of a message whose loss is no CAN error */
+    volatile uint32_t quiet_sent, quiet_lost, dropped;
+} canbus_after_torque_t;
 
 typedef struct {
     CAN_HandleTypeDef *hcan;
@@ -78,6 +99,7 @@ typedef struct {
     volatile uint32_t feedback_failed;
     volatile uint32_t link_pending; /* mailbox carrying an AMS CLI frame */
     volatile bool link_sent;
+    canbus_after_torque_t after;
     volatile uint32_t commit_rejections;
     volatile uint32_t last_rejection_tick;
     volatile uint32_t last_rejection_reason;
@@ -120,6 +142,13 @@ HAL_StatusTypeDef canbus_transmit_ready(canbus_t *dev, const canbus_packet_t *pa
 HAL_StatusTypeDef canbus_transmit_ready_tracked(canbus_t *dev,
                                                 const canbus_packet_t *packet,
                                                 uint32_t *mailbox);
+/* The gap opens when a torque command is on the bus and closes before the next one. Closing
+ * drops what still waits, so a torque command waits for one message at most, as before. */
+void canbus_after_torque_open(canbus_t *dev);
+void canbus_after_torque_close(canbus_t *dev);
+/* Call in order of priority. HAL_BUSY: no room in this gap. quiet: a lost one is not counted
+ * as a CAN error, and it is not sent while the chip counts many errors. */
+HAL_StatusTypeDef canbus_send_after_torque(canbus_t *dev, const canbus_packet_t *packet, bool quiet);
 HAL_StatusTypeDef canbus_wait_tx_complete(canbus_t *dev, uint32_t mailbox,
                                           uint32_t timeout_ms);
 void canbus_tx_complete_isr(canbus_t *dev, uint32_t mailbox);
