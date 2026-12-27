@@ -14,7 +14,7 @@
 #include "app/update/ecu_dfu.h"
 #include "app/tasks/cli_task.h"
 #include "app/cli/cli_internal.h"
-#include "drivers/task_wait.h"
+#include "shared/diag/task_wait.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -105,7 +105,6 @@ void cli_task_fn(void *arg)
 	cli_printline(cli, "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
 	cli_printline(cli, "Type 'help' for list of commands");
 
-	TickType_t last_cycle = xTaskGetTickCount();
 	for(;;)
 	{
 		if(cli->msg_pending == true)
@@ -129,7 +128,6 @@ void cli_task_fn(void *arg)
 					(void)ecu_ams_cli(cli, buf);
 				}
 				cli->msg_proc++;
-				(void)task_wait_next(&last_cycle, pdMS_TO_TICKS(1000u / CLI_FREQ));
 				continue;
 			}
 			n = tokenize(buf, tokens, MAXTOKS, " \t");
@@ -137,7 +135,11 @@ void cli_task_fn(void *arg)
 			data->cli_fault = ret;
 			cli->msg_proc++;
 		}
-		(void)task_wait_next(&last_cycle, pdMS_TO_TICKS(1000u / CLI_FREQ));
+		else
+		{
+			/* Sleeps until HAL_UART_RxCpltCallback() has a whole line. */
+			(void)task_wait_wake(portMAX_DELAY);
+		}
 	}
 }
 
@@ -207,8 +209,8 @@ int id(int argc, char *argv[])
              (unsigned)NSEGS, (unsigned)AMS_TOTAL_CELL_COUNT,
              (unsigned)AMS_TOTAL_TEMP_COUNT);
     cli_printline(cli, outline);
-	snprintf(outline, CLI_LINESZ, "source:%s cfg:0x%08lX logger:%s build:%s %s",
-	         ECU_BUILD_SOURCE_REVISION,
+	snprintf(outline, CLI_LINESZ, "commit:%08lx cfg:0x%08lX logger:%s build:%s %s",
+	         (unsigned long)ECU_FIRMWARE_COMMIT,
 	         (unsigned long)ECU_BUILD_CONFIG_FINGERPRINT,
 	         ECU_CAN_LOGGER_SCHEMA_REVISION, __DATE__, __TIME__);
 	cli_printline(cli, outline);

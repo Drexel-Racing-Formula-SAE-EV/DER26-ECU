@@ -1,0 +1,27 @@
+# The ECU on the bench, without high voltage: hot coolant has to set the coolant fault, and to clear it
+# again. Needs a bench build with the held values, working coolant sensors or 10 kOhm in their place, and
+# a build without the flow sensor when there is no flow (both temperatures are held, as a difference is a fault too):
+#   DER_BENCH_HOLDS=1 ECU_COOLANT_FLOW_SENSOR_REQUIRED=0 bash ci/stm32/build_ecu_headless_gcc.sh
+#   Tools/live/der bench Tools/live/bench/coolant_hot.toml --report result.txt
+#
+# hold    held until the step is over
+# expect  a number, ">50", "<= 3", or for ecu.faults "has <fault>" or "not <fault>"
+# within  seconds until all of it has to be true, 5 without it. wait: not before this time
+name = "Hot coolant"
+
+[[step]]
+name = "warm coolant is no fault"
+hold = { "ecu.coolant_out" = 45, "ecu.coolant_in" = 44 }
+wait = 3
+expect = { "ecu.coolant_out" = ">= 45", "ecu.held" = 3, "ecu.faults" = "not coolant" }
+
+[[step]]
+name = "hot coolant sets the fault"
+hold = { "ecu.coolant_out" = 110, "ecu.coolant_in" = 105 }
+within = 20
+expect = { "ecu.coolant_out" = ">= 110", "ecu.faults" = "has coolant" }
+
+[[step]]
+name = "nothing is held any more, and the fault is gone"
+within = 20
+expect = { "ecu.held" = 0, "ecu.coolant_out" = "< 80", "ecu.faults" = "not coolant" }

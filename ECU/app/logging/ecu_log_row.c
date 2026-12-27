@@ -64,7 +64,9 @@ const char ecu_log_row_header[] =
     "seg3_chip_mV,seg3_chip_dig_mV,seg3_chip_0p1C,seg4_chip_mV,seg4_chip_dig_mV,seg4_chip_0p1C,"
     /* After each step of logic/torque/torque_chain.h, all of the same pedal cycle. */
     "torque_pedal_0p1Nm,torque_inverter_0p1Nm,torque_ceiling_0p1Nm,torque_ramp_0p1Nm,"
-    "torque_battery_0p1Nm,torque_sent_0p1Nm,torque_set_by,torque_lowered_by\r\n";
+    "torque_battery_0p1Nm,torque_sent_0p1Nm,torque_set_by,torque_lowered_by,"
+    /* The last sample. -32768: the sensor does not work. CAN###.BIN has all of them. */
+    "acc_x_mg,acc_y_mg,acc_z_mg,gyro_x_0p1dps,gyro_y_0p1dps,gyro_z_0p1dps\r\n";
 
 static int32_t float_to_milli(float value)
 {
@@ -202,6 +204,12 @@ size_t ecu_log_row(char *line, size_t size, const app_data_t *app, const log_fee
     I(torque->ramp_0p1nm); I(torque->battery_0p1nm); I(torque->sent_0p1nm);
     U(torque->changed_before_send ? (uint8_t)TORQUE_BY_CHANGED_BEFORE_SEND : torque->by);
     U(lowered_since_last_row(torque, lowered_seen));
+    const mpu6050_t *const acc = &app->board.mpu6050;
+    const bool acc_ok = !app->acc_fault;
+    I(acc_ok ? float_to_milli(acc->x_acc) : INT16_MIN); I(acc_ok ? float_to_milli(acc->y_acc) : INT16_MIN);
+    I(acc_ok ? float_to_milli(acc->z_acc) : INT16_MIN);
+    I(acc_ok ? float_to_deci(acc->x_gyro) : INT16_MIN); I(acc_ok ? float_to_deci(acc->y_gyro) : INT16_MIN);
+    I(acc_ok ? float_to_deci(acc->z_gyro) : INT16_MIN);
     FMT("\r\n");
 #undef I
 #undef U

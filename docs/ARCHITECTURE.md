@@ -63,6 +63,7 @@ The application uses FreeRTOS with task ownership split by functional responsibi
 - `bppc_task.c` — protected input/state handling.
 - `rtd_task.c` — ready-to-drive state logic.
 - `canbus_task.c` — CAN supervision, last check (step 7) and command publication, protocol consumers.
+- `can_rx_task.c` — reads the CAN messages that the receive interrupt stored. The highest task, so other tasks never see half a message.
 - `cool_task.c` — coolant sensing/control.
 - `dashboard_task.c` — dashboard-facing state.
 - `cli_task.c` — service diagnostics. The commands are in `ECU/app/cli/`.
@@ -89,7 +90,7 @@ The ECU uses bxCAN at the project-defined DER26 CAN contract rate. Important com
 - ECU command/diagnostic traffic;
 - passive SD logging of every CAN frame accepted by the hardware filter while logging is active.
 
-v2.10.7 explicitly wires the dedicated `CAN1_SCE` status/error interrupt in addition to TX and RX0 so CAN error/bus-off handling is serviced by the intended interrupt path.
+The dedicated `CAN1_SCE` status/error interrupt is wired in addition to TX and RX0 so CAN error/bus-off handling is serviced by the intended interrupt path.
 
 ## Generated/vendor boundary
 

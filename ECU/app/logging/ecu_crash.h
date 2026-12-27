@@ -4,7 +4,7 @@
  *
  * After a hard fault, a failed assert or a stack overflow: outputs safe, save the
  * record in RAM that survives a reset, reset at once. The next start writes it to
- * flash (logic/faults/crash_log.h), to the SD log and once to CAN. A watchdog reset
+ * flash (shared/log/crash_log.h), to the SD log and once to CAN. A watchdog reset
  * makes a record too, with the task that stopped.
  */
 #ifndef ECU_CRASH_H
@@ -13,7 +13,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "logic/faults/crash_log.h"
+#include "shared/log/crash_log.h"
 
 #define ECU_CRASH_CAN_ID 0x6F1u /* crash_frame_encode() */
 
@@ -59,9 +59,11 @@ void ecu_crash_stop(ecu_crash_reason_t reason, const char *task);
 
 /* The last crash. is_new: it ended the run before this one. False: none known. */
 bool ecu_crash_last(crash_record_t *out, bool *is_new);
+/* Number of this run, 1 after a power-off. */
+uint32_t ecu_crash_run(void);
 /* One line without commas. */
 void ecu_crash_text(const crash_record_t *record, char *out, size_t size);
-/* The calls that led to the last crash (drivers/call_stack.h). False: none known. */
+/* The calls that led to the last crash (shared/diag/call_stack.h). False: none known. */
 bool ecu_crash_last_calls(crash_calls_t *out);
 void ecu_crash_calls_text(const crash_calls_t *calls, char *out, size_t size);
 #endif

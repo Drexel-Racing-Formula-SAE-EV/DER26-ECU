@@ -8,7 +8,7 @@
 
 #include "app/app.h"
 #include "app/logging/log_feed.h"
-#include "drivers/task_wait.h"
+#include "shared/diag/task_wait.h"
 #include "main.h"
 #include "queue.h"
 #include "timers.h"

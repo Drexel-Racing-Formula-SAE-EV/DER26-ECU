@@ -9,9 +9,9 @@ What the scheduler does, for the log only: nothing here acts on the car.
 - **Tasks:** cycles that came late, periods skipped because of that, and the most processor time of one cycle. Load, longest run and free stack are in `0x6C8` and `0x6F2`.
 - **Interrupts:** load, longest one, number per second.
 - **Mutexes:** longest wait, who waited, who had it, number of waits and time-outs.
-- **Queues:** most ever used, size, lost.
+- **Queues:** most ever used, size, lost. On the ECU `can_receive` holds the messages between the receive interrupt and the task that reads them. Its first 48 places take any message, the last 16 only those the car needs.
 
-A task that ran late starts its next cycle at the next multiple of its period. Before, it started at once. The pedal, CAN, cell chip, estimator and logger tasks wait in their own way as before and only count.
+A task that ran late starts its next cycle at the next multiple of its period. Before, it started at once. The pedal, CAN, cell chip, estimator and logger tasks wait in their own way as before and only count. The command line sleeps until a typed line wakes it, so it is never late.
 
 Does every task still fit its period if everything takes its longest time at once?
 

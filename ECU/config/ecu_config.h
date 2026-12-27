@@ -85,12 +85,6 @@
 #endif
 #endif
 
-/* Immutable source-package provenance for this reviewed TESTDAY drop.
- * This is an archive identity, not a claim that a Git object was available in
- * the review environment. */
-#ifndef ECU_BUILD_SOURCE_REVISION
-#define ECU_BUILD_SOURCE_REVISION "DER26-ECU-v2.10.7-SAFETY2-20260827"
-#endif
 /* Select the demand curve only. Pedal plausibility still uses raw position. */
 /* Test and data-logging car: log a problem and keep driving, recover without a
  * reset. Cell limits, pedal faults, IMD, BSPD and BMS_OK stay as they are.
@@ -124,7 +118,14 @@
 #if ECU_LOGGER_CONTAINED && defined(ECU_CRASH_DUMP) && ECU_CRASH_DUMP
 #error "ECU_CRASH_DUMP does not know the task memory of ECU_LOGGER_CONTAINED"
 #endif
-/* Measures the longest critical section (drivers/interrupts_off.h). */
+/* Measures the longest critical section (shared/diag/interrupts_off.h). */
+/* Bench only: a laptop can hold the values of `der hold`, shared/values/values.h. */
+#ifndef DER_BENCH_HOLDS
+#define DER_BENCH_HOLDS 0
+#endif
+#if (DER_BENCH_HOLDS != 0 && DER_BENCH_HOLDS != 1) || (DER_BENCH_HOLDS && ECU_BUILD_PROFILE != 0)
+#error "DER_BENCH_HOLDS is 0 or 1 and only for the bench build"
+#endif
 #ifndef ECU_BENCH_INTERRUPTS_OFF
 #define ECU_BENCH_INTERRUPTS_OFF 0
 #endif
@@ -150,7 +151,7 @@
 #if (ECU_PI_BROADCAST != 0) && (ECU_PI_BROADCAST != 1)
 #error "ECU_PI_BROADCAST must be 0 or 1"
 #endif
-/* First 8 digits of the commit, from the build script. 0: not known. */
+/* First 8 digits of the commit, from the build script. 0: built in CubeIDE. */
 #ifndef ECU_FIRMWARE_COMMIT
 #define ECU_FIRMWARE_COMMIT 0u
 #endif

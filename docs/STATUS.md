@@ -1,13 +1,11 @@
 # Current Source Status
 
-## Current revision
+## Which build is on the board
 
-- Firmware version: **2.10.7**
-- Source revision: `DER26-ECU-v2.10.7-SAFETY2-20260827`
+`ver` on the command line and the logger's metadata file show the first 8 digits of the commit that was built. `00000000` means it was built in CubeIDE, not with `ci/stm32/build_ecu_headless_gcc.sh`. The version number (`VER_MAJOR` and so on in `app/app.h`) isn't raised for each change. What changed is in the [changelog](CHANGELOG.md) and the pull requests.
+
 - CAN contract: `DER26-CAN-V4`
 - Logger schema: `LOGGER3`
-
-The v2.10.7 delta on top of the latest complete v2.10.6 source closes the ECU-side CAN status/error interrupt gap identified in the August safety review and updates runtime/source provenance.
 
 ## Current software state
 

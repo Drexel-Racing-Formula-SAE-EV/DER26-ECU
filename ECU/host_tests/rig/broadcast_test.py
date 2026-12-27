@@ -17,7 +17,7 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-MESSAGES = {n: m for n, m in tomllib.loads((ROOT / "can/messages.toml").read_text()).items() if m.get("to") == "LOGGER"}
+MESSAGES = {n: m for n, m in tomllib.loads((ROOT / "can/messages.toml").read_text()).items() if m["from"] == "ECU" and m.get("to") == "LOGGER"}
 BY_ID = {m["id"]: n for n, m in MESSAGES.items()}
 SIZE = {"u4": 4, "u8": 8, "i8": 8, "u16": 16, "i16": 16, "u32": 32, "i32": 32}
 bad = []

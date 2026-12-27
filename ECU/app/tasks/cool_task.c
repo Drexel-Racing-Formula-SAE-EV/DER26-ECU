@@ -3,11 +3,12 @@
  * @brief DER26 coolant acquisition, plausibility and fail-safe pump control.
  */
 #include "app/tasks/cool_task.h"
+#include "app/values_table.h"
 #include "main.h"
 #include "config/ecu_config.h"
 #include "drivers/sensors/sensor.h"
 #include "logic/cooling/cooling_control.h"
-#include "drivers/task_wait.h"
+#include "shared/diag/task_wait.h"
 
 #include <math.h>
 
@@ -108,6 +109,14 @@ void cool_task_fn(void *arg)
                 sample.temp_out_valid = false;
             }
         }
+        /* Bench only: hotter than it is, from a sensor that works. So it can cause a fault but
+         * never hide one. */
+        float held;
+        if(der_held(&ecu_values, ECU_HOLD_COOLANT_IN, HAL_GetTick(), &held) && sample.temp_in_valid)
+            sample.temp_in_c = fmaxf(sample.temp_in_c, held);
+        if(der_held(&ecu_values, ECU_HOLD_COOLANT_OUT, HAL_GetTick(), &held) && sample.temp_out_valid)
+            sample.temp_out_c = fmaxf(sample.temp_out_c, held);
+
         taskENTER_CRITICAL();
         /* Capture ISR stamps HAL_GetTick(); compare on the same clock. */
         flow_sensor_update_stale(flow, HAL_GetTick(), COOLANT_FLOW_STALE_TIMEOUT_MS);
@@ -155,6 +164,12 @@ void cool_task_fn(void *arg)
             failsafe_max = true;
             manual = false;
             requested_pct = 100.0f;
+        }
+        if(!monitor.fault && der_held(&ecu_values, ECU_HOLD_PUMP, HAL_GetTick(), &held))
+        {
+            failsafe_max = false;
+            manual = true;
+            requested_pct = held;
         }
         ecu_coolant_pump_command_t pump_command =
             ecu_coolant_pump_command(requested_pct, failsafe_max, manual);

@@ -13,7 +13,7 @@
 #include "app/board.h"
 #include "main.h"
 #include <stddef.h>
-#include "drivers/chip_supply.h"
+#include "shared/diag/chip_supply.h"
 
 void board_init(board_t *dev)
 {
@@ -44,9 +44,9 @@ void board_accelerometer_init(board_t *dev)
 {
 	mpu6050_config_t mpu6050_conf = {0};
 	mpu6050_conf.addr_7bit = MPU6050_ADDR1;
-	mpu6050_conf.sample_rate_divisor = 0;
+	mpu6050_conf.sample_rate_divisor = 9;	/* 1 kHz / (1 + 9): a sample every MPU6050_SAMPLE_MS */
 	mpu6050_conf.external_sync = EXT_SYNC_DISABLE;
-	mpu6050_conf.lowpass_filter = DLPF_260HZ_BW;
+	mpu6050_conf.lowpass_filter = DLPF_44HZ_BW;
 	mpu6050_conf.gyro_scale = FS_SEL_250;
 	mpu6050_conf.acc_scale = AFS_SEL_2;
 	mpu6050_conf.clock = CLKSEL_INT_8MHZ;

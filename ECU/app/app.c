@@ -13,7 +13,7 @@
 
 #include "app/app.h"
 #include "app/logging/ecu_pin_log.h"
-#include "drivers/late_timer.h"
+#include "shared/diag/late_timer.h"
 #include "app/tasks/bse_task.h"
 #include "app/tasks/rtd_task.h"
 #include "app/tasks/error_task.h"
@@ -21,6 +21,7 @@
 #include "app/tasks/bppc_task.h"
 #include "app/tasks/apps_task.h"
 #include "app/tasks/canbus_task.h"
+#include "app/tasks/can_rx_task.h"
 #include "app/tasks/cli_task.h"
 #include "app/tasks/acc_task.h"
 #include "app/tasks/dashboard_task.h"
@@ -135,6 +136,7 @@ void app_create()
 	app.canbus_hw_fault = false;
 	app.can_rx_fault_tick = 0u;
 	app.can_rx_fault_accept_mark = 0u;
+	app.can_rx_fault_position = 0u;
 	app.can_rx_recovery_count = 0u;
 	app.can_rx1_overrun_count = 0u;
 	app.ams_fault = true;
@@ -237,6 +239,7 @@ void app_create()
 	app.rtd_task = rtd_task_start(&app);
 	app.error_task = error_task_start(&app);
 	app.canbus_task = canbus_task_start(&app);
+	app.can_rx_task = can_rx_task_start(&app);
 	app.bse_task = bse_task_start(&app);
 	app.apps_task = apps_task_start(&app);
 	app.bppc_task = bppc_task_start(&app);
@@ -249,6 +252,7 @@ void app_create()
 	                     (app.rtd_task == NULL) ||
 	                     (app.error_task == NULL) ||
 	                     (app.canbus_task == NULL) ||
+	                     (app.can_rx_task == NULL) ||
 	                     (app.bse_task == NULL) ||
 	                     (app.apps_task == NULL) ||
 	                     (app.bppc_task == NULL) ||

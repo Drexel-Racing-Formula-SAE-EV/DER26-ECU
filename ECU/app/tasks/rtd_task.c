@@ -15,7 +15,7 @@
 #include "main.h"
 #include "config/ecu_config.h"
 #include "logic/faults/ecu_safety.h"
-#include "drivers/task_wait.h"
+#include "shared/diag/task_wait.h"
 
 /**
 * @brief Actual RTD task function

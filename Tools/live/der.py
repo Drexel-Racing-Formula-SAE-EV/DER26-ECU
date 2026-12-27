@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Values of the car on a laptop with a USB CAN adapter. It only reads: nothing on the car changes.
+"""Values of the car on a laptop with a USB CAN adapter. It only reads: nothing on the car changes,
+except with hold and bench, which only a bench build of the firmware takes.
 
   der live                          everything that is on the bus anyway
   der live torque pack              only names with "torque" or "pack" in them
@@ -8,6 +9,12 @@
   der list                          the names of all values that the ECU and the AMS answer to
   der get ecu.apps1 ams.cell_min    these values once. Also "ecu.torque*", or ams for all of it
   der watch ams.bms_ok "cell_*"     the same again and again, --csv run.csv to save them
+  der who                           which firmware is on the boards, and whether they fit together
+  der events                        what happened on both boards, with start and length. --follow for new ones
+  der crash AMS.elf ECU.elf         the last crash of each board, with the lines of the code
+  der bus                           bus load, how often each message comes, and what is late or missing
+  der hold ecu.coolant_in=60        bench build: hold a value for --seconds 10
+  der bench test.toml               bench build: a written test, with a report
 """
 import argparse
 import csv
@@ -19,7 +26,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ask  # noqa: E402
+import boards  # noqa: E402
 import bus  # noqa: E402
+import busload  # noqa: E402
 from values import MESSAGES, values_of  # noqa: E402
 
 DRAW_S = 0.2
@@ -119,21 +128,23 @@ def progress(line):
         print(f"\r{line}", end="" if not line.endswith("100 %") else "\n", file=sys.stderr, flush=True)
 
 
-def connect(args):
-    """(adapter, link, the values that were asked for)."""
+def connect(args, want=None, optional=()):
+    """(adapter, link, the values that were asked for). optional: names that older firmware does not have."""
+    wanted_names = args.names if want is None else want
     adapter = bus.Adapter(args.interface, args.channel)
     adapter.only([b.back for b in ask.BOARDS])
     link = ask.Link(adapter)
     try:
         # Only the boards that are named, or both
-        named = {n.lower().split(".")[0] for n in args.names}
-        boards = [b for b in ask.BOARDS if b.name in named] if args.names and named <= {"ecu", "ams"} else list(ask.BOARDS)
+        named = {n.lower().split(".")[0] for n in wanted_names}
+        boards = [b for b in ask.BOARDS if b.name in named] if wanted_names and named <= {"ecu", "ams"} else list(ask.BOARDS)
         found, silent = ask.tables(link, boards, progress)
         for board in silent:
             print(f"the {board.name.upper()} does not answer", file=sys.stderr)
         if not found:
             sys.exit("check the wires, the 1 Mbit/s and that the board has a firmware with this table")
-        values, wrong = ask.pick(found, args.names or [b.name for b in found])
+        values, wrong = ask.pick(found, wanted_names or [b.name for b in found])
+        values += [v for name in optional for v in ask.pick(found, [name])[0]]
         if wrong:
             sys.exit(f"no value {', '.join(wrong)}: der list shows them all")
     except BaseException:
@@ -246,6 +257,8 @@ def main(argv=None):
         p.set_defaults(run=run)
         if run is watch:
             p.add_argument("--every", type=float, default=0.0, help="seconds between two rounds, without it as fast as it goes")
+    boards.add_commands(commands, adapter, connect, text)
+    busload.add_command(commands, adapter, saving)
     args = parser.parse_args(argv)
     try:
         return args.run(args)

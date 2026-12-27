@@ -5,10 +5,10 @@
 #include <string.h>
 
 #include "app/app.h"
-#include "drivers/call_stack.h"
+#include "shared/diag/call_stack.h"
 #include "app/logging/crash_dump.h"
-#include "drivers/late_timer.h"
-#include "drivers/timeline.h"
+#include "shared/diag/late_timer.h"
+#include "shared/diag/timeline.h"
 #include "main.h"
 
 #define CRASH_MAGIC 0x45435232u
@@ -264,6 +264,8 @@ bool ecu_crash_last(crash_record_t *out, bool *is_new)
     *is_new = last_is_new;
     return last.kind != (uint8_t)CRASH_NONE;
 }
+
+uint32_t ecu_crash_run(void) { return ram.boot; }
 
 bool ecu_crash_last_calls(crash_calls_t *out)
 {

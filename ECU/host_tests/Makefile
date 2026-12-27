@@ -85,9 +85,9 @@ SDCARD_SERVICE_BIN := $(BUILD_DIR)/sdcard_service_tests
 
 FATFS_ROOT := $(ECU_ROOT)/board/Middlewares/Third_Party/FatFs/src
 LOGGER_STORAGE_SRC := storage/logger_storage_test.c storage/sd_card_sim.c \
-	$(ECU_ROOT)/app/logging/ecu_event_log.c $(ECU_ROOT)/logic/faults/crash_log.c $(ECU_ROOT)/logic/faults/reg_check.c \
-	$(ECU_ROOT)/logic/faults/run_stats.c $(ECU_ROOT)/app/logging/ecu_rtos_log.c $(ECU_ROOT)/app/logging/log_feed.c $(ECU_ROOT)/app/logging/ecu_log_row.c \
-	$(ECU_ROOT)/drivers/chip_supply.c \
+	$(ECU_ROOT)/app/logging/ecu_event_log.c $(ECU_ROOT)/shared/log/crash_log.c $(ECU_ROOT)/shared/log/reg_check.c \
+	$(ECU_ROOT)/shared/log/run_stats.c $(ECU_ROOT)/app/logging/ecu_rtos_log.c $(ECU_ROOT)/drivers/can_rx_queue.c $(ECU_ROOT)/app/logging/log_feed.c $(ECU_ROOT)/app/logging/ecu_log_row.c \
+	$(ECU_ROOT)/shared/diag/chip_supply.c \
 	$(ECU_ROOT)/drivers/storage/sdcard_service.c \
 	$(ECU_ROOT)/board/FATFS/Target/user_diskio_spi.c \
 	$(ECU_ROOT)/board/FATFS/Target/user_diskio.c \
@@ -203,7 +203,7 @@ sdcard-service: make-build-dir
 	$(SDCARD_SERVICE_BIN)
 
 reg-check-test: make-build-dir
-	$(CC) -std=c11 -Wall -Wextra -Werror -I$(ECU_ROOT) unit/reg_check_test.c $(ECU_ROOT)/logic/faults/reg_check.c -o $(BUILD_DIR)/reg_check_test
+	$(CC) -std=c11 -Wall -Wextra -Werror -I$(ECU_ROOT) unit/reg_check_test.c $(ECU_ROOT)/shared/log/reg_check.c -o $(BUILD_DIR)/reg_check_test
 	$(BUILD_DIR)/reg_check_test
 
 i2c-bus-test: make-build-dir
@@ -222,8 +222,9 @@ RTOS_ROOT := $(ECU_ROOT)/board/Middlewares/Third_Party/FreeRTOS/Source
 CAN_FUZZ_SRC := unit/can_fuzz_test.c $(ECU_ROOT)/board/Core/Src/stm32f7xx_it.c \
 	$(ECU_ROOT)/drivers/ams_link/ams.c $(ECU_ROOT)/drivers/ams_link/ams_power_consumer.c $(ECU_ROOT)/drivers/cm200.c \
 	$(ECU_ROOT)/app/logging/ecu_event_log.c $(ECU_ROOT)/app/update/ecu_ams_link.c $(ECU_ROOT)/shared/boot/dfu_shared.c \
-	$(ECU_ROOT)/logic/faults/crash_log.c $(ECU_ROOT)/logic/faults/reg_check.c $(ECU_ROOT)/logic/faults/run_stats.c \
-	$(ECU_ROOT)/app/values_table.c $(ECU_ROOT)/shared/values/values.c support/rtos_log_stub.c
+	$(ECU_ROOT)/shared/log/crash_log.c $(ECU_ROOT)/shared/log/reg_check.c $(ECU_ROOT)/shared/log/run_stats.c \
+	$(ECU_ROOT)/app/values_table.c $(ECU_ROOT)/shared/values/values.c support/rtos_log_stub.c \
+	$(ECU_ROOT)/app/tasks/can_rx_task.c $(ECU_ROOT)/drivers/can_rx_queue.c
 can-fuzz-test: make-build-dir
 	$(CC) -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-missing-field-initializers \
 		-Wno-pointer-to-int-cast -Wno-int-to-pointer-cast -fsanitize=address,undefined -fno-sanitize-recover=all \
@@ -258,7 +259,7 @@ kernel-test: make-build-dir
 # Crash record through a reset and a power-off.
 ecu-crash-test: make-build-dir
 	$(CC) $(CFLAGS_COMMON) $(HOST_STUB_CFLAGS) unit/ecu_crash_test.c \
-		$(ECU_ROOT)/logic/faults/crash_log.c -o $(BUILD_DIR)/ecu_crash_test $(LDLIBS)
+		$(ECU_ROOT)/shared/log/crash_log.c -o $(BUILD_DIR)/ecu_crash_test $(LDLIBS)
 	$(BUILD_DIR)/ecu_crash_test
 
 # The real logger, FatFs and SD driver on a simulated card.
@@ -684,6 +685,7 @@ can-clock-contract-gate:
 	$(PYTHON) -B tools/test_log_tools.py $(REPO_ROOT)
 	$(PYTHON) -B tools/test_plot_signals.py $(REPO_ROOT)
 	$(PYTHON) -B tools/test_fault_snapshot.py $(REPO_ROOT)
+	$(PYTHON) -B tools/test_telemetry.py $(REPO_ROOT)
 	$(PYTHON) tools/test_inverter_restart.py $(REPO_ROOT)
 	$(PYTHON) tools/test_torque_step_lag.py $(REPO_ROOT)
 
@@ -699,6 +701,9 @@ values-test: | make-build-dir
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I$(ECU_ROOT) \
 		unit/values_test.c $(ECU_ROOT)/shared/values/values.c -o $(BUILD_DIR)/values_test
 	$(BUILD_DIR)/values_test
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I$(ECU_ROOT) -DDER_BENCH_HOLDS=1 \
+		unit/values_test.c $(ECU_ROOT)/shared/values/values.c -o $(BUILD_DIR)/values_test_bench
+	$(BUILD_DIR)/values_test_bench
 
 # The ECU's own table, asked for as fast as possible in the simulated car
 .PHONY: values-rig-test
@@ -717,8 +722,8 @@ static-allocation-gate:
 		(echo "ERROR: dynamic queue creation found"; exit 1)
 	@! grep -R -n -E 'osMutexNew\(NULL\)' $(FIRMWARE_DIRS) || \
 		(echo "ERROR: mutex without static control-block attributes found"; exit 1)
-	@test $$(grep -R -h -E 'xTaskCreateStatic\(' $(ECU_ROOT)/app/tasks/*.c $(ECU_ROOT)/app/cli/*.c | wc -l) -eq 10 || \
-		(echo "ERROR: expected 10 statically created application tasks"; exit 1)
+	@test $$(grep -R -h -E 'xTaskCreateStatic\(' $(ECU_ROOT)/app/tasks/*.c $(ECU_ROOT)/app/cli/*.c | wc -l) -eq 11 || \
+		(echo "ERROR: expected 11 statically created application tasks"; exit 1)
 	@grep -q 'configSUPPORT_DYNAMIC_ALLOCATION[[:space:]]*0' $(ECU_ROOT)/board/Core/Inc/FreeRTOSConfig.h || \
 		(echo "ERROR: FreeRTOS dynamic allocation remains enabled"; exit 1)
 	@echo "PASS ECU application RTOS objects are statically allocated"

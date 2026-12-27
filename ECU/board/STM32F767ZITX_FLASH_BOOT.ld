@@ -116,6 +116,8 @@ SECTIONS
     *(.text.HAL_CAN_TxMailbox2CompleteCallback .text.HAL_CAN_TxMailbox2CompleteCallback.*)
     *(.text.HAL_GetTick .text.HAL_GetTick.*)
     *(.text.ecu_can_drain_fifo .text.ecu_can_drain_fifo.*)
+    *(.text.can_rx_put_isr .text.can_rx_put_isr.*)
+    *(.text.task_wake_isr .text.task_wake_isr.*)
     *(.text.ams_parse_can_frame .text.ams_parse_can_frame.*)
     *(.text.cm200_parse_can_frame .text.cm200_parse_can_frame.*)
     *(.text.ams_is_known_can_id .text.ams_is_known_can_id.*)

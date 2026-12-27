@@ -21,11 +21,13 @@
 #include "app/logging/ecu_crash.h"
 #include "app/logging/logger_guard.h"
 #include "config/ecu_config.h"
-#include "drivers/lock_wait.h"
+#include "drivers/can_rx_queue.h"
+#include "shared/diag/lock_wait.h"
 #include "drivers/storage/rtc.h"
-#include "drivers/timeline.h"
+#include "shared/diag/task_wait.h"
+#include "shared/diag/timeline.h"
 #include "logic/faults/ecu_safety.h"
-#include "logic/faults/run_stats.h"
+#include "shared/log/run_stats.h"
 #include "logic/torque/ecu_current_residual_monitor.h"
 #include "logic/torque/ecu_pack_current_model.h"
 #include "logic/torque/ecu_torque_clamp.h"
@@ -65,8 +67,7 @@
 #define APPS_FREQ 100
 #define BSE_FREQ 100
 #define BPPC_FREQ 100 /* brake + throttle: act within one pedal cycle */
-#define CLI_FREQ 5
-#define ACC_FREQ 5
+#define ACC_FREQ 20 /* takes the samples of the sensor, 100 a second, out of its FIFO */
 #define DASH_FREQ 5
 #define COOL_FREQ 5
 #define RTD_FREQ 50
@@ -75,6 +76,7 @@
 #define ECU_STACK_ERROR_WORDS      512u
 #define ECU_STACK_RTD_WORDS        512u
 #define ECU_STACK_CAN_WORDS        768u
+#define ECU_STACK_CAN_RX_WORDS     512u
 #define ECU_STACK_APPS_WORDS       768u
 #define ECU_STACK_BPPC_WORDS       512u
 #define ECU_STACK_BSE_WORDS        512u
@@ -87,6 +89,8 @@
 /* The tasks that side_task_guard.h may stop. */
 typedef enum { SIDE_TASK_CLI, SIDE_TASK_ACC, SIDE_TASK_DASHBOARD, SIDE_TASK_LOGGER, SIDE_TASKS } side_task_t;
 
+/* Above every other task: see app/tasks/can_rx_task.c. */
+#define CAN_RX_PRIO 18
 #define ERR_PRIO 17
 #define RTD_PRIO 15
 #define CAN_PRIO 14
@@ -182,6 +186,7 @@ typedef struct {
 	 * CAN task under a critical section). */
 	volatile uint32_t can_rx_fault_tick;
 	volatile uint32_t can_rx_fault_accept_mark;
+	volatile uint32_t can_rx_fault_position;	/* can_rx_written() at the fault */
 	volatile uint32_t can_rx_recovery_count;
 	/* Passive AMS detail FIFO1 overruns: logged only, never a torque fault. */
 	volatile uint32_t can_rx1_overrun_count;
@@ -262,6 +267,7 @@ typedef struct {
 	TaskHandle_t bse_task;
 	TaskHandle_t bppc_task;
 	TaskHandle_t canbus_task;
+	TaskHandle_t can_rx_task;
 	TaskHandle_t acc_task;
 	TaskHandle_t dashboard_task;
 	TaskHandle_t cool_task;

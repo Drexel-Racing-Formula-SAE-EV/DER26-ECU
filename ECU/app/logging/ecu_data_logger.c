@@ -22,8 +22,8 @@
 #include "app/logging/log_feed.h"
 #include "app/logging/logger_guard.h"
 #include "app/logging/crash_dump.h"
-#include "drivers/task_wait.h"
-#include "drivers/timeline.h"
+#include "shared/diag/task_wait.h"
+#include "shared/diag/timeline.h"
 #include "task.h"
 #if ECU_LOGGER_CONTAINED
 #include "semphr.h"
@@ -76,7 +76,8 @@ typedef enum
     LOGGER_REQUEST_NEW
 } logger_request_t;
 
-/* Written by the CAN interrupt, and by the logger for the ECU's own frames. */
+/* Written by the CAN receive task, and by the logger and the accelerometer task for the
+ * ECU's own frames. */
 static struct
 {
     volatile uint16_t head;
@@ -495,7 +496,7 @@ static bool open_session(const app_data_t *app)
         "schema=%u\r\nfirmware=%u.%u.%u\r\nprofile=%s\r\n"
         "ecu_image=%s\r\nams_image=%s\r\nreset_cause=0x%08lX\r\n"
         "reset_reason=%s\r\nbrownout_level=%s\r\n"
-        "test_relaxed=%u\r\nsource_revision=%s\r\nconfig_fingerprint=0x%08lX\r\n"
+        "test_relaxed=%u\r\nsource_revision=%08lx\r\nconfig_fingerprint=0x%08lX\r\n"
         "can_contract=%s\r\nlogger_schema=%s\r\nbuild_date=%s\r\nbuild_time=%s\r\n"
         "session=%u\r\ndecoded=%s\r\nraw=%s\r\nevents=%s\r\n"
         "raw_record_size=%u\r\nraw_endian=little\r\n"
@@ -506,7 +507,7 @@ static bool open_session(const app_data_t *app)
         ecu_fw, ams_fw, (unsigned long)app->reset_cause,
         chip_reset_name(chip_reset_reason((uint8_t)(app->reset_cause >> 24u))),
         reg_brownout_name(g_logger.feed.brownout_code),
-        (unsigned)ECU_TEST_RELAXED, ECU_BUILD_SOURCE_REVISION,
+        (unsigned)ECU_TEST_RELAXED, (unsigned long)ECU_FIRMWARE_COMMIT,
         (unsigned long)ECU_BUILD_CONFIG_FINGERPRINT,
         DER26_CAN_CONTRACT_NAME, ECU_CAN_LOGGER_SCHEMA_REVISION,
         __DATE__, __TIME__,
@@ -573,7 +574,7 @@ static bool open_session(const app_data_t *app)
 
 static bool stop_session(void)
 {
-    /* Stop the ISR producer before draining and closing the files. */
+    /* Stop the producer before draining and closing the files. */
     g_logger.capture_active = false;
     g_logger.diag.active = false;
 
@@ -1081,23 +1082,11 @@ TaskHandle_t ecu_data_logger_task_start(void *app_data)
     return logger_task_handle;
 }
 
-void ecu_data_logger_can_rx_isr(uint32_t id,
-                                bool is_standard,
-                                bool is_remote,
-                                uint8_t dlc,
-                                const uint8_t data[8],
-                                bool known_ams,
-                                bool known_cm200,
-                                bool parsed)
+/* From the CAN receive task, or with interrupts off. */
+static inline __attribute__((always_inline)) void ring_put(uint32_t id, uint8_t dlc, uint8_t flags,
+                                                           const uint8_t data[8], uint32_t ms)
 {
-    if(is_standard && !is_remote && (dlc == 8u) && (data != NULL))
-    {
-        ecu_event_log_can_isr(id, data, HAL_GetTick());
-    }
-    if(!g_logger.capture_active || !wanted.raw_enabled ||
-       (data == NULL))
-        return;
-
+    if(!g_logger.capture_active || !wanted.raw_enabled) return;
     uint16_t head = raw_ring.head;
     uint16_t next = (uint16_t)((head + 1u) & LOGGER_RAW_RING_MASK);
     if(next == g_logger.raw_tail)
@@ -1107,15 +1096,11 @@ void ecu_data_logger_can_rx_isr(uint32_t id,
     }
 
     logger_raw_record_t *r = &raw_ring.records[head];
-    r->timestamp_ms = HAL_GetTick();
+    r->timestamp_ms = ms;
     r->sequence = ++raw_ring.sequence;
     r->id = id;
     r->dlc = (dlc <= 8u) ? dlc : 8u;
-    r->flags = (is_standard ? (1u << 0u) : 0u) |
-               (is_remote ? (1u << 1u) : 0u) |
-               (known_ams ? (1u << 2u) : 0u) |
-               (known_cm200 ? (1u << 3u) : 0u) |
-               (parsed ? (1u << 4u) : 0u);
+    r->flags = flags;
     memcpy(r->data, data, 8u);
     r->reserved = 0u;
     compiler_barrier();
@@ -1123,6 +1108,36 @@ void ecu_data_logger_can_rx_isr(uint32_t id,
     uint32_t used = (uint32_t)((next - g_logger.raw_tail) &
                                LOGGER_RAW_RING_MASK);
     if(used > raw_ring.high_water) raw_ring.high_water = used;
+}
+
+void ecu_data_logger_can_rx(uint32_t id,
+                            bool is_standard,
+                            bool is_remote,
+                            uint8_t dlc,
+                            const uint8_t data[8],
+                            bool known_ams,
+                            bool known_cm200,
+                            bool parsed,
+                            uint32_t now_ms)
+{
+    if(is_standard && !is_remote && (dlc == 8u) && (data != NULL))
+    {
+        ecu_event_log_can_isr(id, data, now_ms);
+    }
+    if(data == NULL) return;
+    const uint8_t flags = (is_standard ? (1u << 0u) : 0u) |
+                          (is_remote ? (1u << 1u) : 0u) |
+                          (known_ams ? (1u << 2u) : 0u) |
+                          (known_cm200 ? (1u << 3u) : 0u) |
+                          (parsed ? (1u << 4u) : 0u);
+    ring_put(id, dlc, flags, data, now_ms);
+}
+
+void ecu_data_logger_own(uint32_t id, const uint8_t data[8], uint32_t ms)
+{
+    taskENTER_CRITICAL();
+    ring_put(id, 8u, 1u << 0u, data, ms);
+    taskEXIT_CRITICAL();
 }
 
 rtos_queue_t ecu_data_logger_raw_queue(void)

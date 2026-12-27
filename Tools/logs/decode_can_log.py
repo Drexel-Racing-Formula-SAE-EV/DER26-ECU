@@ -102,6 +102,8 @@ ID_NAMES = {
     0x6F2: "ECU_TASK",
     0x6F3: "ECU_CAN_ERRORS",
     0x6F4: "ECU_RTOS",
+    0x706: "ECU_ACCELERATION",
+    0x707: "ECU_ROTATION",
     # Only logged, the ECU does not use them.
     0x0A8: "CM200_FLUX_ID_IQ",
     0x0AD: "CM200_MODULATION",
@@ -170,11 +172,11 @@ CRASH_PARTS = ("reason_boot", "stuck_pc", "reset_lr", "number_cfsr", "board_firm
 AMS_RUN_TASKS = ("error", "current", "cell chips", "CAN", "estimator", "fan", "IMD", "AIR",
                  "command line", "idle", "interrupts")
 ECU_RUN_TASKS = ("APPS", "BSE", "BPPC", "RTD", "CAN", "error", "cooling", "accelerometer", "dashboard",
-                 "logger", "command line", "idle")
+                 "logger", "command line", "idle", "CAN receive")
 # Mutexes and queues, 0x6CA and 0x6F4. The order of the boards' rtos pages.
 ECU_LOCKS = ("adc3", "sd_card")
 AMS_LOCKS = ("adbms_spi", "current_window")
-ECU_QUEUES = ("torque_command", "raw_can_log", "event_rows", "ams_text")
+ECU_QUEUES = ("torque_command", "raw_can_log", "event_rows", "ams_text", "can_receive")
 AMS_QUEUES = ("can_receive", "can_send_log", "cli_lines", "cli_output")
 FPU_ERRORS = ("not a number", "division by zero", "too large")
 NOISE_VERDICTS = ("unknown", "real", "pickup")
@@ -375,11 +377,16 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
                 "measurement_r_1e9": valid_u16(be_u16(data, 4)),
                 "dt_clamp_count_low16": be_u16(data, 6),
             })
-        else:
+        elif page == 2:
             base.update({
                 "innovation_reject_count_low16": be_u16(data, 2),
                 "fault_flags_low16": be_u16(data, 4),
-                "step_count_low16": be_u16(data, 6),
+                "innovation_sigma_mV": be_u16(data, 6),
+            })
+        else:
+            base.update({
+                "p_soc_vp1_1e7": be_i16(data, 2), "p_soc_vp2_1e7": be_i16(data, 4),
+                "p_vp1_vp2_1e7": be_i16(data, 6),
             })
         return base
     if can_id == 0x6B8:
@@ -429,7 +436,7 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
         else:
             base.update({
                 "fresh_temp_count": data[2], "model_domain_flags": data[3],
-                "step_count_low16": be_u16(data, 4),
+                "covariance_repair_count_low16": be_u16(data, 4),
                 "soh_accepted_sat8": data[6], "soh_rejected_sat8": data[7],
             })
         return base
@@ -505,6 +512,13 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
                 "power_valid": int(bool(flags & 0x01)),
                 "power_authority_valid": int(bool(flags & 0x02)),
                 "estimator_step": be_u32(data, 4),
+            }
+        if page >= 0x80:        # first charge estimate of a segment
+            return {
+                "page": page, "tuning_sequence": data[1], "segment": page - 0x80,
+                "start_state": data[2], "start_reason": data[3],
+                "start_samples": data[4], "start_rejects": data[5],
+                "start_charge_0p01pct": valid_u16(be_u16(data, 6)),
             }
         return {
             "page": page, "tuning_sequence": data[1],
@@ -608,6 +622,14 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
             "sequence": data[0], "stuff": data[1], "form": data[2], "ack": data[3], "bit": data[4],
             "crc": data[5], "transmit_errors": data[6], "receive_errors": data[7],
         }
+    if can_id in (0x706, 0x707):
+        # The names of can/messages.toml. -32768: not known.
+        x, y, z = (None if v == -0x8000 else v for v in (be_i16(data, i) for i in (0, 2, 4)))
+        scale, unit = (1000, "g") if can_id == 0x706 else (10, "degs")
+        fields = {f"{n}_{unit}": None if v is None else v / scale for n, v in (("x", x), ("y", y), ("z", z))}
+        last = be_i16(data, 6)
+        return fields | ({"temperature_C": None if last == -0x8000 else last / 10} if can_id == 0x706
+                         else {"bus_freed": be_u16(data, 6)})
     if can_id == 0x0A8:
         return {
             "flux_command_wb": le_i16(data, 0) / 1000, "flux_wb": le_i16(data, 2) / 1000,
@@ -673,7 +695,7 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
     return {}
 
 
-# chip_reset_t of drivers/chip_supply.h.
+# chip_reset_t of shared/diag/chip_supply.h.
 CHIP_RESETS = ("unknown", "power-up", "brown-out", "watchdog", "software", "reset pin")
 
 # RCC_CSR reset flags, as stored in the reset_cause column.
@@ -908,7 +930,7 @@ def main() -> int:
                 "pack_current_0p1A", "surface_temp_0p1C", "core_temp_0p1C",
                 "measurement_sequence_low16", "current_sequence_low16",
                 "measurement_age_10ms", "current_age_10ms", "fresh_temp_count",
-                "model_domain_flags", "step_count_low16", "soh_accepted_sat8",
+                "model_domain_flags", "covariance_repair_count_low16", "soh_accepted_sat8",
                 "soh_rejected_sat8", "instance_count", "power_valid",
                 "power_authority_valid", "estimator_step", "source_tick_ms",
             ]
@@ -916,7 +938,8 @@ def main() -> int:
                 "p_soc_1e9", "p_vp1_1e9", "p_vp2_1e9", "p_r0_1e12",
                 "measurement_r_1e9", "dt_clamp_count_low16",
                 "innovation_reject_count_low16", "fault_flags_low16",
-                "step_count_low16",
+                "innovation_sigma_mV", "p_soc_vp1_1e7", "p_soc_vp2_1e7",
+                "p_vp1_vp2_1e7",
             ]
             soh_fields = common_tuning + [
                 "r0_uohm", "resistance_growth_1e4", "confidence_pct",

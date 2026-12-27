@@ -18,7 +18,7 @@ void next_pass(uint32_t ms);
 #include "../../app/logging/ecu_data_logger.c"
 #undef osDelay
 #include "app/logging/ecu_rtos_log.h"
-#include "drivers/fpu_flags.h"
+#include "shared/diag/fpu_flags.h"
 #include "drivers/task_time.h"
 
 app_data_t app;
@@ -124,7 +124,7 @@ void osDelay(uint32_t ms)
     const uint8_t data[8] = {1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u};
     sd_sim_ms += ms;
     if(!running) return;
-    ecu_data_logger_can_rx_isr(0x100u, true, false, 8u, data, true, false, true);
+    ecu_data_logger_can_rx(0x100u, true, false, 8u, data, true, false, true, HAL_GetTick());
     if(commands)
     {
         /* What the command line asks for, one after the other. */
@@ -141,20 +141,20 @@ void osDelay(uint32_t ms)
         const uint8_t quiet[8] = {0xC9u};
         const uint8_t noise[8] = {0x12u, 5u, 255u, 0u, 2u, 4u, 7u, (4u << 5u) | 13u};
         const bool blocked = (sd_sim_ms >= 4000u) && (sd_sim_ms < 6500u);
-        ecu_data_logger_can_rx_isr(0x6C3u, true, false, 8u, blocked ? why : quiet, true, false, true);
+        ecu_data_logger_can_rx(0x6C3u, true, false, 8u, blocked ? why : quiet, true, false, true, HAL_GetTick());
         if((sd_sim_ms / 1000u) != ((sd_sim_ms - ms) / 1000u))
         {
-            ecu_data_logger_can_rx_isr(0x6C4u, true, false, 8u, noise, true, false, true);
+            ecu_data_logger_can_rx(0x6C4u, true, false, 8u, noise, true, false, true, HAL_GetTick());
             if(sd_sim_ms < 9000u) can_errors_note(&app.can_errors, 1u);
             const uint8_t chip3[8] = {0x02u, 1u, 0x13u, 0x88u, 0xFFu, 0xCEu, 0x0Cu, 0x80u};
             const uint8_t cpu[8] = {0x04u, 0x21u, 0x0Cu, 0xDAu, 0x01u, 0x9Cu, 0u, (sd_sim_ms >= 6000u) ? 3u : 0u};
-            ecu_data_logger_can_rx_isr(0x6C6u, true, false, 8u, chip3, true, false, true);
-            ecu_data_logger_can_rx_isr(0x6C6u, true, false, 8u, cpu, true, false, true);
+            ecu_data_logger_can_rx(0x6C6u, true, false, 8u, chip3, true, false, true, HAL_GetTick());
+            ecu_data_logger_can_rx(0x6C6u, true, false, 8u, cpu, true, false, true, HAL_GetTick());
             uint8_t part[8];
             crash_frame_encode(&ams_crash, (uint8_t)((sd_sim_ms / 1000u) % CRASH_FRAME_PARTS), 0u, part);
-            ecu_data_logger_can_rx_isr(0x6C5u, true, false, 8u, part, true, false, true);
+            ecu_data_logger_can_rx(0x6C5u, true, false, 8u, part, true, false, true, HAL_GetTick());
             crash_calls_encode(&ams_calls, (uint8_t)((sd_sim_ms / 1000u) % CRASH_CALLS_PARTS), 0u, part);
-            ecu_data_logger_can_rx_isr(0x6C5u, true, false, 8u, part, true, false, true);
+            ecu_data_logger_can_rx(0x6C5u, true, false, 8u, part, true, false, true, HAL_GetTick());
         }
         app.imd_fail = (sd_sim_ms >= 5000u) && (sd_sim_ms < 5400u);
         app.canbus_fault = (sd_sim_ms >= 7000u) && (sd_sim_ms < 9500u);
@@ -274,8 +274,23 @@ static unsigned read_back(unsigned *gaps)
     return rows;
 }
 
+/* A frame of the ECU's own keeps the time that it belongs to, and goes nowhere without a session. */
+static void test_own_frame(void)
+{
+    const uint8_t data[8] = {1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u};
+    ecu_data_logger_init();
+    ecu_data_logger_own(0x706u, data, 1234u);
+    CHECK(raw_ring.head == 0u, "logged without a session");
+    g_logger.capture_active = true;
+    ecu_data_logger_own(0x706u, data, 1234u);
+    const logger_raw_record_t *const r = &raw_ring.records[0];
+    CHECK((raw_ring.head == 1u) && (r->timestamp_ms == 1234u) && (r->id == 0x706u) && (r->dlc == 8u) &&
+          (r->flags == 1u) && (memcmp(r->data, data, 8u) == 0), "at %lu ms", (unsigned long)r->timestamp_ms);
+}
+
 int main(void)
 {
+    test_own_frame();
     static uint8_t work[4096];
     unsigned gaps;
     app.reset_cause = 0x04000000u;

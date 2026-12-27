@@ -6,7 +6,7 @@
 
 One row per task and per interrupt, events marked across all rows. Writes one .json per
 timeline next to the input; open it in Perfetto or in chrome://tracing. AMS and ECU
-drivers/timeline.h has the format.
+shared/diag/timeline.h has the format.
 """
 from __future__ import annotations
 

@@ -41,6 +41,11 @@ jobs:
       - name: Check repository hygiene
         run: bash ci/scripts/check_repo_hygiene.sh
 
+      - name: Check that the shared files match DER26-AMS
+        run: |
+          git clone -q --depth=1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/DER26-AMS.git" "$RUNNER_TEMP/ams"
+          bash ci/sync_shared.sh "$RUNNER_TEMP/ams" --check
+
   host-validation:
     name: Host firmware validation
     runs-on: ubuntu-latest
@@ -189,13 +194,12 @@ jobs:
             --elf build/DER26-ECU.elf \
             --max-text 220000 \
             --max-data 16384 \
-            --max-bss 116224
+            --max-bss 122880
 
-      - name: Check that time-critical code is in fast memory
+      - name: Pack the release presets and check that time-critical code is in fast memory
         run: |
-          bash ci/stm32/build_release.sh wheels-up-60s
-          bash ci/stm32/build_release.sh drive-60s
-          python3 ci/scripts/check_fast_code.py release/*/DER26-ECU.elf
+          bash ci/stm32/package_release.sh ci
+          python3 ci/scripts/check_fast_code.py release/ci/files/*/DER26-ECU.elf
 
       - name: Add size report to workflow summary
         if: always()

@@ -17,8 +17,8 @@
 #include "app/logging/ecu_reg_table.h"
 #include "app/logging/log_feed.h"
 #include "app/logging/logger_guard.h"
-#include "drivers/chip_supply.h"
-#include "drivers/late_timer.h"
+#include "shared/diag/chip_supply.h"
+#include "shared/diag/late_timer.h"
 #include "drivers/storage/sdcard_service.h"
 #include "fatfs.h"
 #include "storage/sd_card_sim.h"
@@ -67,7 +67,7 @@ static void can_fn(void *arg)
         const uint8_t data[8] = {1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u};
         on_time(1u, 5u, &last);
         taskENTER_CRITICAL();
-        ecu_data_logger_can_rx_isr(0x100u, true, false, 8u, data, true, false, true);
+        ecu_data_logger_can_rx(0x100u, true, false, 8u, data, true, false, true, HAL_GetTick());
         taskEXIT_CRITICAL();
     }
 }

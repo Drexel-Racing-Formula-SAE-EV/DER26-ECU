@@ -177,7 +177,7 @@ standard names. */
 
 /* USER CODE BEGIN Defines */
 /* Section where parameter definitions can be added (for instance, to override default ones in FreeRTOS.h) */
-#define configRECORD_STACK_HIGH_ADDRESS          1  /* drivers/call_stack.c */
+#define configRECORD_STACK_HIGH_ADDRESS          1  /* shared/diag/call_stack.c */
 #define INCLUDE_xTaskGetIdleTaskHandle           1
 #if defined(ECU_CRASH_DUMP) && ECU_CRASH_DUMP
 #define configINCLUDE_FREERTOS_TASK_C_ADDITIONS_H 1 /* the scheduler's lists for a crash dump */
@@ -214,7 +214,7 @@ extern void task_time_switch_out(const void *task, volatile uint32_t *top);
 #define MPU_WRAPPERS_INCLUDED_FROM_API_FILE
 #endif
 #endif
-/* drivers/timeline.h; the numbers are timeline_what_t. */
+/* shared/diag/timeline.h; the numbers are timeline_what_t. */
 extern uint32_t timeline_task(const char *name);
 extern void timeline_add(uint32_t what, uint32_t who, uint32_t more);
 extern void timeline_irq_enter(void);

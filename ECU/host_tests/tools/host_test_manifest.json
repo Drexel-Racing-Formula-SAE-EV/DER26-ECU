@@ -96,6 +96,10 @@
     "target": "task-contract-gate/core-host-syntax/headless-build",
     "rationale": "RTOS/CAN ISR coordination and final torque commit."
   },
+  "app/tasks/can_rx_task.c": {
+    "status": "host-executed",
+    "target": "can-fuzz-test"
+  },
   "app/tasks/cli_task.c": {
     "status": "target-and-static",
     "target": "task-contract-gate/core-host-syntax/headless-build",
@@ -121,7 +125,7 @@
     "target": "task-contract-gate/core-host-syntax/headless-build",
     "rationale": "RTOS ready-to-drive output sequencing."
   },
-  "app/update/crash_flash.c": {
+  "shared/diag/crash_flash.c": {
     "status": "target-build",
     "target": "STM32 build",
     "rationale": "Flash registers; identical to the AMS file."
@@ -203,16 +207,20 @@
     "status": "host-executed",
     "target": "power-consumer/power-integration"
   },
+  "drivers/can_rx_queue.c": {
+    "status": "host-executed",
+    "target": "can-fuzz-test"
+  },
   "drivers/canbus.c": {
     "status": "host-executed",
     "target": "drivers/board-integration/cross-stress"
   },
-  "drivers/call_stack.c": {
+  "shared/diag/call_stack.c": {
     "status": "target-build",
     "target": "STM32 build",
     "rationale": "Reads the stacks of the tasks; checked on the image in the ARM emulator."
   },
-  "drivers/chip_supply.c": {
+  "shared/diag/chip_supply.c": {
     "status": "host-executed",
     "target": "logger-storage-test"
   },
@@ -220,12 +228,12 @@
     "status": "host-executed",
     "target": "unit/system-sil/cross-stress"
   },
-  "drivers/fpu_flags.c": {
+  "shared/diag/fpu_flags.c": {
     "status": "target-build",
     "target": "STM32 build",
     "rationale": "Reads a register at a task change; checked on the image in the ARM emulator."
   },
-  "drivers/late_timer.c": {
+  "shared/diag/late_timer.c": {
     "status": "target-build",
     "target": "STM32 build",
     "rationale": "Table of register addresses."
@@ -275,11 +283,11 @@
     "target": "STM32 build",
     "rationale": "Runs at a task change; checked on the image in the ARM emulator."
   },
-  "logic/faults/crash_log.c": {
+  "shared/log/crash_log.c": {
     "status": "host-executed",
     "target": "ecu-crash-test"
   },
-  "logic/faults/run_stats.c": {
+  "shared/log/run_stats.c": {
     "status": "host-executed",
     "target": "logger-storage-test"
   },
@@ -287,7 +295,7 @@
     "status": "host-executed",
     "target": "unit/system-sil/cross-stress"
   },
-  "logic/faults/reg_check.c": {
+  "shared/log/reg_check.c": {
     "status": "host-executed",
     "target": "reg-check-test"
   },
@@ -342,19 +350,19 @@
     "status": "host-executed",
     "target": "values-test"
   },
-  "drivers/timeline.c": {
+  "shared/diag/timeline.c": {
     "status": "host-executed",
     "target": "rtos-log-test"
   },
-  "drivers/task_wait.c": {
+  "shared/diag/task_wait.c": {
     "status": "host-executed",
     "target": "rtos-log-test"
   },
-  "drivers/lock_wait.c": {
+  "shared/diag/lock_wait.c": {
     "status": "host-executed",
     "target": "rtos-log-test"
   },
-  "drivers/interrupts_off.c": {
+  "shared/diag/interrupts_off.c": {
     "status": "target-and-static",
     "target": "headless-build",
     "rationale": "Bench only: wraps the critical sections of the kernel."

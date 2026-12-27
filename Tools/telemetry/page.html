@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DER26 live</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f9f9f9, #0b0b0b); --card: light-dark(#fff, #191919);
+  --ink: light-dark(#191919, #efefef); --soft: light-dark(#666, #9c9c9c);
+  --grid: light-dark(#e7e7e7, #303030); --axis: light-dark(#c2c2c2, #474747);
+  --c1: light-dark(#257de0, #338ced); --c2: light-dark(#f47230, #e76624);
+  --c3: light-dark(#00b894, #00a888); --c4: light-dark(#f2a600, #d28e05);
+  --good: #0aac23; --warn: #fbb315; --bad: #dc3c3d;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.4 system-ui, sans-serif; }
+header { position: sticky; top: 0; z-index: 2; background: var(--card); border-bottom: 1px solid var(--grid); padding: 8px 16px; }
+main { padding: 12px 16px 32px; max-width: 1500px; margin: auto; }
+.row { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+#link { font-weight: 600; }
+#link::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 5px; margin-right: 6px; background: var(--dot, var(--warn)); }
+.soft, th { color: var(--soft); font-weight: 400; }
+nav { margin-top: 6px; }
+button { font: inherit; color: var(--ink); background: none; border: 1px solid var(--axis); border-radius: 6px; padding: 5px 11px; cursor: pointer; }
+button[aria-pressed=true] { background: var(--ink); color: var(--card); border-color: var(--ink); }
+#problems { margin: 0 0 12px; padding: 0; list-style: none; }
+#problems li { background: var(--card); border-left: 4px solid var(--bad); border-radius: 4px; padding: 7px 12px; margin-bottom: 4px; }
+#tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.tile, .chart, .box { background: var(--card); border: 1px solid var(--grid); border-radius: 8px; padding: 9px 12px; }
+.tile b { display: block; font-size: 25px; font-weight: 600; line-height: 1.25; white-space: nowrap; }
+.tile b small { font-size: 14px; font-weight: 400; color: var(--soft); }
+.old b { opacity: .35; }
+#charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 12px; margin-top: 10px; }
+.chart { position: relative; }
+.chart h2, .box h2 { font-size: 14px; margin: 0 0 2px; font-weight: 600; }
+.legend { display: flex; flex-wrap: wrap; gap: 2px 14px; min-height: 20px; }
+.legend i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+canvas { width: 100%; height: 170px; margin-top: 4px; display: block; touch-action: pan-y; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th { text-align: left; }
+td, th { padding: 3px 12px 3px 0; border-bottom: 1px solid var(--grid); }
+.box { overflow-x: auto; margin-bottom: 12px; }
+.mono { font-family: ui-monospace, monospace; white-space: nowrap; }
+.cells td, .cells th:not(:first-child) { padding: 3px 6px; text-align: right; white-space: nowrap; }
+td.low, td.high { font-weight: 700; outline: 2px solid var(--c1); outline-offset: -2px; border-radius: 4px; }
+td.high { outline-color: var(--c2); }
+input { font: inherit; padding: 6px 10px; border: 1px solid var(--axis); border-radius: 6px; background: var(--card); color: var(--ink); width: min(100%, 320px); margin-bottom: 8px; }
+a { color: var(--c1); }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="row"><span id="link">Connecting</span><span id="detail" class="soft"></span></div>
+  <nav class="row" id="tabs"></nav>
+</header>
+<main>
+  <ul id="problems"></ul>
+  <section id="overview">
+    <div id="tiles"></div>
+    <div class="row" id="span"></div>
+    <div id="charts"></div>
+  </section>
+  <section id="cells" hidden></section>
+  <section id="values" hidden><input id="search" type="search" placeholder="Search, for example torque" aria-label="Search values"><div class="box"><table><thead><tr><th>Value</th><th>Now</th><th>Age</th></tr></thead><tbody id="value_rows"></tbody></table></div></section>
+  <section id="messages" hidden><div class="box"><table><thead><tr><th>ID</th><th>Name</th><th>Per second</th><th>Age</th><th>Data</th></tr></thead><tbody id="id_rows"></tbody></table></div></section>
+  <section id="logs" hidden><div class="box"><p class="soft">Saved on the Pi. Turn one into CSV with Tools/logs/decode_can_log.py. Downloading while driving uses the same radio link as the live view.</p><table><thead><tr><th>File</th><th>Size</th><th>Last write, by the Pi's clock</th></tr></thead><tbody id="log_rows"></tbody></table></div></section>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const make = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const OLD = 2;                                      // seconds without its message: greyed out
+const TILES = [
+  ["Motor", "cm200/motor_rpm", "rpm", 0], ["Torque asked", "ecu/torque_request_Nm", "Nm", 1],
+  ["Torque made", "cm200/torque/feedback_Nm", "Nm", 1], ["Pack voltage", "ams/electrical/pack_voltage_V", "V", 1],
+  ["Pack current", "ams/current/pack_current_a", "A", 1], ["Current limit", "ams/discharge_limit/current_A", "A", 0],
+  ["Lowest cell", "ams/electrical/min_cell_mV", "V", 3, .001], ["Highest cell", "ams/electrical/max_cell_mV", "V", 3, .001],
+  ["Hottest cell", "ams/thermal/max_temp_C", "°C", 1], ["Motor temp", "cm200/temp/motor_C", "°C", 1],
+  ["Inverter temp", "cm200/temp/inverter_hotspot_C", "°C", 1], ["Coolant", "cm200/temp/coolant_C", "°C", 1],
+];
+const CHARTS = [
+  ["Torque, Nm", 1, [["asked", "ecu/torque_request_Nm"], ["made", "cm200/torque/feedback_Nm"]]],
+  ["Motor speed, rpm", 0, [["speed", "cm200/motor_rpm"]]],
+  ["Pack current, A", 1, [["current", "ams/current/pack_current_a"], ["AMS limit", "ams/discharge_limit/current_A"]]],
+  ["Cell voltage, V", 3, [["lowest", "ams/electrical/min_cell_mV"], ["highest", "ams/electrical/max_cell_mV"]], .001],
+  ["Temperature, °C", 1, [["hottest cell", "ams/thermal/max_temp_C"], ["motor", "cm200/temp/motor_C"], ["inverter", "cm200/temp/inverter_hotspot_C"], ["coolant", "cm200/temp/coolant_C"]]],
+];
+let boot, charted = [], tickS = .2, keep = 1500, names = [], at = {}, vals = [], rows = [], ids = [], idAt = {}, rates = {}, status = {}, lastNews = 0, idsNews = 0, tab = "overview", spanS = 60, hover = null;
+
+// ---- news from the Pi ----
+const events = new EventSource("stream");
+events.onmessage = event => {
+  const m = JSON.parse(event.data);
+  if (m.boot) {
+    if (m.boot !== boot || !m.resumed) rows = [];
+    boot = m.boot; charted = m.charted; tickS = m.tick_s; names = []; at = {}; vals = [];
+  }
+  for (const n of m.names) { at[n[0]] = names.length; names.push(n); }
+  for (const i in m.v) vals[i] = m.v[i];
+  rows.push(...m.h);
+  if (rows.length > keep) rows.splice(0, rows.length - keep);
+  lastNews = performance.now();
+  if (m.ids) {
+    const gone = (lastNews - idsNews) / 1000;
+    for (const [id, std, n] of m.ids) { const k = id + "/" + std, was = rates[k]; rates[k] = { n, r: was && gone < 60 ? Math.max(0, (n - was.n) / gone) : null }; }
+    ids = m.ids; idsNews = lastNews; status = m.status; idAt = {};
+    for (const e of ids) idAt[e[0] + "/" + e[1]] = e;
+  }
+};
+const linkAge = () => lastNews ? (performance.now() - lastNews) / 1000 : Infinity;
+function age(i) { const e = idAt[names[i][1] + "/" + names[i][2]]; return e ? e[3] + (performance.now() - idsNews) / 1000 : 0; }
+const val = name => at[name] == null ? null : vals[at[name]];
+const fresh = name => at[name] != null && linkAge() < OLD && age(at[name]) < OLD + 1;
+
+// ---- charts ----
+const paint = {};
+function colors() {
+  const probe = document.body.appendChild(make("i"));
+  for (const n of ["ink", "soft", "grid", "axis", "card", "c1", "c2", "c3", "c4"]) { probe.style.color = `var(--${n})`; paint[n] = getComputedStyle(probe).color; }
+  probe.remove();
+}
+colors(); matchMedia("(prefers-color-scheme: dark)").addEventListener("change", colors);
+const charts = CHARTS.map(([title, digits, series, scale = 1]) => {
+  const box = make("div", null, "chart"), legend = make("div", null, "legend"), canvas = make("canvas");
+  canvas.setAttribute("role", "img"); canvas.setAttribute("aria-label", title + ". The numbers are in All values.");
+  const texts = series.map(([label], k) => { const s = make("span"), i = make("i"), t = make("span"); i.style.background = `var(--c${k + 1})`; s.append(i, t); if (series.length === 1) i.hidden = true; legend.append(s); return t; });
+  box.append(make("h2", title), legend, canvas); $("charts").append(box);
+  const point = e => { const r = canvas.getBoundingClientRect(); hover = Math.min(1, Math.max(0, (e.clientX - r.left - 44) / (r.width - 52))); draw(); };
+  canvas.addEventListener("pointermove", point); canvas.addEventListener("pointerdown", point);
+  canvas.addEventListener("pointerleave", () => { hover = null; draw(); });
+  return { canvas, digits, series, scale, texts };
+});
+function nice(lo, hi) {
+  if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
+  const raw = (hi - lo) / 3, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].find(k => k * p >= raw) * p;
+  return [Math.floor(lo / step) * step, Math.ceil(hi / step) * step, step];
+}
+function draw() {
+  if (tab !== "overview") return;
+  const count = Math.round(spanS / tickS), shown = rows.slice(-count), lead = count - shown.length;
+  const picked = hover == null ? shown.length - 1 : Math.round(hover * (count - 1)) - lead;
+  for (const { canvas, digits, series, scale, texts } of charts) {
+    const cols = series.map(s => charted.indexOf(s[1]));
+    const w = canvas.clientWidth, h = canvas.clientHeight, r = devicePixelRatio || 1, g = canvas.getContext("2d");
+    if (canvas.width !== Math.round(w * r)) { canvas.width = Math.round(w * r); canvas.height = Math.round(h * r); }
+    g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);
+    let lo = Infinity, hi = -Infinity;
+    for (const row of shown) for (const c of cols) if (row[c] != null) { lo = Math.min(lo, row[c] * scale); hi = Math.max(hi, row[c] * scale); }
+    const empty = lo > hi; if (empty) { lo = 0; hi = 1; }
+    if (scale === 1) lo = Math.min(lo, 0);
+    const [y0, y1, step] = nice(lo, hi), X = i => 44 + (w - 52) * (i + lead) / (count - 1), Y = v => 6 + (h - 26) * (1 - (v - y0) / (y1 - y0));
+    g.font = "11px system-ui, sans-serif"; g.lineWidth = 1; g.fillStyle = paint.soft; g.textAlign = "right"; g.textBaseline = "middle";
+    for (let v = y0; v <= y1 + step / 2; v += step) { g.strokeStyle = Math.abs(v) < step / 1e6 ? paint.axis : paint.grid; g.beginPath(); g.moveTo(44, Y(v)); g.lineTo(w - 8, Y(v)); g.stroke(); g.fillText(+v.toFixed(6), 38, Y(v)); }
+    g.textBaseline = "alphabetic"; g.textAlign = "left"; g.fillText(spanS < 60 ? `${spanS} s ago` : `${spanS / 60} min ago`, 44, h - 4); g.textAlign = "right"; g.fillText("now", w - 8, h - 4);
+    if (empty) { g.textAlign = "center"; g.fillText("No data in this time", 44 + (w - 52) / 2, h / 2); }
+    g.lineWidth = 2; g.lineJoin = "round";
+    cols.forEach((c, k) => {
+      g.strokeStyle = paint["c" + (k + 1)]; g.beginPath(); let on = false;
+      shown.forEach((row, i) => { if (row[c] == null) { on = false; return; } g[on ? "lineTo" : "moveTo"](X(i), Y(row[c] * scale)); on = true; });
+      g.stroke();
+    });
+    if (hover != null && picked >= 0 && picked < shown.length) { g.strokeStyle = paint.soft; g.lineWidth = 1; g.beginPath(); g.moveTo(X(picked), 6); g.lineTo(X(picked), h - 20); g.stroke(); }
+    cols.forEach((c, k) => { const v = shown[picked] ? shown[picked][c] : null; texts[k].textContent = `${series[k][0]} ${v == null ? "–" : (v * scale).toFixed(digits)}`; });
+  }
+}
+
+// ---- the rest of the page ----
+const tiles = TILES.map(([label, name, unit, digits, scale = 1]) => { const e = make("div", null, "tile"), b = make("b"); e.append(make("span", label, "soft"), b); $("tiles").append(e); return { e, b, name, unit, digits, scale }; });
+function buttons(box, options, pick, now) {
+  const all = options.map(([key, label]) => { const b = make("button", label); b.type = "button"; b.setAttribute("aria-pressed", key === now); b.onclick = () => { all.forEach(x => x.setAttribute("aria-pressed", x === b)); pick(key); refresh(); }; box.append(b); return b; });
+}
+const TABS = [["overview", "Overview"], ["cells", "Cells"], ["values", "All values"], ["messages", "Messages"], ["logs", "Logs"]];
+buttons($("tabs"), TABS, key => { tab = key; for (const [k] of TABS) $(k).hidden = k !== key; if (key === "logs") loadLogs(); }, tab);
+buttons($("span"), [[30, "30 s"], [60, "1 min"], [300, "5 min"]], s => { spanS = s; }, spanS);
+$("search").oninput = () => refresh();
+
+async function loadLogs() {
+  try {
+    const list = await (await fetch("logs")).json();
+    $("log_rows").replaceChildren(...list.map(([name, size, time]) => { const tr = make("tr"), a = make("a", name), td = make("td"); a.href = "logs/" + name; td.append(a); tr.append(td, make("td", (size / 1e6).toFixed(1) + " MB"), make("td", new Date(time * 1000).toLocaleString())); return tr; }));
+  } catch { $("log_rows").replaceChildren(make("tr", "No connection to the Pi")); }
+}
+const words = s => s.replace(/_/g, " ");
+const active = folder => names.filter(([n], i) => n.startsWith(folder) && vals[i] && fresh(n)).map(([n]) => words(n.slice(folder.length)));
+function problems() {
+  const out = [];
+  if (status.log_error) out.push("The Pi is " + status.log_error);
+  if (val("ams/status/bms_ok") === 0 && fresh("ams/status/bms_ok")) out.push("BMS_OK is off" + (active("ams/blocks_bms_ok/").length ? ": " + active("ams/blocks_bms_ok/").join(", ") : ""));
+  const ams = active("ams/faults/"); if (ams.length) out.push("AMS: " + ams.join(", "));
+  for (const kind of ["run", "post"]) { const n = `cm200/faults/${kind}_faults`; if (val(n) && fresh(n)) out.push(`Inverter ${kind} fault 0x${val(n).toString(16).toUpperCase().padStart(8, "0")}`); }
+  if (val("ams/discharge_limit/valid") === 0 && fresh("ams/discharge_limit/valid")) out.push("The AMS gives no valid current limit");
+  $("problems").replaceChildren(...out.map(t => make("li", "⚠ " + t)));
+}
+function grid(title, kind, unit, digits, scale) {
+  const found = {}; let lo = Infinity, hi = -Infinity, cols = 0;
+  names.forEach(([n], i) => { const m = n.match(new RegExp(`^ams/${kind}s/s(\\d+)_${kind}(\\d+)_`)); if (!m) return; (found[m[1]] ||= {})[+m[2]] = vals[i]; lo = Math.min(lo, vals[i]); hi = Math.max(hi, vals[i]); cols = Math.max(cols, +m[2]); });
+  const box = make("div", null, "box cells"), table = make("table"), head = make("tr");
+  box.append(make("h2", title));
+  if (!cols) { box.append(make("p", "Nothing received yet.", "soft")); return box; }
+  box.append(make("p", `Lowest ${(lo * scale).toFixed(digits)} ${unit} in blue, highest ${(hi * scale).toFixed(digits)} ${unit} in orange.`, "soft"));
+  head.append(make("th", "Segment")); for (let c = 1; c <= cols; c++) head.append(make("th", c)); table.append(head);
+  for (const s of Object.keys(found).sort((a, b) => a - b)) { const tr = make("tr"); tr.append(make("th", s)); for (let c = 1; c <= cols; c++) { const v = found[s][c]; tr.append(make("td", v == null ? "–" : (v * scale).toFixed(digits), v == null || lo === hi ? "" : v === lo ? "low" : v === hi ? "high" : "")); } table.append(tr); }
+  box.append(table); return box;
+}
+const ago = s => s < 1.5 ? "now" : s < 100 ? s.toFixed(0) + " s" : (s / 60).toFixed(0) + " min";
+function refresh() {
+  const gone = linkAge();
+  let text, dot;
+  if (gone > OLD) { text = lastNews ? `No connection to the Pi for ${gone.toFixed(0)} s, numbers are old` : "Connecting to the Pi"; dot = "bad"; }
+  else if (status.problem) { text = status.problem[0].toUpperCase() + status.problem.slice(1); dot = "warn"; }
+  else if (!status.rate) { text = "Connected, but the CAN bus is silent"; dot = "warn"; }
+  else { text = status.source === "replay" ? "Replay of a log, not live" : "Live"; dot = status.source === "replay" ? "warn" : "good"; }
+  $("link").textContent = text; $("link").style.setProperty("--dot", `var(--${dot})`);
+  $("detail").textContent = [status.rate != null && `${status.rate} messages/s`, status.link, status.log && `log ${status.log}`, status.lost && `${status.lost} lost`, status.bus_errors && `${status.bus_errors} bus errors`, status.bad && `${status.bad} not decoded`].filter(Boolean).join(" · ");
+  problems();
+  if (tab === "overview") {
+    for (const { e, b, name, unit, digits, scale } of tiles) { const v = val(name); b.replaceChildren(v == null ? "–" : (v * scale).toFixed(digits), make("small", " " + unit)); e.classList.toggle("old", !fresh(name)); }
+    draw();
+  } else if (tab === "cells") $("cells").replaceChildren(grid("Cell voltage, V", "cell", "V", 3, .001), grid("Cell temperature, °C", "temp", "°C", 1, 1));
+  else if (tab === "values") {
+    const want = $("search").value.trim().toLowerCase().split(/\s+/);
+    const list = names.map(([n], i) => [n, i]).filter(([n]) => want.every(w => n.toLowerCase().includes(w))).sort((a, b) => a[0] < b[0] ? -1 : 1);
+    $("value_rows").replaceChildren(...list.map(([n, i]) => { const tr = make("tr"); tr.append(make("td", n), make("td", vals[i]), make("td", ago(age(i) + 0), "soft")); return tr; }));
+  } else if (tab === "messages") $("id_rows").replaceChildren(...ids.map(([id, std, n, old, data, name]) => { const tr = make("tr"), k = rates[id + "/" + std]; tr.append(make("td", "0x" + id.toString(16).toUpperCase().padStart(std ? 3 : 8, "0"), "mono"), make("td", name), make("td", k && k.r != null ? k.r.toFixed(k.r < 10 ? 1 : 0) : "–"), make("td", ago(old + (performance.now() - idsNews) / 1000), "soft"), make("td", data.replace(/../g, "$& "), "mono")); return tr; }));
+}
+setInterval(refresh, 250); addEventListener("resize", draw); refresh();
+</script>
+</body>
+</html>

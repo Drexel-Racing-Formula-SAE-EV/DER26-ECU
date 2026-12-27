@@ -18,11 +18,11 @@ ECU/            the firmware
   logic/          the decisions: pedals, torque, faults, cooling
   drivers/        one file or folder per part: CM200, CAN, AMS link, sensors, outputs, storage
   config/         build settings and limits
-  shared/         same files as in DER26-AMS: bootloader and small MCU helpers
+  shared/         same files as in DER26-AMS: bootloader MCU helpers, crash and timing records
   board/          STM32CubeIDE project, pins and startup, plus ST, FreeRTOS and FatFs code
   host_tests/     tests that run on a PC, including the fault simulator
 sim/            models/current_model, a second opinion on the pack-current math
-Tools/          things you run by hand: flash/ and logs/
+Tools/          things you run by hand: flash/, logs/, and telemetry/ for the Raspberry Pi on the car
 ci/             build scripts, release presets and repo checks
 docs/           guides and contracts; old notes are in docs/history
 ```
@@ -101,7 +101,7 @@ Detailed contracts:
 
 ### CAN and inverter supervision
 
-The ECU supervises required CM200 feedback, AMS status/power frames, CAN freshness, sequence/coherency, hardware mailbox ownership, and bus error state. v2.10.7 adds the dedicated bxCAN status/error (`CAN1_SCE`) interrupt path so bus-off/error notification handling is not dependent on unrelated RX traffic.
+The ECU supervises required CM200 feedback, AMS status/power frames, CAN freshness, sequence/coherency, hardware mailbox ownership, and bus error state. It uses the dedicated bxCAN status/error (`CAN1_SCE`) interrupt path so bus-off/error notification handling is not dependent on unrelated RX traffic.
 
 ### Cooling
 
@@ -150,6 +150,8 @@ Needs bash, Python 3 and `arm-none-eabi-gcc` (releases use 13.2.1). Commit first
 ```bash
 bash ci/stm32/build_release.sh wheels-up-60s out
 ```
+
+To publish a release, tag a commit on `main` that passed CI: `git tag v1.0.0 && git push origin v1.0.0`. GitHub builds every preset and attaches the images, the CAN list and checksums to a release of that name.
 
 Then, with HV off, the serial terminal closed and the USB cable in the ECU:
 

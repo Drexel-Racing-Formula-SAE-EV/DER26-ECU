@@ -356,9 +356,34 @@ static void test_mpu6050_contract(void)
     EXPECT_NEAR(mpu.x_gyro, 10.0, 0.01);
     EXPECT_NEAR(mpu.y_gyro, -10.0, 0.01);
 
+    /* The FIFO: stopped and emptied, all seven values, started. */
+    host_hal.i2c_write_count = 0u;
+    EXPECT_EQ_I32(mpu6050_fifo_start(&mpu), HAL_OK);
+    EXPECT_EQ_U32(host_hal.i2c_write_count, 3u);
+    EXPECT_EQ_U32(host_hal.i2c_writes[0].mem_addr, REG_USER_CTRL);
+    EXPECT_EQ_U32(host_hal.i2c_writes[0].value, 0x04u);
+    EXPECT_EQ_U32(host_hal.i2c_writes[1].mem_addr, REG_FIFO_EN);
+    EXPECT_EQ_U32(host_hal.i2c_writes[1].value, 0xF8u);
+    EXPECT_EQ_U32(host_hal.i2c_writes[2].mem_addr, REG_USER_CTRL);
+    EXPECT_EQ_U32(host_hal.i2c_writes[2].value, 0x40u);
+    put_be16(&host_hal.i2c_read_data[0], -4096);
+    EXPECT_EQ_I32(mpu6050_fifo_read(&mpu), HAL_OK);
+    EXPECT_NEAR(mpu.x_acc, -0.5, 0.001);
+    EXPECT_NEAR(mpu.z_acc, 0.5, 0.001);
+    uint16_t bytes = 0u;
+    put_be16(&host_hal.i2c_read_data[0], 1022);
+    EXPECT_EQ_I32(mpu6050_fifo_count(&mpu, &bytes), HAL_OK);
+    EXPECT_EQ_U32(bytes, 1022u);
+
     host_hal.i2c_read_status = HAL_TIMEOUT;
     EXPECT_EQ_I32(mpu6050_read(&mpu), HAL_TIMEOUT);
     EXPECT_EQ_I32(mpu6050_read(NULL), HAL_ERROR);
+    EXPECT_EQ_I32(mpu6050_fifo_count(&mpu, &bytes), HAL_TIMEOUT);
+    EXPECT_EQ_I32(mpu6050_fifo_read(&mpu), HAL_TIMEOUT);
+    EXPECT_EQ_I32(mpu6050_fifo_start(NULL), HAL_ERROR);
+    host_hal.i2c_write_status = HAL_ERROR;
+    EXPECT_EQ_I32(mpu6050_fifo_start(&mpu), HAL_ERROR);
+    host_hal.i2c_write_status = HAL_OK;
     cfg.gyro_scale = (FS_SEL)4;
     EXPECT_EQ_I32(mpu6050_init(&mpu, &cfg, &i2c), HAL_ERROR);
 }

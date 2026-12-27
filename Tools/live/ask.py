@@ -1,4 +1,5 @@
 """Asks the boards for the values of their tables, ECU/shared/values/values.h. It cannot change one.
+The lists of the boards (events, crash) and the held values of a bench build are in lists.py.
 
 A question is a request (op, index, part) and what to make of the four bytes of its answer. Link.run()
 has a few of them on the way at once, as many as a board takes, and asks again when an answer is lost."""
@@ -9,7 +10,7 @@ from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
 
-COUNT, INFO, READ, TABLE = 1, 2, 3, 5
+COUNT, INFO, READ, HOLD, TABLE, RECORD, LIST = 1, 2, 3, 4, 5, 6, 7
 VERSION = 1
 TYPES = ("f32", "u32", "i32", "u16", "i16", "u8", "i8", "bool")
 CACHE = Path.home() / ".der"
@@ -17,6 +18,14 @@ CACHE = Path.home() / ".der"
 
 class Silent(Exception):
     """A board that does not answer."""
+
+
+class Refused(Exception):
+    """A record that is gone, a list that the board does not have, or a value it does not hold now."""
+
+    def __init__(self, op, index, status):
+        super().__init__(f"status {status}")
+        self.op, self.index, self.status = op, index, status
 
 
 @dataclass(eq=False)
@@ -59,7 +68,8 @@ class Link:
 
     def run(self, work, forever=False):
         """work: board to an iterator of questions; None from it means nothing to do right now. Yields
-        (board, result) for each answer, and (None, None) while it waits. A board that stays silent gives
+        (board, result) for each answer, and (None, None) while it waits. A refused LIST, RECORD or HOLD gives
+        (board, Refused). A board that stays silent gives
         (board, Silent) and is asked no more, or on and on with forever."""
         todo = {board: iter(questions) for board, questions in work.items()}
         held = {}                               # board to the next question, while the same one is on the way
@@ -99,15 +109,18 @@ class Link:
             for board in work:
                 if can_id == board.back and len(data) == 8:
                     entry = busy[board].pop((data[0] & 0x7F, data[1] | data[2] << 8), None)
+                    if entry and data[3] != 0 and entry[0][0] in (HOLD, RECORD, LIST):
+                        yield board, Refused(*entry[0][:2], data[3])
+                        continue
                     if entry and data[3] != 0:
                         raise ValueError(f"the {board.name} refused {entry[0]}: status {data[3]}")
                     if entry:
                         yield board, entry[1](data[4:8])
 
     def _send(self, board, entry):
-        op, index, part = entry[0]
+        op, index, part, *data = entry[0]
         entry[2], entry[3] = time.monotonic(), entry[3] + 1
-        self.adapter.send(board.to, bytes([op, index & 0xFF, index >> 8, part, 0, 0, 0, 0]))
+        self.adapter.send(board.to, bytes([op, index & 0xFF, index >> 8, part]) + (data[0] if data else bytes(4)))
 
 
 def ask(op):

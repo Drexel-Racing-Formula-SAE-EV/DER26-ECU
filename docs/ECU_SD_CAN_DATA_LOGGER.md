@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The ECU best-effort, non-safety data recorder introduced in v2.8.0 and hardened during the DER26-CAN-V4 work is retained in the current ECU v2.10.7 source. It records both decoded ECU/AMS/CM200 state and every CAN frame accepted by the ECU hardware filter while a logging session is active.
+The ECU best-effort, non-safety data recorder introduced in v2.8.0 and hardened during the DER26-CAN-V4 work is retained in the current ECU source. It records both decoded ECU/AMS/CM200 state and every CAN frame accepted by the ECU hardware filter while a logging session is active.
 
 The logger is deliberately separated from control authority:
 
@@ -72,6 +72,7 @@ A block that fails is tried up to three more times. If a file still has an error
 - `CAN###.BIN` also holds the ECU's own processor time and math errors per task (`0x6F2`) and its CAN errors by type (`0x6F3`), in the form the AMS sends its own (`0x6C8`, `0x6C9`). These are never on the bus. It also holds the CM200's `0x0A8` and `0x0AD`, if the CM200 sends them; nothing in the ECU uses those. `decode_can_log.py` reads all of them, and puts the AMS's noise peaks (`0x6C7`) with the motor's and the inverter's frequency into `*_ams_noise.csv`.
 - The AMS's pack current around a fault (`0x6CB`), if the AMS was built with `AMS_CURRENT_STREAM=1`. `decode_can_log.py` writes `*_ams_fault_1_20ms.csv` with every reading of the 20 ms around the event and `*_ams_fault_1_1s.csv` with the second before it. The AMS needs about 40 s to send one, so keep both boards powered that long.
 - Late cycles, waits for mutexes and the use of the queues (`0x6F4`, from the AMS `0x6CA`), and `TL###_nn.BIN`, what ran in the last moments before the torque was cut or the ECU crashed: [TIMING_LOG.md](TIMING_LOG.md).
+- The accelerometer: `CAN###.BIN` has all of its 100 samples a second as `0x706` (acceleration and chip temperature) and `0x707` (rotation), as in `can/messages.toml`, each with the time it was measured. The sensor collects them and the ECU takes them out every 50 ms, so they stand up to 50 ms behind their neighbours in the file; `*_plot.csv` puts them in order. The sensor filters at 44 Hz and measures up to 2 g and 250 deg/s. `acc_x_mg` to `gyro_z_0p1dps` in `ECU###.CSV` are the last sample, `-32768` when the sensor does not work.
 - `BEFORE_CRASH`: after a crash, the up to 16 last events before it, also those that had not reached the card. `value` is their time in ms. They survive a reset, not a power-off; the crash record itself survives both.
 - `NO_TORQUE_LIFT_PEDAL`: everything is ready for torque, but it stays at 0 until the driver lifts the pedal. `value` is the throttle in %.
 - A supply dip is also an event, `ECU_SUPPLY_DIP` or `AMS_SUPPLY_DIP`. `reset_reason` in `META###.TXT` and `AMS_RESET_REASON` in `EVT###.CSV` tell a brown-out from a power-up, a watchdog reset and a software reset.
@@ -178,12 +179,14 @@ logger that only listens (a Raspberry Pi, for example). It is off in every prese
 
 ## Values for a laptop
 
-`der list`, `der get` and `der watch` (`Tools/live`) read 90 values of the ECU by name: pedals, faults,
+`der list`, `der get` and `der watch` (`Tools/live`) read about 90 values of the ECU by name: pedals, faults,
 the torque after each step, inverter, limit, CAN errors, timing, free stack and firmware commit. They are
 in `ECU/app/values_table.c`, and in every build. The way they are asked for is in `ECU/shared/values/values.h`,
 request 0x7D0, reply 0x7D1. The AMS has its own table on 0x7D2 and 0x7D3.
 
 - Read only. The ECU sends nothing unless a laptop asks.
+- On the same messages: the last 128 rows of the event log (`der events`), the last crash (`der crash`), and in a
+  bench build with `DER_BENCH_HOLDS=1` the held values (`der hold`, `der bench`). See `Tools/live/README.md`.
 - Requests come in through FIFO1, whose overflow is no fault. One waits; more are dropped and counted
   (`live_dropped`), and so is what goes over 100 a second.
 - At most one reply after each torque command, behind everything else of the car. After a late or repeated
@@ -193,7 +196,7 @@ request 0x7D0, reply 0x7D1. The AMS has its own table on 0x7D2 and 0x7D3.
 ## Bench acceptance test
 
 1. Insert the validated FAT32 card with power off.
-2. Flash mutually compatible DER26-CAN-V4 ECU/AMS images and verify the runtime build/protocol identifiers before testing. This repository provides ECU v2.10.7.
+2. Flash mutually compatible DER26-CAN-V4 ECU/AMS images and verify the runtime build/protocol identifiers before testing.
 3. Confirm approximately 60 ohms between CANH and CANL on the complete two-node bus before power-up.
 4. Power both controllers and run:
 
