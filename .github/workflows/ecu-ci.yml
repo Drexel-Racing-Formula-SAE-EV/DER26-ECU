@@ -191,11 +191,10 @@ jobs:
             --max-data 16384 \
             --max-bss 122880
 
-      - name: Check that time-critical code is in fast memory
+      - name: Pack the release presets and check that time-critical code is in fast memory
         run: |
-          bash ci/stm32/build_release.sh wheels-up-60s
-          bash ci/stm32/build_release.sh drive-60s
-          python3 ci/scripts/check_fast_code.py release/*/DER26-ECU.elf
+          bash ci/stm32/package_release.sh ci
+          python3 ci/scripts/check_fast_code.py release/ci/files/*/DER26-ECU.elf
 
       - name: Add size report to workflow summary
         if: always()

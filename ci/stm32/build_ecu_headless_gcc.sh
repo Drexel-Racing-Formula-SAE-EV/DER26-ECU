@@ -148,6 +148,7 @@ CFLAGS=(
   "-DECU_TEST_RELAXED=${ECU_TEST_RELAXED:-0}"
   "-DECU_CRASH_DUMP=${ECU_CRASH_DUMP:-0}" # bench only: memory at a crash to the SD card
   "-DECU_LOGGER_CONTAINED=${ECU_LOGGER_CONTAINED:-0}" # bench only: app/logging/logger_guard.h
+  "-DDER_BENCH_HOLDS=${DER_BENCH_HOLDS:-0}" # bench only: `der hold`, shared/values/values.h
   "-DECU_BENCH_INTERRUPTS_OFF=${ECU_BENCH_INTERRUPTS_OFF:-0}" # bench only: longest critical section
   "-DECU_AMS_SEGMENT_COUNT=${ECU_AMS_SEGMENT_COUNT}"
   "-DECU_BSPD_INTERFACE_3V3_VALIDATED=${ECU_BSPD_INTERFACE_3V3_VALIDATED}"

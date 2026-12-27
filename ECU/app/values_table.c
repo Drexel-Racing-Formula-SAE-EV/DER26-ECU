@@ -1,12 +1,38 @@
 /* values_table.c - see values_table.h. Author: Mahad Faisal* (2026) */
 #include "app/values_table.h"
 
+#include <string.h>
+
 #include "app/fault_flags.h"
+#include "app/logging/ecu_crash.h"
+#include "app/logging/ecu_event_log.h"
 #include "drivers/chip_supply.h"
+
+/* ---- Bench only, DER_BENCH_HOLDS. What they may not hide is in cool_task.c. ---- */
+static const der_hold_t holds[ECU_HOLDS] = {
+    [ECU_HOLD_COOLANT_IN] = { "coolant_in", "C", 0.0f, 120.0f },
+    [ECU_HOLD_COOLANT_OUT] = { "coolant_out", "C", 0.0f, 120.0f },
+    [ECU_HOLD_PUMP] = { "pump", "%", 0.0f, 100.0f },
+};
+static der_held_t held[ECU_HOLDS];
+
+/* Not ready to drive, the inverter off and the motor stopped. */
+static bool may_hold(void)
+{
+    return (app.rtd_mode < RTD_BUZZING) && !app.board.cm200.inverter_enabled &&
+           (app.board.cm200.motor_speed_rpm < 10) && (app.board.cm200.motor_speed_rpm > -10);
+}
+
+static uint32_t held_bits(void)
+{
+    uint32_t bits = 0u;
+    for(uint32_t i = 0u; i < ECU_HOLDS; i++) bits |= held[i].on ? (1u << i) : 0u;
+    return bits;
+}
 
 /* ---- Values that are not one variable. ---- */
 enum { COMMIT, UPTIME, THROTTLE, BRAKE, READY, FAULTS, LIMIT_AGE, SUPPLY, CHIP_TEMP, CAN_TX_ERRORS, CAN_RX_ERRORS,
-       ANSWERED, DROPPED };
+       ANSWERED, DROPPED, STARTS, HELD };
 
 static uint32_t limit_age(void)
 {
@@ -32,6 +58,8 @@ static uint32_t special(uint8_t which)
         case CAN_RX_ERRORS: return (app.board.canbus.hcan->Instance->ESR & CAN_ESR_REC) >> CAN_ESR_REC_Pos;
         case ANSWERED: return ecu_values.answered;
         case DROPPED: return ecu_values.dropped;
+        case STARTS: return ecu_crash_run();
+        case HELD: return held_bits();
         default: return 0u;
     }
 }
@@ -54,6 +82,8 @@ static uint32_t stack(uint8_t which)
 static const der_value_t table[] = {
     DER_CALL("commit", "hex", 1.0f, DER_U32, special, COMMIT),
     DER_CALL("uptime", "s", 0.001f, DER_U32, special, UPTIME),
+    DER_CALL("starts", "", 1.0f, DER_U32, special, STARTS),          /* since the last power-off */
+    DER_CALL("held", "", 1.0f, DER_U8, special, HELD),               /* bit n: held value n, bench only */
 
     COUNT("apps1", app.board.apps1.count), COUNT("apps2", app.board.apps2.count),
     COUNT("brake1", app.board.bse1.count), COUNT("brake2", app.board.bse2.count),
@@ -122,7 +152,100 @@ static const der_value_t table[] = {
     DER_CALL("board_temp", "C", 0.1f, DER_I16, special, CHIP_TEMP),
 };
 
-der_values_t ecu_values = { .table = table, .count = sizeof(table) / sizeof(table[0]) };
+/* ---- Lists ---- */
+static const char *build_text(uint32_t number)
+{
+    return (number != 0u) ? NULL : DER_BENCH_HOLDS ? ECU_BUILD_PROFILE_NAME "-holds" : ECU_BUILD_PROFILE_NAME;
+}
+
+static const char *event_name(uint32_t id) { return ecu_event_name((uint8_t)id); }
+
+static uint32_t row_word(const ecu_event_row_t *r, uint8_t word)
+{
+    const der_event_t e = { .ms = r->ms, .duration_ms = r->duration_ms, .value = r->value, .id = r->id,
+                            .edge = (uint8_t)(r->edge | (r->shut_down ? 0x10u : 0u)) };
+    return der_event_word(&e, word);
+}
+
+static bool event_word(uint32_t number, uint8_t word, uint32_t *out)
+{
+    ecu_event_row_t r;
+    if(!ecu_event_log_read(number, &r)) return false;
+    *out = row_word(&r, word);
+    return true;
+}
+
+static void before_range(uint32_t *first, uint32_t *next)
+{
+    ecu_event_row_t r;
+    *first = 0u;
+    *next = ecu_event_log_before(0u, &r);
+}
+
+static bool before_word(uint32_t number, uint8_t word, uint32_t *out)
+{
+    ecu_event_row_t r;
+    if((number >= ECU_EVENTS_KEPT) || (number >= ecu_event_log_before((uint8_t)number, &r))) return false;
+    *out = row_word(&r, word);
+    return true;
+}
+
+static void crash_range(uint32_t *first, uint32_t *next)
+{
+    crash_record_t r;
+    bool is_new;
+    const bool known = ecu_crash_last(&r, &is_new);
+    *first = known ? r.sequence : 0u;
+    *next = known ? (r.sequence + 1u) : 0u;
+}
+
+#define CRASH_WORDS (sizeof(crash_record_t) / 4u)
+static bool crash_word(uint32_t number, uint8_t word, uint32_t *out)
+{
+    crash_record_t r;
+    crash_calls_t calls;
+    bool is_new;
+    if(!ecu_crash_last(&r, &is_new) || (number != r.sequence)) return false;
+    *out = 0u;      /* no calls known */
+    if(word < CRASH_WORDS) memcpy(out, (const uint8_t *)&r + (4u * word), 4u);
+    else if(ecu_crash_last_calls(&calls)) memcpy(out, (const uint8_t *)&calls + (4u * (word - CRASH_WORDS)), 4u);
+    return true;
+}
+
+static bool hold_word(uint32_t number, uint8_t word, uint32_t *out)
+{
+    return DER_BENCH_HOLDS && der_hold_word(holds, ECU_HOLDS, number, word, out);
+}
+static void hold_range(uint32_t *first, uint32_t *next)
+{
+    *first = 0u;
+    *next = DER_BENCH_HOLDS ? ECU_HOLDS : 0u;
+}
+
+/* The number of event names is not a constant here, so that list has its own range. */
+static void name_range(uint32_t *first, uint32_t *next)
+{
+    *first = 0u;
+    *next = ecu_event_count();
+}
+static bool name_word(uint32_t number, uint8_t word, uint32_t *out)
+{
+    return (number < ecu_event_count()) && der_text_word(event_name(number), word, out);
+}
+
+static const der_list_t lists[DER_LISTS] = {
+    [DER_LIST_BUILD] = DER_TEXT_LIST(8u, 1u, build_text),
+    [DER_LIST_EVENTS] = { .words = DER_EVENT_WORDS, .range = ecu_event_log_range, .read = event_word },
+    [DER_LIST_EVENT_NAMES] = { .words = 6u, .range = name_range, .read = name_word },
+    [DER_LIST_CRASH] = { .words = 2u * CRASH_WORDS, .range = crash_range, .read = crash_word },
+    [DER_LIST_EVENTS_BEFORE] = { .words = DER_EVENT_WORDS, .range = before_range, .read = before_word },
+    [DER_LIST_HOLDS] = { .words = DER_HOLD_WORDS, .range = hold_range, .read = hold_word },
+};
+
+der_values_t ecu_values = {
+    .table = table, .count = sizeof(table) / sizeof(table[0]), .lists = lists,
+    .holds = holds, .held = held, .hold_count = ECU_HOLDS, .may_hold = may_hold,
+};
 
 void ecu_values_answer(canbus_t *canbus, uint32_t now, bool on_time)
 {

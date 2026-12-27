@@ -125,6 +125,13 @@
 #error "ECU_CRASH_DUMP does not know the task memory of ECU_LOGGER_CONTAINED"
 #endif
 /* Measures the longest critical section (drivers/interrupts_off.h). */
+/* Bench only: a laptop can hold the values of `der hold`, shared/values/values.h. */
+#ifndef DER_BENCH_HOLDS
+#define DER_BENCH_HOLDS 0
+#endif
+#if (DER_BENCH_HOLDS != 0 && DER_BENCH_HOLDS != 1) || (DER_BENCH_HOLDS && ECU_BUILD_PROFILE != 0)
+#error "DER_BENCH_HOLDS is 0 or 1 and only for the bench build"
+#endif
 #ifndef ECU_BENCH_INTERRUPTS_OFF
 #define ECU_BENCH_INTERRUPTS_OFF 0
 #endif

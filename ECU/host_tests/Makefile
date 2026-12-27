@@ -700,6 +700,9 @@ values-test: | make-build-dir
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I$(ECU_ROOT) \
 		unit/values_test.c $(ECU_ROOT)/shared/values/values.c -o $(BUILD_DIR)/values_test
 	$(BUILD_DIR)/values_test
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I$(ECU_ROOT) -DDER_BENCH_HOLDS=1 \
+		unit/values_test.c $(ECU_ROOT)/shared/values/values.c -o $(BUILD_DIR)/values_test_bench
+	$(BUILD_DIR)/values_test_bench
 
 # The ECU's own table, asked for as fast as possible in the simulated car
 .PHONY: values-rig-test
