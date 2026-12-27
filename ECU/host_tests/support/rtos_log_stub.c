@@ -1,8 +1,8 @@
 /* Host tests: no timeline, a mutex is always free, and no processor time is measured. */
-#include "drivers/lock_wait.h"
+#include "shared/diag/lock_wait.h"
 #include "drivers/task_time.h"
-#include "drivers/task_wait.h"
-#include "drivers/timeline.h"
+#include "shared/diag/task_wait.h"
+#include "shared/diag/timeline.h"
 
 void timeline_add(uint32_t what, uint32_t who, uint32_t more) { (void)what; (void)who; (void)more; }
 void timeline_irq_enter(void) {}

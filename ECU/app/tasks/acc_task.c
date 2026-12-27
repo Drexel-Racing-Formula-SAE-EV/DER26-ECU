@@ -16,7 +16,7 @@
 #include "app/logging/ecu_data_logger.h"
 #include "app/tasks/acc_task.h"
 #include "board/i2c2_bus.h"
-#include "drivers/task_wait.h"
+#include "shared/diag/task_wait.h"
 #include "shared/can/ams_ecu_messages.h"
 
 /**

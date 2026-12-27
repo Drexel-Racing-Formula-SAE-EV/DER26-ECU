@@ -14,14 +14,14 @@
 #include <math.h>
 #include <string.h>
 
-#include "drivers/chip_supply.h"
+#include "shared/diag/chip_supply.h"
 #include "logic/pedals/ecu_pedal_event.h"
 #include "main.h"
 #include "app/tasks/apps_task.h"
 #include "app/fault_flags.h"
 #include "drivers/canbus.h"
 #include "drivers/cm200.h"
-#include "drivers/task_wait.h"
+#include "shared/diag/task_wait.h"
 #include "logic/faults/ecu_safety.h"
 #include "logic/faults/elapsed_fault_timer.h"
 #include "logic/torque/ecu_pack_current_calibration.h"

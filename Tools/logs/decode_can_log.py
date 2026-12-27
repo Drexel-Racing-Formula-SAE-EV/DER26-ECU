@@ -682,7 +682,7 @@ def decode_fields(can_id: int, data: bytes) -> dict[str, Any]:
     return {}
 
 
-# chip_reset_t of drivers/chip_supply.h.
+# chip_reset_t of shared/diag/chip_supply.h.
 CHIP_RESETS = ("unknown", "power-up", "brown-out", "watchdog", "software", "reset pin")
 
 # RCC_CSR reset flags, as stored in the reset_cause column.

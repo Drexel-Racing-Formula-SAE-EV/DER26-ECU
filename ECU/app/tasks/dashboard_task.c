@@ -14,7 +14,7 @@
 #include "app/tasks/dashboard_task.h"
 #include "app/logging/ecu_data_logger.h"
 #include "main.h"
-#include "drivers/task_wait.h"
+#include "shared/diag/task_wait.h"
 
 #define NEWLINE "\r\n"
 

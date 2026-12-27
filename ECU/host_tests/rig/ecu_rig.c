@@ -188,7 +188,7 @@ void ecu_dfu_poll(app_data_t *d) { (void)d; }
 #include "app/logging/ecu_data_logger.h"
 void ecu_data_logger_get_diag(ecu_data_logger_diag_t *out) { memset(out, 0, sizeof *out); }
 #include "app/logging/ecu_crash.h"
-#include "drivers/chip_supply.h"
+#include "shared/diag/chip_supply.h"
 #include "user_diskio_spi.h"
 void USER_SPI_get_diag(user_spi_sd_diag_t *out) { memset(out, 0, sizeof *out); }
 void ecu_pin_log_poll(uint32_t now) { (void)now; } void chip_supply_sample(void) { } chip_supply_t chip_supply_get(void) { return (chip_supply_t){ .valid = true, .supply_mv = 3300u }; }

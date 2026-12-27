@@ -7,7 +7,7 @@ Each source file sits next to its header, in the folder for its layer. The firmw
 | Folder | Job | May use |
 | --- | --- | --- |
 | `app/` | Decides when things run: tasks, app state, command line, logging, updates | everything |
-| `logic/` | Decides what to do: numbers in, numbers out | `config/` |
+| `logic/` | Decides what to do: numbers in, numbers out | `shared/log/`, `config/` |
 | `drivers/` | Talks to one part each and reports what it sees | `board/`, `shared/`, `config/` |
 | `board/` | Pins, clocks, startup, ST and FreeRTOS code | `shared/`, `config/` |
 | `shared/` | Files kept identical in DER26-AMS and DER26-ECU | `config/` |
@@ -51,5 +51,9 @@ STM32CubeIDE and CubeMX own this folder. Open or import `ECU/board/` itself, not
 
 - `boot/`: the bootloader, the image format and the update link.
 - `hw/`: the tick used before FreeRTOS starts, and the macro for code in fast memory.
+- `diag/`: what the board measures about itself while it runs: waits, late timers, call stack, supply, last events.
+- `log/`: crash records, register check and run statistics. No ST or FreeRTOS headers, so `logic/` may use it.
+- `values/`: named values that a laptop can read.
+- `can/`: CAN messages, generated from `can/messages.toml`.
 
-DER26-AMS holds the master copy. `ci/sync_shared.sh <DER26-AMS>` copies it here, and `--check` only compares.
+DER26-AMS holds the master copy of this folder, `can/`, some tools and a few tests. Change them there, merge, then run `ci/sync_shared.sh <DER26-AMS>` here. CI compares them with DER26-AMS main.

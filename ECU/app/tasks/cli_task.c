@@ -14,7 +14,7 @@
 #include "app/update/ecu_dfu.h"
 #include "app/tasks/cli_task.h"
 #include "app/cli/cli_internal.h"
-#include "drivers/task_wait.h"
+#include "shared/diag/task_wait.h"
 #include <string.h>
 #include <stdio.h>
 

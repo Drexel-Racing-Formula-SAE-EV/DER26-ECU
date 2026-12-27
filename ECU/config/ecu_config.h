@@ -118,7 +118,7 @@
 #if ECU_LOGGER_CONTAINED && defined(ECU_CRASH_DUMP) && ECU_CRASH_DUMP
 #error "ECU_CRASH_DUMP does not know the task memory of ECU_LOGGER_CONTAINED"
 #endif
-/* Measures the longest critical section (drivers/interrupts_off.h). */
+/* Measures the longest critical section (shared/diag/interrupts_off.h). */
 /* Bench only: a laptop can hold the values of `der hold`, shared/values/values.h. */
 #ifndef DER_BENCH_HOLDS
 #define DER_BENCH_HOLDS 0

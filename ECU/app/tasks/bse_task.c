@@ -13,7 +13,7 @@
 #include "app/tasks/bse_task.h"
 #include "main.h"
 #include "logic/faults/elapsed_fault_timer.h"
-#include "drivers/task_wait.h"
+#include "shared/diag/task_wait.h"
 #include <math.h>
 
 #define ADC3_MUTEX_TIMEOUT_MS 10u

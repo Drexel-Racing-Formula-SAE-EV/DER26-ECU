@@ -21,7 +21,7 @@
 #include "logic/faults/ecu_safety.h"
 #include "app/logging/logger_guard.h"
 #include "app/tasks/side_task_guard.h"
-#include "drivers/task_wait.h"
+#include "shared/diag/task_wait.h"
 
 /**
  * @brief Actual ERROR task function
