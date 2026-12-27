@@ -690,6 +690,7 @@ can-clock-contract-gate:
 .PHONY: der-live-test
 der-live-test:
 	$(PYTHON) -B tools/test_der_live.py $(REPO_ROOT)
+	$(PYTHON) -B tools/test_der_ask.py $(REPO_ROOT)
 
 # The table of named values that a laptop can read, shared/values
 .PHONY: values-test

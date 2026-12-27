@@ -5,6 +5,9 @@
   der live torque pack              only names with "torque" or "pack" in them
   der live --log CAN042.BIN         play a log of the ECU or the Pi, --speed 10 for ten times as fast
   der live --csv run.csv            also save every value to a file
+  der list                          the names of all values that the ECU and the AMS answer to
+  der get ecu.apps1 ams.cell_min    these values once. Also "ecu.torque*", or ams for all of it
+  der watch ams.bms_ok "cell_*"     the same again and again, --csv run.csv to save them
 """
 import argparse
 import csv
@@ -15,8 +18,9 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ask  # noqa: E402
 import bus  # noqa: E402
-from values import values_of  # noqa: E402
+from values import MESSAGES, values_of  # noqa: E402
 
 DRAW_S = 0.2
 OLD_S = 1.0         # a value without news for this long is marked
@@ -47,8 +51,8 @@ class Csv:
 class Screen:
     """A table that stays in place. Not a terminal: nothing until the end, then the table once."""
 
-    def __init__(self, title):
-        self.title, self.next, self.live = title, 0.0, sys.stdout.isatty()
+    def __init__(self, title, old_s=OLD_S):
+        self.title, self.old_s, self.next, self.live = title, old_s, 0.0, sys.stdout.isatty()
         if self.live and os.name == "nt":
             os.system("")           # lets the Windows console move the cursor
 
@@ -58,7 +62,7 @@ class Screen:
             return
         self.next = time.monotonic() + DRAW_S
         size = shutil.get_terminal_size()
-        rows = [f"{name:<52} {show(v):>14}{'  old' if now - at > OLD_S else ''}" for name, (v, at) in sorted(values.items())]
+        rows = [f"{name:<52} {show(v):>14}{'  old' if now - at > self.old_s else ''}" for name, (v, at) in sorted(values.items())]
         room = size.lines - 3
         if self.live and not last:
             more = len(rows) - room
@@ -104,21 +108,149 @@ def live(args):
     return 0 if latest else 1
 
 
+def text(value, number):
+    if value.name == "ecu.faults":          # the bits of can/messages.toml have the same order
+        return f"0x{number:X}" + "".join(f" {n}" for i, n in enumerate(MESSAGES["ecu_faults"]["fields"]) if i < 25 and number >> i & 1)
+    return f"0x{number:X}" if value.unit == "hex" else f"{show(number)} {value.unit}".strip()
+
+
+def progress(line):
+    if sys.stderr.isatty():
+        print(f"\r{line}", end="" if not line.endswith("100 %") else "\n", file=sys.stderr, flush=True)
+
+
+def connect(args):
+    """(adapter, link, the values that were asked for)."""
+    adapter = bus.Adapter(args.interface, args.channel)
+    adapter.only([b.back for b in ask.BOARDS])
+    link = ask.Link(adapter)
+    try:
+        # Only the boards that are named, or both
+        named = {n.lower().split(".")[0] for n in args.names}
+        boards = [b for b in ask.BOARDS if b.name in named] if args.names and named <= {"ecu", "ams"} else list(ask.BOARDS)
+        found, silent = ask.tables(link, boards, progress)
+        for board in silent:
+            print(f"the {board.name.upper()} does not answer", file=sys.stderr)
+        if not found:
+            sys.exit("check the wires, the 1 Mbit/s and that the board has a firmware with this table")
+        values, wrong = ask.pick(found, args.names or [b.name for b in found])
+        if wrong:
+            sys.exit(f"no value {', '.join(wrong)}: der list shows them all")
+    except BaseException:
+        adapter.close()
+        raise
+    return adapter, link, values
+
+
+def per_board(values, question):
+    work = {}
+    for value in values:
+        work.setdefault(value.board, []).append(question(value))
+    return work
+
+
+def names(args):
+    adapter, _, values = connect(args)
+    adapter.close()
+    for value in values:
+        print(f"{value.name:<24} {value.unit}".rstrip())
+    return 0
+
+
+def get(args):
+    adapter, link, values = connect(args)
+    log, found, failed = Csv(args.csv), {}, False
+    try:
+        for board, result in link.run(per_board(values, ask.read)):
+            if isinstance(result, ask.Silent):
+                print(f"the {board.name.upper()} stopped answering", file=sys.stderr)
+                failed = True
+            elif board:
+                found[result[0].name] = result[1]
+                log.add(time.monotonic() - adapter.begin, result[0].name, result[1])
+    finally:
+        log.close()
+        adapter.close()
+    for value in values:
+        if value.name in found:
+            print(f"{value.name:<24} {text(value, found[value.name])}")
+    return int(failed)
+
+
+def rounds(values, every):
+    """Questions without end: all values, and once every 5 s whether the table is still the same."""
+    checked = 0.0
+    while True:
+        begin = time.monotonic()
+        if begin - checked > 5:
+            checked = begin
+            yield ask.ask(ask.TABLE)
+        for value in values:
+            yield ask.read(value)
+        while time.monotonic() - begin < every:
+            yield None
+
+
+def watch(args):
+    adapter, link, values = connect(args)
+    log, latest, table = Csv(args.csv), {}, {}
+    screen = Screen(adapter.name, OLD_S + 2 * args.every + len(values) / 10)    # a round takes longer with more values
+    by_board = {}
+    for value in values:
+        by_board.setdefault(value.board, []).append(value)
+    now = begin = time.monotonic() - adapter.begin
+    try:
+        for board, result in link.run({b: rounds(v, args.every) for b, v in by_board.items()}, forever=True):
+            now = time.monotonic() - adapter.begin
+            if board and not isinstance(result, ask.Silent):
+                if result[0] == ask.TABLE:
+                    if table.setdefault(board, result[1]) != result[1]:
+                        sys.exit(f"the {board.name.upper()} has another firmware now: start der watch again")
+                else:
+                    value, number = result
+                    latest[value.name] = text(value, number), now
+                    log.add(now, value.name, number)
+            screen.draw(latest, now)
+            if args.seconds and now - begin > args.seconds:
+                break
+    except KeyboardInterrupt:
+        pass
+    finally:
+        log.close()
+        adapter.close()
+    screen.draw(latest, now, last=True)
+    return 0 if latest else 1
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="der", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     adapter = argparse.ArgumentParser(add_help=False)
     adapter.add_argument("--interface", help="slcan, gs_usb, socketcan ... of python-can. Without it: the first CANable")
     adapter.add_argument("--channel", help="COM5, /dev/ttyACM0, can0 ...")
-    adapter.add_argument("--csv", help="also save every value to this file")
-    adapter.add_argument("--seconds", type=float, help="stop after this time")
-    p = commands.add_parser("live", parents=[adapter], help="the messages that are on the bus anyway")
+    saving = argparse.ArgumentParser(add_help=False)
+    saving.add_argument("--csv", help="also save every value to this file")
+    ending = argparse.ArgumentParser(add_help=False)
+    ending.add_argument("--seconds", type=float, help="stop after this time")
+    p = commands.add_parser("live", parents=[adapter, saving, ending], help="the messages that are on the bus anyway")
     p.add_argument("names", nargs="*", help="show only names with one of these in them")
     p.add_argument("--log", help="play this CAN###.BIN instead of an adapter")
     p.add_argument("--speed", type=float, default=1.0, help="of the log: 1 as recorded, 0 as fast as it goes")
     p.set_defaults(run=live)
+    for name, run, more, parents, title in (
+            ("list", names, "*", [], "the names of all values that the boards answer to"),
+            ("get", get, "+", [saving], "values once"),
+            ("watch", watch, "+", [saving, ending], "values again and again")):
+        p = commands.add_parser(name, parents=[adapter, *parents], help=title)
+        p.add_argument("names", nargs=more, help='ams.cell_min, cell_min, "ecu.torque*", or ecu or ams for all of it')
+        p.set_defaults(run=run)
+        if run is watch:
+            p.add_argument("--every", type=float, default=0.0, help="seconds between two rounds, without it as fast as it goes")
     args = parser.parse_args(argv)
-    return args.run(args)
+    try:
+        return args.run(args)
+    except ValueError as error:
+        sys.exit(str(error))
 
 
 if __name__ == "__main__":
