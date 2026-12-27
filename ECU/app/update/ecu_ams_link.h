@@ -1,4 +1,5 @@
-/* ecu_ams_link.h - AMS firmware status and AMS CLI through the ECU (CAN). */
+/* ecu_ams_link.h - AMS firmware status and AMS CLI through the ECU (CAN).
+ * Author: Mahad Faisal* (2026) */
 #ifndef ECU_AMS_LINK_H
 #define ECU_AMS_LINK_H
 #include <stdbool.h>

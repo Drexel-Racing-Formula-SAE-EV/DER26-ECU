@@ -1,4 +1,4 @@
-/* ecu_ams_flash.h - update the AMS over CAN from the ECU CLI. */
+/* ecu_ams_flash.h - update the AMS over CAN from the ECU CLI. Author: Mahad Faisal* (2026) */
 #ifndef ECU_AMS_FLASH_H
 #define ECU_AMS_FLASH_H
 #include <stdbool.h>

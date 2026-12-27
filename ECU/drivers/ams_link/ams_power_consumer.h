@@ -1,4 +1,5 @@
-/* Portable reference consumer for the DER26 AMS SoP/SoH CAN contract. */
+/* Portable reference consumer for the DER26 AMS SoP/SoH CAN contract.
+ * Author: Mahad Faisal* (2026) */
 
 #ifndef DER26_ECU_POWER_CONSUMER_H_
 #define DER26_ECU_POWER_CONSUMER_H_

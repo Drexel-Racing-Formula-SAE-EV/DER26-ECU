@@ -1,5 +1,6 @@
 /* Pedal-to-command timing with the real filter, event and slew code: the old
- * 10 ms cycle against 2 ms sampling. Prints delays; checks they improved. */
+ * 10 ms cycle against 2 ms sampling. Prints delays; checks they improved.
+ * Author: Mahad Faisal* (2026) */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>

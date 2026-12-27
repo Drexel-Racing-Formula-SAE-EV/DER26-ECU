@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """Self-contained regression test for Tools/logs/decode_can_log.py."""
 from __future__ import annotations
 

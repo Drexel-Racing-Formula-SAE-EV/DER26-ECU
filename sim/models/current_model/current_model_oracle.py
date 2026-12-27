@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """Independent Python oracle for the synthetic ECU current-model fixture.
 
 The implementation intentionally does not import, execute, or bind to the C

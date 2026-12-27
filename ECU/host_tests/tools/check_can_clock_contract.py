@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """Verify the validated DER26 F767 CAN timing/clock contract."""
 from pathlib import Path
 import sys

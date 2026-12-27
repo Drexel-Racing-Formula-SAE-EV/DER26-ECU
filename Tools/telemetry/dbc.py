@@ -1,3 +1,4 @@
+# Author: Mahad Faisal* (2026)
 """Reads a DBC file, so a message added to can/ shows up here without new code."""
 from __future__ import annotations
 

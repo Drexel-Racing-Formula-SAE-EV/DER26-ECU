@@ -1,4 +1,4 @@
-/* logger_board.h - see logger_board.c. */
+/* logger_board.h - see logger_board.c. Author: Mahad Faisal* (2026) */
 #ifndef LOGGER_BOARD_H
 #define LOGGER_BOARD_H
 #include <stdint.h>

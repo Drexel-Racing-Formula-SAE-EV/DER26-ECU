@@ -4,6 +4,7 @@
  * The real data logger, FatFs and SD driver against the simulated card. Fails one
  * block write at every position in turn: every file must be logging again within
  * 6 s, and a damaged block must never end up in a file.
+ * Author: Mahad Faisal* (2026)
  */
 #include <setjmp.h>
 #include <stdio.h>

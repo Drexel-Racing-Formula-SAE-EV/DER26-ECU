@@ -1,3 +1,4 @@
+/* FreeRTOS.h. Author: Mahad Faisal* (2026) */
 #ifndef HOST_FREERTOS_H
 #define HOST_FREERTOS_H
 #include <stddef.h>

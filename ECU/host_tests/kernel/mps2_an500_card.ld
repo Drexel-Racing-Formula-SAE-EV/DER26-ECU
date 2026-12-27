@@ -1,4 +1,5 @@
-/* mps2_an500.ld with the simulated SD card in the 16 MB at 0x60000000. */
+/* mps2_an500.ld with the simulated SD card in the 16 MB at 0x60000000.
+ * Author: Mahad Faisal* (2026) */
 ENTRY(Reset_Handler)
 MEMORY
 {

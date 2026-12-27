@@ -1,4 +1,4 @@
-/* Rig overlay: the shared host stub plus what the ECU tasks need. */
+/* Rig overlay: the shared host stub plus what the ECU tasks need. Author: Mahad Faisal* (2026) */
 #ifndef RIG_HAL_H
 #define RIG_HAL_H
 #include "../../include/stm32f7xx_hal.h"

@@ -1,3 +1,4 @@
+/* main.h. Author: Mahad Faisal* (2026) */
 #ifndef HOST_MAIN_H
 #define HOST_MAIN_H
 #include "stm32f7xx_hal.h"

@@ -1,3 +1,4 @@
+/* elapsed_fault_timer_test.c. Author: Mahad Faisal* (2026) */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

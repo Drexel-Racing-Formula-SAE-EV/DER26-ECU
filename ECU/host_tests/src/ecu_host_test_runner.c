@@ -1,3 +1,4 @@
+/* ecu_host_test_runner.c. Author: Mahad Faisal* (2026) */
 #include "drivers/ams_link/ams.h"
 
 #include <stdbool.h>

@@ -1,6 +1,7 @@
 /*
  * SD card on an SPI bus for the host tests: SDHC, block commands, real CRC7 and
  * CRC16. The tests run the real SD driver, FatFs and data logger against it.
+ * Author: Mahad Faisal* (2026)
  */
 #ifndef ECU_HOST_SD_CARD_SIM_H
 #define ECU_HOST_SD_CARD_SIM_H

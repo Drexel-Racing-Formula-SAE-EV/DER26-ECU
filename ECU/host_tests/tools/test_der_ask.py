@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """der list, get and watch against the code of the boards (shared/values/values.c) on a bus that
 loses, delays and repeats answers."""
 import contextlib

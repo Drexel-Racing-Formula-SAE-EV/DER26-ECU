@@ -1,3 +1,4 @@
+/* fake_storage.c - see fake_storage.h. Author: Mahad Faisal* (2026) */
 #include "storage/fake_storage.h"
 #include "cmsis_os.h"
 #include "fatfs.h"

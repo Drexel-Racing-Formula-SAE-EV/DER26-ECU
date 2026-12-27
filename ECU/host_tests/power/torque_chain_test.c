@@ -1,6 +1,6 @@
 /* torque_chain.c against the code it came from (ECU 9107957, apps_task.c and canbus_task.c), which is frozen
  * below: random inputs, invalid numbers and values exactly at a limit. Built once with the
- * measured-current limiter and once with the current model. */
+ * measured-current limiter and once with the current model. Author: Mahad Faisal* (2026) */
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>

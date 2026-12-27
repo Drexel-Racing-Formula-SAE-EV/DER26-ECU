@@ -1,3 +1,4 @@
+/* queue.h. Author: Mahad Faisal* (2026) */
 #ifndef HOST_QUEUE_H
 #define HOST_QUEUE_H
 #include "FreeRTOS.h"

@@ -1,4 +1,4 @@
-/* ecu_pedal_event.c - see ecu_pedal_event.h. */
+/* ecu_pedal_event.c - see ecu_pedal_event.h. Author: Mahad Faisal* (2026) */
 #include "logic/pedals/ecu_pedal_event.h"
 
 bool ecu_pedal_event(const ecu_pedal_event_t *last, int percent,

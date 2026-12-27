@@ -1,4 +1,5 @@
 #!/bin/sh
+# Author: Mahad Faisal* (2026)
 # Run the real AMS firmware into the real ECU firmware: the AMS simulation
 # records every CAN message it sends, the ECU simulation receives them.
 # usage: run_pair.sh <ams_rig> <ecu_rig> <AMS scenario numbers...>

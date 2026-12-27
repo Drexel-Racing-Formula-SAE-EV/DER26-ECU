@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """Count the events of one or more EVT###.CSV files.
 
 usage: event_summary.py EVT000.CSV [EVT001.CSV ...]

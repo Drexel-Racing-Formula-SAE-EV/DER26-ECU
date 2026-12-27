@@ -1,3 +1,4 @@
+# Author: Mahad Faisal* (2026)
 """Asks the boards for the values of their tables, ECU/shared/values/values.h. It cannot change one.
 The lists of the boards (events, crash) and the held values of a bench build are in lists.py.
 

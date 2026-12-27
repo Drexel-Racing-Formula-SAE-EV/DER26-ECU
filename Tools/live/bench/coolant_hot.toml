@@ -1,3 +1,4 @@
+# Author: Mahad Faisal* (2026)
 # The ECU on the bench, without high voltage: hot coolant has to set the coolant fault, and to clear it
 # again. Needs a bench build with the held values, working coolant sensors or 10 kOhm in their place, and
 # a build without the flow sensor when there is no flow (both temperatures are held, as a difference is a fault too):

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """How long the CM200 takes to give torque after an enable, from CAN###.BIN.
 
 usage: inverter_restart.py CAN000.BIN [CAN001.BIN ...]

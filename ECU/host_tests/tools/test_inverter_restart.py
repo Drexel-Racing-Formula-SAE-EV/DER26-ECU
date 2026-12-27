@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """Test for Tools/logs/inverter_restart.py with a made-up log."""
 import struct
 import subprocess

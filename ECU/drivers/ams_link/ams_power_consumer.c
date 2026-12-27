@@ -1,3 +1,4 @@
+/* ams_power_consumer.c - see ams_power_consumer.h. Author: Mahad Faisal* (2026) */
 #include "drivers/ams_link/ams_power_consumer.h"
 #include "config/ecu_config.h"
 

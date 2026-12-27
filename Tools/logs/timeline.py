@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """Turns a saved timeline into a file for https://ui.perfetto.dev.
 
     python Tools/logs/timeline.py TL012_00.BIN          from the ECU's SD card

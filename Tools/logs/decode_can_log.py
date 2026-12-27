@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """Decode DER26 ECU CAN###.BIN files into portable CSV files.
 
 The primary CSV preserves every raw record.  Additional long-form AMS files are

@@ -2,6 +2,7 @@
  * cm200.c
  *
  * Cascadia Motion CM200 CAN broadcast decoding and integrity supervision.
+ * Author: Mahad Faisal* (2026)
  */
 
 #include <stddef.h>

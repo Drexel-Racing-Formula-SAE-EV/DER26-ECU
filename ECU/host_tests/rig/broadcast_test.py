@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """Check the ECU's values for a logger on the bus (ECU_PI_BROADCAST, app/can/ecu_broadcast.h).
 usage: broadcast_test.py <rig binary built with RIG_BROADCAST=1> 
 

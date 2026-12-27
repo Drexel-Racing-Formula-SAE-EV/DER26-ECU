@@ -5,6 +5,7 @@
  * The focus is negative authority: passive logger traffic, legacy traffic,
  * malformed frames, stale data, sequence discontinuities and tick wrap may
  * never manufacture or preserve torque authority.
+ * Author: Mahad Faisal* (2026)
  */
 #include "drivers/ams_link/ams.h"
 

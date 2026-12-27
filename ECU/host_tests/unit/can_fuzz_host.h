@@ -1,5 +1,5 @@
 /* Included before every file of the CAN fuzz test: the real chip headers, with
- * the instructions that a PC does not have taken out. */
+ * the instructions that a PC does not have taken out. Author: Mahad Faisal* (2026) */
 #include "main.h"
 #define __DSB() ((void)0)
 #define __ISB() ((void)0)

@@ -1,3 +1,4 @@
+/* ecu_current_residual_monitor.h. Author: Mahad Faisal* (2026) */
 #ifndef ECU_CURRENT_RESIDUAL_MONITOR_H_
 #define ECU_CURRENT_RESIDUAL_MONITOR_H_
 

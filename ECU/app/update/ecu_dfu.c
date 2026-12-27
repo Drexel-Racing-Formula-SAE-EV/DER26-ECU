@@ -1,4 +1,4 @@
-/* ecu_dfu.c - see ecu_dfu.h and dfu_shared.h. */
+/* ecu_dfu.c - see ecu_dfu.h and dfu_shared.h. Author: Mahad Faisal* (2026) */
 #include <stdio.h>
 #include <string.h>
 #include "app/update/ecu_dfu.h"

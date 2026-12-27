@@ -1,3 +1,4 @@
+/* ecu_driver_test_runner.c. Author: Mahad Faisal* (2026) */
 #include "support/fake_hal.h"
 
 #include "drivers/canbus.h"

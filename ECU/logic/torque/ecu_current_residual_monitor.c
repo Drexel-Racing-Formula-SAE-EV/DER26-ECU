@@ -1,3 +1,4 @@
+/* ecu_current_residual_monitor.c - see ecu_current_residual_monitor.h. Author: Mahad Faisal* (2026) */
 #include "logic/torque/ecu_current_residual_monitor.h"
 
 #include <math.h>

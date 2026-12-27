@@ -1,3 +1,4 @@
+# Author: Mahad Faisal* (2026)
 CC ?= gcc
 CLANG ?= clang
 BUILD_DIR := build

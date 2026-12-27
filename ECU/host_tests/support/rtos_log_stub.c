@@ -1,4 +1,5 @@
-/* Host tests: no timeline, a mutex is always free, and no processor time is measured. */
+/* Host tests: no timeline, a mutex is always free, and no processor time is measured.
+ * Author: Mahad Faisal* (2026) */
 #include "shared/diag/lock_wait.h"
 #include "drivers/task_time.h"
 #include "shared/diag/task_wait.h"

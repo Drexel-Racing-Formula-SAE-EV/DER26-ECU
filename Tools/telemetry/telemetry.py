@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """Live CAN on the car: a Raspberry Pi saves every CAN message and shows the values on a web page.
 
     python3 telemetry.py                        CANable on USB, page on port 8080

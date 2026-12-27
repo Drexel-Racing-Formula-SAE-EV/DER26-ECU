@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Author: Mahad Faisal* (2026)
 set -euo pipefail
 ROOT="${1:-ECU}"
 APPS="$ROOT/app/tasks/apps_task.c"

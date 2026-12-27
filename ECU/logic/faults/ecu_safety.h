@@ -4,6 +4,7 @@
  * Small pure-logic helpers for ECU safety state machines. These functions are
  * intentionally independent of HAL/FreeRTOS so they can be exercised by host
  * SIL tests before touching the STM32 board.
+ * Author: Mahad Faisal* (2026)
  */
 
 #ifndef __ECU_SAFETY_H_

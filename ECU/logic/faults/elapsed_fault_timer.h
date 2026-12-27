@@ -1,3 +1,4 @@
+/* elapsed_fault_timer.h. Author: Mahad Faisal* (2026) */
 #ifndef ECU_ELAPSED_FAULT_TIMER_H_
 #define ECU_ELAPSED_FAULT_TIMER_H_
 

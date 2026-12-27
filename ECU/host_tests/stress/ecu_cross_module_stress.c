@@ -1,3 +1,4 @@
+/* ecu_cross_module_stress.c. Author: Mahad Faisal* (2026) */
 #include "support/fake_hal.h"
 
 #include "drivers/ams_link/ams.h"

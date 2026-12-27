@@ -1,4 +1,4 @@
-/* ecu_dfu.h - ECU side of its own USB bootloader (ECU_USB_BOOT=1). */
+/* ecu_dfu.h - ECU side of its own USB bootloader (ECU_USB_BOOT=1). Author: Mahad Faisal* (2026) */
 #ifndef ECU_DFU_H
 #define ECU_DFU_H
 #include "app/app.h"

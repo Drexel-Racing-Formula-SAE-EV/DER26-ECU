@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """Static contract gate for the ECU SD/CAN data logger."""
 from __future__ import annotations
 

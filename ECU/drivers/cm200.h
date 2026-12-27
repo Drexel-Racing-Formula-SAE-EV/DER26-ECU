@@ -5,6 +5,7 @@
  * messages.  The byte layouts and scale factors follow manual 0A-0163-04.
  * This module deliberately has no HAL or RTOS dependency so it can be fault-
  * injected in host tests.
+ * Author: Mahad Faisal* (2026)
  */
 
 #ifndef __CM200_H_

@@ -1,3 +1,4 @@
+/* sdc_persistent_fault_test.c. Author: Mahad Faisal* (2026) */
 #include <stdio.h>
 #include "logic/faults/ecu_safety.h"
 static int fails;

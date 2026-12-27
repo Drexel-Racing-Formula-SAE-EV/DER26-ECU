@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """timeline.py on a file of rtos_log_test, and response_time.py on made-up logs."""
 import json
 import re

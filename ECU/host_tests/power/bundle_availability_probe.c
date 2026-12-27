@@ -1,6 +1,7 @@
 /* Availability probe: measure how long the ECU holds zero authority after a
  * single lost power bundle, at the AMS's actual 10 Hz publication rate.
- * Uses the repository's own frame fixtures so the encoding is exact. */
+ * Uses the repository's own frame fixtures so the encoding is exact.
+ * Author: Mahad Faisal* (2026) */
 
 #define main suppressed_consumer_main
 #include "ams_power_consumer_test.c"

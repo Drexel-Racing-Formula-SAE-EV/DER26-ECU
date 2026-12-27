@@ -1,3 +1,4 @@
+/* current_model_vector_dump.c. Author: Mahad Faisal* (2026) */
 #include <stdio.h>
 #include <string.h>
 

@@ -1,3 +1,4 @@
+/* ams_power_integration_test.c. Author: Mahad Faisal* (2026) */
 #include "drivers/ams_link/ams.h"
 
 #include <stdio.h>

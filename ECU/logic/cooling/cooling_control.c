@@ -1,6 +1,7 @@
 /*
  * cooling_control.c
  * Flow, plausibility and pump command. Temperatures and pressure: drivers/sensors/sensor.c.
+ * Author: Mahad Faisal* (2026)
  */
 #include "logic/cooling/cooling_control.h"
 #include "config/ecu_config.h"

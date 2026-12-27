@@ -1,3 +1,4 @@
+/* ecu_torque_clamp.h. Author: Mahad Faisal* (2026) */
 #ifndef ECU_TORQUE_CLAMP_H_
 #define ECU_TORQUE_CLAMP_H_
 

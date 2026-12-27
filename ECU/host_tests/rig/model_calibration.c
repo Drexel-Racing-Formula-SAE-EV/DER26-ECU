@@ -1,4 +1,4 @@
-/* The calibration of the torque clamp test, for RIG_BUILD=model. */
+/* The calibration of the torque clamp test, for RIG_BUILD=model. Author: Mahad Faisal* (2026) */
 #define main unused_torque_clamp_main
 #include "../power/torque_clamp_test.c"
 #undef main

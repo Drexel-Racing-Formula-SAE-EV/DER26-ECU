@@ -2,6 +2,7 @@
  * ecu_safety.c
  *
  * Pure ECU safety helpers used by production tasks and host SIL tests.
+ * Author: Mahad Faisal* (2026)
  */
 
 #include <stddef.h>

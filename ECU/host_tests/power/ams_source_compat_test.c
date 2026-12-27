@@ -1,3 +1,4 @@
+/* ams_source_compat_test.c. Author: Mahad Faisal* (2026) */
 #include "logic/power_limit/ams_power_can.h"
 #include "drivers/ams_link/ams_power_consumer.h"
 #include "config/ecu_config.h"

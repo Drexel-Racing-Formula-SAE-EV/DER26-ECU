@@ -1,3 +1,4 @@
+/* calibration_artifact_test.c. Author: Mahad Faisal* (2026) */
 #include "logic/torque/ecu_pack_current_calibration.h"
 #include "logic/torque/ecu_pack_current_model.h"
 

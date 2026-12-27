@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Author: Mahad Faisal* (2026)
 set -euo pipefail
 
 # Host parser/type-check pass for every ECU application source. This is not a

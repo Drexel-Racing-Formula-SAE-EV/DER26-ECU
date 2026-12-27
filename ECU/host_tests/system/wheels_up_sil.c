@@ -1,4 +1,5 @@
-/* Replay an AMS mailbox capture through the production ECU CAN decoder. */
+/* Replay an AMS mailbox capture through the production ECU CAN decoder.
+ * Author: Mahad Faisal* (2026) */
 #include "drivers/ams_link/ams.h"
 #include "drivers/cm200.h"
 #include "logic/faults/ecu_safety.h"

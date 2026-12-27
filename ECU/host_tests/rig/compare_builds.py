@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """Check that two versions of the ECU send the same inverter messages.
 
     compare_builds.py <old ECU folder> <new ECU folder> [random drives, 1000] [build ...]

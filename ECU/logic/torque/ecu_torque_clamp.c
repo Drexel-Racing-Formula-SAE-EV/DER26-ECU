@@ -1,3 +1,4 @@
+/* ecu_torque_clamp.c - see ecu_torque_clamp.h. Author: Mahad Faisal* (2026) */
 #include "logic/torque/ecu_torque_clamp.h"
 
 #include <math.h>

@@ -1,4 +1,4 @@
-/* ecu_ams_flash.c - see ecu_ams_flash.h. */
+/* ecu_ams_flash.c - see ecu_ams_flash.h. Author: Mahad Faisal* (2026) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

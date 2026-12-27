@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """Run every ECU fault scenario and compare with the expected outcome.
 usage: run_rig.py <rig binary> [random runs] [drive] [relaxed]
 D  keeps driving, ready-to-drive and AIRs untouched, full torque at the end

@@ -1,3 +1,4 @@
+# Author: Mahad Faisal* (2026)
 """der who, events, crash, hold and bench: what the boards tell beyond single values."""
 import argparse
 import re

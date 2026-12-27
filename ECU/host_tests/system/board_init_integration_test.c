@@ -1,3 +1,4 @@
+/* board_init_integration_test.c. Author: Mahad Faisal* (2026) */
 #include "support/fake_hal.h"
 #include "app/board.h"
 #include "config/ecu_config.h"

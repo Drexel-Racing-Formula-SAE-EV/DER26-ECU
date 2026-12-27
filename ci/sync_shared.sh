@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Author: Mahad Faisal* (2026)
 # Copy the files that must be the same in both repos from a DER26-AMS checkout.
 #   ci/sync_shared.sh <DER26-AMS>           copy
 #   ci/sync_shared.sh <DER26-AMS> --check   only compare, as CI does with DER26-AMS main

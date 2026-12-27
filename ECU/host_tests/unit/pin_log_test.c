@@ -1,4 +1,5 @@
-/* Fault input pins: first edge, shortest pulse, the cap and the end of a burst. */
+/* Fault input pins: first edge, shortest pulse, the cap and the end of a burst.
+ * Author: Mahad Faisal* (2026) */
 #include <assert.h>
 #include <stdio.h>
 #include "app/logging/ecu_pin_log.h"

@@ -1,3 +1,4 @@
+/* ecu_pack_current_calibration.c - see ecu_pack_current_calibration.h. Author: Mahad Faisal* (2026) */
 #include "logic/torque/ecu_pack_current_calibration.h"
 
 /* Deliberately invalid checked-in calibration. The full schema is populated

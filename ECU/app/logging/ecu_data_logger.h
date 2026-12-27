@@ -1,6 +1,7 @@
 /*
  * ecu_data_logger.h
  * Non-safety SD/CAN logger for DER26 ECU bench and vehicle data capture.
+ * Author: Mahad Faisal* (2026)
  */
 #ifndef INC_EXT_DRIVERS_ECU_DATA_LOGGER_H_
 #define INC_EXT_DRIVERS_ECU_DATA_LOGGER_H_

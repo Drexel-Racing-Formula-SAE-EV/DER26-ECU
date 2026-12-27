@@ -2,6 +2,7 @@
  * cooling_control.h
  * Pure conversion, plausibility and pump-command logic for the DER26 ECU.
  * This module owns no GPIO and no torque authority.
+ * Author: Mahad Faisal* (2026)
  */
 #ifndef INC_EXT_DRIVERS_COOLING_CONTROL_H_
 #define INC_EXT_DRIVERS_COOLING_CONTROL_H_

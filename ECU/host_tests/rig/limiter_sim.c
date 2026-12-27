@@ -1,6 +1,7 @@
 /* The measured-current limiter against the ECU rig's motor and pack, for every
  * mix of speed, bus voltage, efficiency and current delay. The real tasks run.
- * usage: limiter_sim [check]   check: fail when the response is out of bounds */
+ * usage: limiter_sim [check]   check: fail when the response is out of bounds
+ * Author: Mahad Faisal* (2026) */
 #define RIG_MAIN rig_main
 #include "ecu_rig.c"
 #include <sys/mman.h>

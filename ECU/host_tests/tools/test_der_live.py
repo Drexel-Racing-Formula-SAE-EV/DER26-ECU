@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """der live: a played log gives the numbers of the log decoder, for every message that is known."""
 import csv
 import random

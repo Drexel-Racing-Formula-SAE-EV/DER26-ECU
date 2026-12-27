@@ -1,3 +1,4 @@
+/* stm32f7xx_hal.h. Author: Mahad Faisal* (2026) */
 #ifndef HOST_STM32F7XX_HAL_H
 #define HOST_STM32F7XX_HAL_H
 

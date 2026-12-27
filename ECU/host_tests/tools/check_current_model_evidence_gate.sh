@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Author: Mahad Faisal* (2026)
 set -euo pipefail
 ROOT="${1:-ECU}"
 MODEL_H="$ROOT/logic/torque/ecu_pack_current_model.h"

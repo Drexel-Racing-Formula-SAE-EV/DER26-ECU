@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Author: Mahad Faisal* (2026)
 set -euo pipefail
 
 # Whole-application GCC analyzer pass for the buildable bench profile. This

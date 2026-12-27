@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """Check that the time-critical functions really run from fast memory (ITCM).
 
     check_fast_code.py <release ELF> [...]

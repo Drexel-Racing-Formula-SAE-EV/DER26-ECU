@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """Make a log with invented numbers, to try the page without a car.
 
     python3 demo_log.py demo.BIN

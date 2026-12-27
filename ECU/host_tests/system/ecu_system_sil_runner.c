@@ -4,6 +4,7 @@
  * ECU host-side system SIL/fault-injection tests. This is intentionally pure
  * C desktop logic. It does not prove pin wiring, ADC calibration, or real CAN
  * timing; it stress-tests the safety logic that gates RTD and CM200 torque.
+ * Author: Mahad Faisal* (2026)
  */
 
 #include "drivers/ams_link/ams.h"

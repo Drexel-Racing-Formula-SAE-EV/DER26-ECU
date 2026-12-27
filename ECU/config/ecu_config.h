@@ -3,6 +3,7 @@
  *
  * Safety-critical build contract for the DER26 ECU.  Keep hardware semantics
  * here instead of relying on generated CubeMX net names.
+ * Author: Mahad Faisal* (2026)
  */
 
 #ifndef __ECU_CONFIG_H_

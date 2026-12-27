@@ -1,3 +1,4 @@
+# Author: Mahad Faisal* (2026)
 """The lists of the boards, ECU/shared/values/values.h: anything larger than eight bytes, word by word.
 And the held values of a bench build."""
 import struct

@@ -1,4 +1,5 @@
 /* Written by Tools/settings.py from config/settings.toml. Change it there.
+ * Author: Mahad Faisal* (2026)
  * Included by ecu_config.h, after the switches of the build. */
 #ifndef ECU_SETTINGS_H
 #define ECU_SETTINGS_H

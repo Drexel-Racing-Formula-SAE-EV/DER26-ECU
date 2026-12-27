@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Author: Mahad Faisal* (2026)
 # On the Pi: sudo bash Tools/telemetry/install.sh
 # Copies what it needs to /opt/der26 and starts them at every boot.
 set -euo pipefail

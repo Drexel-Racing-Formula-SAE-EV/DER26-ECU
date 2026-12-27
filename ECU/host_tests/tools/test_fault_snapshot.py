@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """fault_snapshot.py: every reading of the AMS's 0x6CB comes back, and lost frames leave gaps."""
 import csv
 import random

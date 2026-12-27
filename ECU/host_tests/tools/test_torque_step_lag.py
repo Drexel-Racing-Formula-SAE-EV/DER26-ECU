@@ -1,3 +1,4 @@
+# Author: Mahad Faisal* (2026)
 """Exercise lag measurement with signed steps, a missing frame, and enable guard."""
 import struct
 import subprocess

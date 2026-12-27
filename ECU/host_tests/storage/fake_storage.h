@@ -1,3 +1,4 @@
+/* fake_storage.h. Author: Mahad Faisal* (2026) */
 #ifndef ECU_HOST_FAKE_STORAGE_H
 #define ECU_HOST_FAKE_STORAGE_H
 #include "ff.h"

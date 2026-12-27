@@ -1,4 +1,4 @@
-/* sd_card_sim.c - see the header. */
+/* sd_card_sim.c - see the header. Author: Mahad Faisal* (2026) */
 #include "storage/sd_card_sim.h"
 
 #include <string.h>

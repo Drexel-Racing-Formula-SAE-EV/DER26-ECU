@@ -6,6 +6,7 @@
  *
  * It is intentionally below all ECU control tasks, owns no safety state, and drops
  * logger records rather than blocking an ISR or changing torque authority.
+ * Author: Mahad Faisal* (2026)
  */
 #include "app/logging/ecu_data_logger.h"
 

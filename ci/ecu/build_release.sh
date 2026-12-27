@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Author: Mahad Faisal* (2026)
 # Build a flashable release with the settings saved in ci/ecu/presets.
 #   ci/ecu/build_release.sh [preset] [output directory]
 set -euo pipefail

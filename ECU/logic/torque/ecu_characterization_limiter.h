@@ -26,6 +26,7 @@
  * The latched fault is reported through current_model_residual_fault, so the
  * existing hard-fault, error-task and commit paths remove torque unchanged.
  * Nothing here qualifies the calibration artifact or any drive release.
+ * Author: Mahad Faisal* (2026)
  */
 #ifndef ECU_CHARACTERIZATION_LIMITER_H
 #define ECU_CHARACTERIZATION_LIMITER_H

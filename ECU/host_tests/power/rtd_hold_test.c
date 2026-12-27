@@ -1,5 +1,5 @@
 /* Short faults must not drop ready-to-drive (which also pulses the AIRs open);
- * lasting or real ones must. Torque is cut at once in every case. */
+ * lasting or real ones must. Torque is cut at once in every case. Author: Mahad Faisal* (2026) */
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

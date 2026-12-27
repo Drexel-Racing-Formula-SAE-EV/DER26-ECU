@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """decode_can_log.py --plot: real units, one numeric column per signal, empty when nothing is new."""
 import csv
 import random

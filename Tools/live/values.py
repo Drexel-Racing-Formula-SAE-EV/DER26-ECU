@@ -1,3 +1,4 @@
+# Author: Mahad Faisal* (2026)
 """Names and numbers of one CAN message. The log decoder knows most of them, can/messages.toml the rest."""
 import re
 import sys

@@ -1,3 +1,4 @@
+/* cmsis_os.h. Author: Mahad Faisal* (2026) */
 #ifndef HOST_CMSIS_OS_H
 #define HOST_CMSIS_OS_H
 #include <stdbool.h>

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Author: Mahad Faisal* (2026)
 # RIG_BUILD=drive builds the 60S driving profile instead of wheels-up.
 # RIG_BUILD=model builds the 75S vehicle profile, whose battery step is the current model, with
 # the calibration of power/torque_clamp_test.c. The real one doesn't exist yet.

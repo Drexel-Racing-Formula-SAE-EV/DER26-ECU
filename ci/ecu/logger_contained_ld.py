@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """Linker script for ECU_LOGGER_CONTAINED=1, made from the normal one.
 
     logger_contained_ld.py NORMAL.ld OUT.ld

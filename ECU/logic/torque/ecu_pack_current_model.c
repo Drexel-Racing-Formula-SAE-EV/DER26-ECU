@@ -1,3 +1,4 @@
+/* ecu_pack_current_model.c - see ecu_pack_current_model.h. Author: Mahad Faisal* (2026) */
 #include "logic/torque/ecu_pack_current_model.h"
 
 #include <float.h>

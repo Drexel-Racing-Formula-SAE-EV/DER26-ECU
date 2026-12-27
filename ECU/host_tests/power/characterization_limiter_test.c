@@ -1,4 +1,4 @@
-/* Host tests for the wheels-up characterization limiter. */
+/* Host tests for the wheels-up characterization limiter. Author: Mahad Faisal* (2026) */
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>

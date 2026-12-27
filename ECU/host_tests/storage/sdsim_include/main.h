@@ -1,4 +1,4 @@
-/* The parts of the board header that the real SD driver uses. */
+/* The parts of the board header that the real SD driver uses. Author: Mahad Faisal* (2026) */
 #ifndef ECU_HOST_SDSIM_MAIN_H
 #define ECU_HOST_SDSIM_MAIN_H
 #include "../../include/main.h"

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """Values of the car on a laptop with a USB CAN adapter. It only reads: nothing on the car changes,
 except with hold and bench, which only a bench build of the firmware takes.
 

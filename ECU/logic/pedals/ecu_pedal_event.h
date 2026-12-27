@@ -1,4 +1,5 @@
-/* ecu_pedal_event.h - when to send a torque command before the 10 ms cycle. */
+/* ecu_pedal_event.h - when to send a torque command before the 10 ms cycle.
+ * Author: Mahad Faisal* (2026) */
 #ifndef ECU_PEDAL_EVENT_H
 #define ECU_PEDAL_EVENT_H
 #include <stdbool.h>

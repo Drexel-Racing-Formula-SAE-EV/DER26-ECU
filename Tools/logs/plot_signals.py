@@ -1,3 +1,4 @@
+# Author: Mahad Faisal* (2026)
 """Signals of a CAN log for PlotJuggler: decode_can_log.py --plot.
 
 One row per millisecond with news, one numeric column per signal, real units. A cell is

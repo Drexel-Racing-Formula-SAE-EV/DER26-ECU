@@ -1,3 +1,4 @@
+/* ams_v036_golden_vector_test.c. Author: Mahad Faisal* (2026) */
 #include "drivers/ams_link/ams_power_consumer.h"
 
 #include <math.h>

@@ -1,4 +1,4 @@
-/* dfu_sender.c - see dfu_sender.h. Every command is safe to repeat. */
+/* dfu_sender.c - see dfu_sender.h. Every command is safe to repeat. Author: Mahad Faisal* (2026) */
 #include "app/update/dfu_sender.h"
 #include <string.h>
 

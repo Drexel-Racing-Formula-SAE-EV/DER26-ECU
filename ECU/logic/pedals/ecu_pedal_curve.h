@@ -1,3 +1,4 @@
+/* ecu_pedal_curve.h. Author: Mahad Faisal* (2026) */
 #ifndef ECU_PEDAL_CURVE_H
 #define ECU_PEDAL_CURVE_H
 

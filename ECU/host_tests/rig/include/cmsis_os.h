@@ -1,3 +1,4 @@
+/* cmsis_os.h. Author: Mahad Faisal* (2026) */
 #ifndef RIG_CMSIS_H
 #define RIG_CMSIS_H
 #include <stdbool.h>

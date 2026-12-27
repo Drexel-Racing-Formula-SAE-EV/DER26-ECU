@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """The AMS's pack current around a fault, 0x6CB: used by decode_can_log.py.
 
 Two CSV files per snapshot: *_ams_fault_N_20ms.csv has every reading of the last 20 ms,

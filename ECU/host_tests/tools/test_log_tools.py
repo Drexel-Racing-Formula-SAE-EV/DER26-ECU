@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """event_summary.py, read_crash.py and the crash and watchdog frames of decode_can_log.py."""
 import shutil
 import subprocess

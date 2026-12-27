@@ -1,4 +1,5 @@
-/* See ecu_characterization_limiter.h. ECU_MEASURED_CURRENT_LIMITER builds only. */
+/* See ecu_characterization_limiter.h. ECU_MEASURED_CURRENT_LIMITER builds only.
+ * Author: Mahad Faisal* (2026) */
 #include "logic/torque/ecu_characterization_limiter.h"
 
 #include <math.h>

@@ -1,4 +1,5 @@
-/* ecu_ams_link.c - see ecu_ams_link.h; frame formats in dfu_shared.h. */
+/* ecu_ams_link.c - see ecu_ams_link.h; frame formats in dfu_shared.h.
+ * Author: Mahad Faisal* (2026) */
 #include <stdio.h>
 #include <string.h>
 #include "app/update/ecu_ams_link.h"

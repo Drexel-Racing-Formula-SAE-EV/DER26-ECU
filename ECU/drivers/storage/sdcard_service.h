@@ -1,3 +1,4 @@
+/* sdcard_service.h. Author: Mahad Faisal* (2026) */
 #ifndef SDCARD_SERVICE_H
 #define SDCARD_SERVICE_H
 #include <stdbool.h>

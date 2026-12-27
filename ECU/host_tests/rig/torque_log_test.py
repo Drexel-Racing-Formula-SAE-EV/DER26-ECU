@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """Check the names that the log gives for less torque than the pedal asks for.
 usage: torque_log_test.py <rig binary> [random drives, 90] [drive]
 

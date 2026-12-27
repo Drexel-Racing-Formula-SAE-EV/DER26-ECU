@@ -1,4 +1,5 @@
-/* Pedal to CAN frame, through the real pedal and CAN tasks of the ECU rig. */
+/* Pedal to CAN frame, through the real pedal and CAN tasks of the ECU rig.
+ * Author: Mahad Faisal* (2026) */
 #define RIG_MAIN rig_main
 #include "ecu_rig.c"
 #include "logic/pedals/ecu_pedal_curve.h"

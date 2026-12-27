@@ -1,3 +1,4 @@
+# Author: Mahad Faisal* (2026)
 """Measure command-to-feedback and command-to-pack-current lag in DER26 CAN logs.
 
 The clock starts at the commanded torque echo (0x0AC), the first command

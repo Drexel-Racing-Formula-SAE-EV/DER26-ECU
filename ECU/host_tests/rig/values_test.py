@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """Check the values that a laptop can read (app/values_table.h). usage: values_test.py <ecu_rig>
 
 A normal drive and one with lost messages, with a request every millisecond (RIG_ASK):

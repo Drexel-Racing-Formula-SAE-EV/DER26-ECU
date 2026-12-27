@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """Tools/telemetry: reading both kinds of CANable, the log, the shared message list and the page."""
 import json
 import os

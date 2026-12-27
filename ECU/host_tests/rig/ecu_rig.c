@@ -1,6 +1,6 @@
 /* Runs the real ECU error, ready-to-drive, pedal, brake and CAN tasks together
  * on a simulated millisecond clock, against a simulated AMS, CM200, pedals,
- * pins, CAN bus and shutdown loop. One process per scenario. */
+ * pins, CAN bus and shutdown loop. One process per scenario. Author: Mahad Faisal* (2026) */
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>

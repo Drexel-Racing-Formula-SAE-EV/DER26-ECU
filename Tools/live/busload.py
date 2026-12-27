@@ -1,3 +1,4 @@
+# Author: Mahad Faisal* (2026)
 """der bus: how full the bus is, how often each message comes, and which are late or missing. It only listens."""
 import csv
 import sys

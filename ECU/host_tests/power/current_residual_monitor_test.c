@@ -1,3 +1,4 @@
+/* current_residual_monitor_test.c. Author: Mahad Faisal* (2026) */
 #include <assert.h>
 #include <stdio.h>
 

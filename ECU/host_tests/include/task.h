@@ -1,3 +1,4 @@
+/* task.h. Author: Mahad Faisal* (2026) */
 #ifndef HOST_TASK_H
 #define HOST_TASK_H
 #include <stdint.h>

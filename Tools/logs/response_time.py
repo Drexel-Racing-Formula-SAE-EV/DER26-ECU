@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """Does every task still finish within its period, in the worst case of what was measured?
 
     python Tools/logs/response_time.py CAN012.BIN [more logs]

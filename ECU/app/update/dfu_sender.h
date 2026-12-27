@@ -1,4 +1,4 @@
-/* dfu_sender.h - hardware-independent CAN side of an AMS update. */
+/* dfu_sender.h - hardware-independent CAN side of an AMS update. Author: Mahad Faisal* (2026) */
 #ifndef DFU_SENDER_H
 #define DFU_SENDER_H
 #include "shared/boot/dfu_shared.h"

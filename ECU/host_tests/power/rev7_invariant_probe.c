@@ -1,6 +1,7 @@
 /* Independent probe of the Revision 7 non-negotiable torque-clamp invariants.
  * Reuses the repository test fixtures for a realistic calibration, but asserts
- * the contract-level properties rather than the implementation's own cases. */
+ * the contract-level properties rather than the implementation's own cases.
+ * Author: Mahad Faisal* (2026) */
 
 #define main suppressed_repo_main
 #include "torque_clamp_test.c"

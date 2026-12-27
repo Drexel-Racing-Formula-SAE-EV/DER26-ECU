@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """Static DER26-CAN-V4 ECU contract gate.
 
 This gate intentionally checks source-level invariants that are easy to break in

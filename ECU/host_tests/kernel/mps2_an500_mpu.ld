@@ -1,6 +1,6 @@
 /* mps2_an500.ld with the places of the kernel port with memory protection, as
  * ci/ecu/logger_contained_ld.py makes them for the board, and the simulated SD card in
- * the 16 MB at 0x60000000. */
+ * the 16 MB at 0x60000000. Author: Mahad Faisal* (2026) */
 ENTRY(Reset_Handler)
 MEMORY
 {

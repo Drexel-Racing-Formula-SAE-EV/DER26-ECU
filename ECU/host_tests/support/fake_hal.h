@@ -1,3 +1,4 @@
+/* fake_hal.h. Author: Mahad Faisal* (2026) */
 #ifndef ECU_HOST_FAKE_HAL_H
 #define ECU_HOST_FAKE_HAL_H
 

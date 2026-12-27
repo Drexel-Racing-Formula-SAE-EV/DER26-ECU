@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Mahad Faisal* (2026)
 """List every crash of both boards in a folder of SD logs.
 
 usage: read_crash.py LOG_FOLDER [AMS.elf] [ECU.elf] ...

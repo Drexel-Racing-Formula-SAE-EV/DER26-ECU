@@ -1,3 +1,4 @@
+# Author: Mahad Faisal* (2026)
 """Where the messages come from: a USB CAN adapter through python-can, or a CAN###.BIN log."""
 import sys
 import time

@@ -1,3 +1,4 @@
+/* fake_hal.c - see fake_hal.h. Author: Mahad Faisal* (2026) */
 #include "support/fake_hal.h"
 #include "board/stm32f767.h"
 #include "cmsis_os.h"
