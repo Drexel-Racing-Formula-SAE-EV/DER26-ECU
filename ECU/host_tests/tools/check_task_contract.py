@@ -6,7 +6,7 @@ import sys
 root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "ECU").resolve()
 app = (root / "app/app.c").read_text()
 task_dir = root / "app/tasks"
-expected = ["cli", "rtd", "error", "canbus", "bse", "apps", "bppc", "acc", "dashboard", "cool"]
+expected = ["cli", "rtd", "error", "canbus", "can_rx", "bse", "apps", "bppc", "acc", "dashboard", "cool"]
 best_effort = ["logger"]
 errors = []
 for name in expected:
@@ -61,4 +61,4 @@ if errors:
     print("ERROR ECU task contract gate")
     print("\n".join(errors))
     sys.exit(1)
-print("PASS 10 safety tasks are startup-gated and 1 best-effort logger task is statically created/non-gating")
+print("PASS 11 safety tasks are startup-gated and 1 best-effort logger task is statically created/non-gating")

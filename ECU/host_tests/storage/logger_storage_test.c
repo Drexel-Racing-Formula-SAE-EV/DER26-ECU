@@ -124,7 +124,7 @@ void osDelay(uint32_t ms)
     const uint8_t data[8] = {1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u};
     sd_sim_ms += ms;
     if(!running) return;
-    ecu_data_logger_can_rx_isr(0x100u, true, false, 8u, data, true, false, true);
+    ecu_data_logger_can_rx(0x100u, true, false, 8u, data, true, false, true, HAL_GetTick());
     if(commands)
     {
         /* What the command line asks for, one after the other. */
@@ -141,20 +141,20 @@ void osDelay(uint32_t ms)
         const uint8_t quiet[8] = {0xC9u};
         const uint8_t noise[8] = {0x12u, 5u, 255u, 0u, 2u, 4u, 7u, (4u << 5u) | 13u};
         const bool blocked = (sd_sim_ms >= 4000u) && (sd_sim_ms < 6500u);
-        ecu_data_logger_can_rx_isr(0x6C3u, true, false, 8u, blocked ? why : quiet, true, false, true);
+        ecu_data_logger_can_rx(0x6C3u, true, false, 8u, blocked ? why : quiet, true, false, true, HAL_GetTick());
         if((sd_sim_ms / 1000u) != ((sd_sim_ms - ms) / 1000u))
         {
-            ecu_data_logger_can_rx_isr(0x6C4u, true, false, 8u, noise, true, false, true);
+            ecu_data_logger_can_rx(0x6C4u, true, false, 8u, noise, true, false, true, HAL_GetTick());
             if(sd_sim_ms < 9000u) can_errors_note(&app.can_errors, 1u);
             const uint8_t chip3[8] = {0x02u, 1u, 0x13u, 0x88u, 0xFFu, 0xCEu, 0x0Cu, 0x80u};
             const uint8_t cpu[8] = {0x04u, 0x21u, 0x0Cu, 0xDAu, 0x01u, 0x9Cu, 0u, (sd_sim_ms >= 6000u) ? 3u : 0u};
-            ecu_data_logger_can_rx_isr(0x6C6u, true, false, 8u, chip3, true, false, true);
-            ecu_data_logger_can_rx_isr(0x6C6u, true, false, 8u, cpu, true, false, true);
+            ecu_data_logger_can_rx(0x6C6u, true, false, 8u, chip3, true, false, true, HAL_GetTick());
+            ecu_data_logger_can_rx(0x6C6u, true, false, 8u, cpu, true, false, true, HAL_GetTick());
             uint8_t part[8];
             crash_frame_encode(&ams_crash, (uint8_t)((sd_sim_ms / 1000u) % CRASH_FRAME_PARTS), 0u, part);
-            ecu_data_logger_can_rx_isr(0x6C5u, true, false, 8u, part, true, false, true);
+            ecu_data_logger_can_rx(0x6C5u, true, false, 8u, part, true, false, true, HAL_GetTick());
             crash_calls_encode(&ams_calls, (uint8_t)((sd_sim_ms / 1000u) % CRASH_CALLS_PARTS), 0u, part);
-            ecu_data_logger_can_rx_isr(0x6C5u, true, false, 8u, part, true, false, true);
+            ecu_data_logger_can_rx(0x6C5u, true, false, 8u, part, true, false, true, HAL_GetTick());
         }
         app.imd_fail = (sd_sim_ms >= 5000u) && (sd_sim_ms < 5400u);
         app.canbus_fault = (sd_sim_ms >= 7000u) && (sd_sim_ms < 9500u);

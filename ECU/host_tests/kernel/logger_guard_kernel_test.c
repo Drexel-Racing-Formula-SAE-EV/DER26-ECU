@@ -67,7 +67,7 @@ static void can_fn(void *arg)
         const uint8_t data[8] = {1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u};
         on_time(1u, 5u, &last);
         taskENTER_CRITICAL();
-        ecu_data_logger_can_rx_isr(0x100u, true, false, 8u, data, true, false, true);
+        ecu_data_logger_can_rx(0x100u, true, false, 8u, data, true, false, true, HAL_GetTick());
         taskEXIT_CRITICAL();
     }
 }
