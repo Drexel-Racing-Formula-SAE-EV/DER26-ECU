@@ -14,6 +14,8 @@ TickType_t xTaskGetTickCount(void);
 TaskHandle_t xTaskGetCurrentTaskHandle(void);
 TickType_t xTaskPeriodicDelay(TickType_t *last, TickType_t period);
 void vTaskSuspend(TaskHandle_t task);
+uint32_t ulTaskNotifyTake(BaseType_t clear, TickType_t longest);
+void vTaskNotifyGiveFromISR(TaskHandle_t task, BaseType_t *woken);
 #define taskSCHEDULER_SUSPENDED 0
 #define taskSCHEDULER_NOT_STARTED 1
 #define taskSCHEDULER_RUNNING 2

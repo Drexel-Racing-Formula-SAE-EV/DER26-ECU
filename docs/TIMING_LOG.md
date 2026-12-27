@@ -11,7 +11,7 @@ What the scheduler does, for the log only: nothing here acts on the car.
 - **Mutexes:** longest wait, who waited, who had it, number of waits and time-outs.
 - **Queues:** most ever used, size, lost.
 
-A task that ran late starts its next cycle at the next multiple of its period. Before, it started at once. The pedal, CAN, cell chip, estimator and logger tasks wait in their own way as before and only count.
+A task that ran late starts its next cycle at the next multiple of its period. Before, it started at once. The pedal, CAN, cell chip, estimator and logger tasks wait in their own way as before and only count. The command line sleeps until a typed line wakes it, so it is never late.
 
 Does every task still fit its period if everything takes its longest time at once?
 
