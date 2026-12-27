@@ -21,6 +21,8 @@ behaves as before. `META###.TXT` has `test_relaxed=` and `EVT###.CSV` an
 | Torque echo wrong (driving build) | Latched fault | Fault if the inverter reports more torque than the last commands asked for. Less is only logged |
 | Inverter lost for 50 ms or more, or torque stopped for 0.5 s with the pedal pressed | Pedal has to be lifted after some of them | No torque until the pedal has been lifted, always |
 | Fault input during the start sound | Start again | Under 200 ms the start goes on, torque stays 0. The start ends only once the fault is cleared |
+| Cell, temperature or current readings missing at the AMS | Only cuts torque, at once | Torque goes on as long as the AMS still sends a limit above 0 A, which it holds for 1 s. Without a current reading for 0.4 s torque is cut |
+| Motor temperature outside -50 to 200 C (`wheels-up-60s` only) | No torque | Only logged, until the sensor is fixed. The coolant and inverter temperatures in the same message still count |
 | Thermistors missing (of 24) | Torque cut below 16 | Below 12, the floor of the AMS |
 
 ## What does not change
