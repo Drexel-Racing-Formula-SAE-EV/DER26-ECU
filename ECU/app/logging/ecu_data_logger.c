@@ -76,7 +76,7 @@ typedef enum
     LOGGER_REQUEST_NEW
 } logger_request_t;
 
-/* Written by the CAN interrupt, and by the logger and the accelerometer task for the
+/* Written by the CAN receive task, and by the logger and the accelerometer task for the
  * ECU's own frames. */
 static struct
 {
@@ -574,7 +574,7 @@ static bool open_session(const app_data_t *app)
 
 static bool stop_session(void)
 {
-    /* Stop the ISR producer before draining and closing the files. */
+    /* Stop the producer before draining and closing the files. */
     g_logger.capture_active = false;
     g_logger.diag.active = false;
 
@@ -1082,7 +1082,7 @@ TaskHandle_t ecu_data_logger_task_start(void *app_data)
     return logger_task_handle;
 }
 
-/* From the CAN interrupt, or with that interrupt off. */
+/* From the CAN receive task, or with interrupts off. */
 static inline __attribute__((always_inline)) void ring_put(uint32_t id, uint8_t dlc, uint8_t flags,
                                                            const uint8_t data[8], uint32_t ms)
 {
@@ -1110,18 +1110,19 @@ static inline __attribute__((always_inline)) void ring_put(uint32_t id, uint8_t 
     if(used > raw_ring.high_water) raw_ring.high_water = used;
 }
 
-void ecu_data_logger_can_rx_isr(uint32_t id,
-                                bool is_standard,
-                                bool is_remote,
-                                uint8_t dlc,
-                                const uint8_t data[8],
-                                bool known_ams,
-                                bool known_cm200,
-                                bool parsed)
+void ecu_data_logger_can_rx(uint32_t id,
+                            bool is_standard,
+                            bool is_remote,
+                            uint8_t dlc,
+                            const uint8_t data[8],
+                            bool known_ams,
+                            bool known_cm200,
+                            bool parsed,
+                            uint32_t now_ms)
 {
     if(is_standard && !is_remote && (dlc == 8u) && (data != NULL))
     {
-        ecu_event_log_can_isr(id, data, HAL_GetTick());
+        ecu_event_log_can_isr(id, data, now_ms);
     }
     if(data == NULL) return;
     const uint8_t flags = (is_standard ? (1u << 0u) : 0u) |
@@ -1129,7 +1130,7 @@ void ecu_data_logger_can_rx_isr(uint32_t id,
                           (known_ams ? (1u << 2u) : 0u) |
                           (known_cm200 ? (1u << 3u) : 0u) |
                           (parsed ? (1u << 4u) : 0u);
-    ring_put(id, dlc, flags, data, HAL_GetTick());
+    ring_put(id, dlc, flags, data, now_ms);
 }
 
 void ecu_data_logger_own(uint32_t id, const uint8_t data[8], uint32_t ms)

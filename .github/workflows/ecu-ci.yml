@@ -189,7 +189,7 @@ jobs:
             --elf build/DER26-ECU.elf \
             --max-text 220000 \
             --max-data 16384 \
-            --max-bss 116224
+            --max-bss 122880
 
       - name: Check that time-critical code is in fast memory
         run: |

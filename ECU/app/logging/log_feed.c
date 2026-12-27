@@ -182,8 +182,8 @@ static void capture(const app_data_t *app, log_feed_t *f)
 
 static void to_ring(uint32_t id, const uint8_t payload[8])
 {
-    taskENTER_CRITICAL();   /* the CAN interrupt writes the ring too */
-    ecu_data_logger_can_rx_isr(id, true, false, 8u, payload, false, false, false);
+    taskENTER_CRITICAL();   /* the CAN receive task writes the ring too */
+    ecu_data_logger_can_rx(id, true, false, 8u, payload, false, false, false, HAL_GetTick());
     taskEXIT_CRITICAL();
     if(ECU_PI_BROADCAST) ecu_broadcast_add(id, payload);
 }

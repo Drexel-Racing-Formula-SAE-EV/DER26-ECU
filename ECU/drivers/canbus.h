@@ -37,7 +37,7 @@
 /* FIFO1 carries only the passive AMS detail range. Drain at most this many
  * frames per entry: FIFO1 stays pending while non-empty, and on tail-chain the
  * NVIC prefers the lower-numbered RX0 vector at equal priority, so protected
- * FIFO0 traffic waits behind at most this many detail parses. */
+ * FIFO0 traffic waits behind at most this many detail frames. */
 #define CANBUS_RX1_ISR_BUDGET  2u
 /* Hold after a FIFO0 overrun/receive fault before torque may be re-enabled:
  * longer than one 100-ms AMS protected bundle period. */
@@ -93,7 +93,6 @@ typedef struct {
     CAN_HandleTypeDef *hcan;
     CAN_TxHeaderTypeDef *tx_header;
     uint32_t tx_mailbox;
-    canbus_packet_t rx_packet;
     QueueHandle_t tx_queue;
     StaticQueue_t tx_queue_control;
     uint8_t tx_queue_storage[CANBUS_TX_QUEUE_LENGTH * sizeof(canbus_tx_request_t)];

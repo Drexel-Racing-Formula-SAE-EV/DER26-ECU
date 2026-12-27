@@ -1,6 +1,6 @@
 /* can_fuzz_test.c - random CAN frames into the ECU message readers, built with
  * the address and undefined-behaviour checkers. Real code: the receive
- * interrupt with all its readers (AMS, inverter, AMS serial link, event log,
+ * interrupt, the receive task with all its readers (AMS, inverter, AMS serial link, event log,
  * raw log), and the event log rows made from what they read. The random numbers
  * start from a fixed seed, so a failure repeats: can_fuzz_test [seed] [seconds] */
 #include <stdio.h>
@@ -9,7 +9,9 @@
 #include <time.h>
 #include "app/logging/ecu_data_logger.c"
 #include "app/logging/ecu_event_log.h"
+#include "app/tasks/can_rx_task.h"
 #include "app/update/ecu_ams_link.h"
+#include "drivers/can_rx_queue.h"
 #include "app/values_table.h"
 #include "shared/boot/dfu_shared.h"
 
@@ -28,6 +30,7 @@ static uint32_t tick;
 static unsigned seed = 1u;
 static unsigned long frames;
 static uint32_t waiting;
+static bool fail_next;
 
 uint32_t osKernelGetTickCount(void) { return tick; }
 uint32_t HAL_GetTick(void) { return tick; }
@@ -55,7 +58,7 @@ HAL_StatusTypeDef HAL_CAN_GetRxMessage(CAN_HandleTypeDef *can, uint32_t fifo, CA
     CHECK((can == &hcan) && (fifo <= CAN_RX_FIFO1) && (waiting != 0u));
     waiting--;
     frames++;
-    if(rnd(500u) == 0u) return HAL_ERROR;
+    if(fail_next || (rnd(500u) == 0u)) { fail_next = false; return HAL_ERROR; }
     memset(header, 0, sizeof(*header));
     header->RTR = (rnd(20u) == 0u) ? CAN_RTR_REMOTE : CAN_RTR_DATA;
     header->IDE = (rnd(20u) == 0u) ? CAN_ID_EXT : CAN_ID_STD;
@@ -85,6 +88,49 @@ HAL_StatusTypeDef HAL_CAN_GetRxMessage(CAN_HandleTypeDef *can, uint32_t fifo, CA
     return HAL_OK;
 }
 
+/* Room for the messages that the car needs, order, ages, and what is lost when the task
+ * does not run at all. */
+static void test_queue(void)
+{
+    can_rx_frame_t f = {0};
+    for(uint32_t round = 0u; round < 5u; round++)
+    {
+        const uint32_t start = can_rx_written(), lost = can_rx_queue_lost();
+        CHECK(can_rx_taken() == start);
+        for(uint32_t i = 0u; i < CAN_RX_QUEUE_LENGTH; i++)
+        {
+            f.tick = i;
+            f.needed = false;
+            const bool passive = can_rx_put_isr(&f);
+            CHECK(passive == ((can_rx_written() - start - (passive ? 1u : 0u)) < (CAN_RX_QUEUE_LENGTH - CAN_RX_QUEUE_RESERVED)));
+            f.needed = true;
+            CHECK(passive || can_rx_put_isr(&f) || ((can_rx_written() - start) == CAN_RX_QUEUE_LENGTH));
+        }
+        CHECK(((can_rx_written() - start) == CAN_RX_QUEUE_LENGTH) && !can_rx_put_isr(&f));
+        CHECK((can_rx_queue_lost() > lost) && (can_rx_queue_most() == CAN_RX_QUEUE_LENGTH));
+        for(uint32_t i = 0u; i < CAN_RX_QUEUE_LENGTH; i++) CHECK(can_rx_take(&f) && (f.tick == i));
+        CHECK(!can_rx_take(&f));
+    }
+}
+
+/* A receive fault may clear only by messages that came after it. */
+static void test_fault_mark(void)
+{
+    canbus_t *const canbus = &app.board.canbus;
+    can_rx_frame_t f = {.id = CM200_FAULTS_CAN_ID, .tick = tick, .length = 8u, .is_standard = true, .needed = true};
+    CHECK(can_rx_put_isr(&f) && can_rx_put_isr(&f));
+    waiting = 1u;
+    fail_next = true;
+    HAL_CAN_RxFifo0MsgPendingCallback(&hcan);
+    CHECK(app.canbus_rx_fault && (app.can_rx_fault_accept_mark == canbus->rx0_accepted_count));
+    can_rx_drain(&app);
+    CHECK(app.can_rx_fault_accept_mark == canbus->rx0_accepted_count);
+    CHECK(can_rx_put_isr(&f));
+    can_rx_drain(&app);
+    CHECK((app.can_rx_fault_accept_mark + 1u) == canbus->rx0_accepted_count);
+    app.canbus_rx_fault = false;
+}
+
 static void random_frames(uint32_t burst)
 {
     for(; burst != 0u; burst--)
@@ -93,6 +139,7 @@ static void random_frames(uint32_t burst)
         waiting = rnd(4u);
         if(rnd(2u) != 0u) HAL_CAN_RxFifo0MsgPendingCallback(&hcan);
         else HAL_CAN_RxFifo1MsgPendingCallback(&hcan);
+        if(rnd(8u) != 0u) can_rx_drain(&app);   /* sometimes the task comes late */
     }
 }
 
@@ -142,6 +189,8 @@ int main(int argc, char **argv)
     ecu_event_log_init();
     g_logger.capture_active = true;
     wanted.raw_enabled = true;
+    test_queue();
+    test_fault_mark();
     const clock_t start = clock();
     uint32_t rows = 0u, crashes = 0u;
     while((frames < 1000000ul) || (((double)(clock() - start) / CLOCKS_PER_SEC) < seconds))
