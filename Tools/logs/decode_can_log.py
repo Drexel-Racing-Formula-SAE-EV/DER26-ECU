@@ -97,6 +97,8 @@ ID_NAMES = {
     0x6C9: "AMS_CAN_ERRORS",
     0x6CA: "AMS_RTOS",
     0x6CB: "AMS_FAULT_SNAPSHOT",
+    0x6CC: "AMS_RACE_ENERGY",
+    0x6CD: "AMS_RACE_CHARGE",
     0x6F0: "ECU_AMS_DIAG_FEEDBACK",
     0x6F1: "ECU_CRASH",
     # Written by the ECU into its own log. On the bus only from a build with ECU_PI_BROADCAST.
